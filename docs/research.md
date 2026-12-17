@@ -128,6 +128,18 @@ niche (YC hits are general ERP AI: Burnt, Trope, no Odoo). What exists is small:
 | [odoo-migration-skill](https://deepwiki.com/trisetiohidayat/odoo-migration-skill) | Claude Code skill, modules and databases 8 to 19 | unverified (page answered 429) |
 | [DeployMonkey](https://deploymonkey.com/blog/odoo-upgrade-migration-14-to-19), [CICDoo](https://cicdoo.com/guides/upgrade-odoo-17-to-18) | Hosts; upgrade by hand, AI in the marketing | no prices |
 
+Second search, same day:
+- [Tessera Labs](https://erp.today/erp-modernization-ai-tessera-labs-funding/):
+  $60M led by Andreessen Horowitz for AI-native ERP modernization (SAP, Oracle,
+  Dynamics class), aimed at the consulting and change-order cost. No Odoo
+  mentioned. The best-funded startup near this space.
+- Shamrock AI: $5M seed (Oct 2026), AI test automation for SAP S/4HANA
+  migrations. No Odoo. (via [verastack roundup](https://verastack.dev/blog/funded-this-fortnight-back-office-agents/))
+- Agent skills, not companies: [odoo-migration-copilot on mcp-odoo](https://skills.lc/tuanle96/mcp-odoo/tuanle96-mcp-odoo-skills-odoo-migration-copilot-skill-md)
+  (hops 16 to 20, classifies upgrade-log failures, a human runs the upgrade),
+  [odoo-upgrade skill](https://skills.lc/ahmed-lakosha/odoo-plugins/ahmed-lakosha-odoo-plugins-odoo-upgrade-plugin-odoo-upgrade-skill-md)
+  (module code 14 to 19), [odoo-migration-openupgrade](https://skills.lc/wpmoo-org/odoo-skills/wpmoo-org-odoo-skills-skills-odoo-migration-openupgrade-skill-md).
+
 Odoo Experience 2025 had an upgrade talk on hand-written scripts and an AI talk
 on development; none on automated or AI-driven upgrades.
 
