@@ -2,7 +2,7 @@
 
 Status: design, 2026-12-17, for review. Nothing built. Evidence behind every
 choice: [research.md](research.md). Designs (backend architecture and the
-panel's Upgrade screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
+tool's four screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
 private to Rutger until shared.
 
 ## 1. Goal
@@ -92,19 +92,24 @@ branch for a module), and rerun the hop from its snapshot. Every fix lands in
 the job's **recipe**. After the tries (section 4) the job stops at
 `gave_up` with what is left, for a person (U6).
 
-### 3.4 The conversation (U1 to U4), as the member sees it
+### 3.4 The tool, four screens
 
-1. "Move my Odoo to Pantalytics." The AI checks it: "16.0 Community, 84
-   modules. 79 come along. 3 OCA modules exist for 19. `x_custom_quote` needs
-   a port, I can do that. `l10n_nl` has no upgrade script, I write one. Start
-   a test run?"
-2. Upload link for the zip (the existing `hosting_backup_upload` flow).
-3. A while later: "Test run done. Old and new match (report). Your test Odoo
-   is at <address>, it sends no mail. Look at it and say when to switch."
-4. "Switch Friday 18:00." Freeze, second zip, production run with the recipe,
-   import, DNS. "Done, here is the report."
+A small tool of its own, less is more ([canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ)):
 
-The member never sees a hop, a snapshot or a script unless they ask.
+1. **Drop the zip.** Drop Odoo's backup zip, pick the version to go to and
+   the edition (Enterprise shown, later), press Start the migration.
+2. **Analysis.** The backup is unpacked, the old Odoo runs as the reference,
+   a fresh Odoo for the target is set up. The modules are sorted: what comes
+   along, what the AI ports or writes, what needs you. Run the migration.
+3. **Refine and run again.** Left the run: steps, the error in plain words.
+   Right a chat with the AI: it proposes a fix, you say yes or ask for more,
+   the fix lands in the recipe, Run again starts from the last good step.
+4. **Done.** The 12 checks in short, Download the zip, open the copy, or run
+   it at Pantalytics. Moving the live Odoo is a fresh zip through the same
+   recipe.
+
+The same steps are tools on the factory's MCP server, so a member can do all
+of it from Claude through MCP Pro as well.
 
 ## 4. Limits
 
