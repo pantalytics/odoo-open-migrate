@@ -111,6 +111,25 @@ A small tool of its own, less is more ([canvas](https://claude.ai/artifact/RZact
 The same steps are tools on the factory's MCP server, so a member can do all
 of it from Claude through MCP Pro as well.
 
+### 3.5 The chat
+
+The chat in screen 3 is an agent inside the factory, not a separate product.
+
+- **One set of tools, two doors.** The agent uses the same tools the
+  factory serves on `/mcp`: read the log, query the working copy read-only,
+  propose a fix, run again from the last snapshot. The chat in the tool and a
+  member's own Claude over MCP do exactly the same things.
+- **The model:** Claude, through the Anthropic API on our key, the same
+  pattern as the admin's `agents/` (limits, a row per run). Sonnet for the
+  loop, a larger model only when a port of a custom module fails twice.
+- **The person decides.** The agent proposes a fix in plain words and adds it
+  to the recipe only after a yes. It never writes to the source zip or the
+  old Odoo; a fix takes effect only on the next run, on a copy.
+- **Guardrails:** read-only SQL, a cost cap per job (section 4), every tool
+  call logged on the job. Prompts carry the error, the log around it and the
+  few rows involved, never a whole table. Model provider with no training on
+  our data; the job deletes its chat with the rest.
+
 ## 4. Limits
 
 | Limit | v1 value | Why |
@@ -163,8 +182,8 @@ A job passes only if all of these hold. The report shows each line.
 
 ## 6. Open questions, with the default taken
 
-1. **Who pays the AI?** Default: the member's own AI over MCP (Claude); a
-   built-in agent on our OpenRouter key later, for unattended runs.
+1. **Who pays the AI?** Default: the chat in the tool runs on our key,
+   within the per-job cap; a member's own Claude over MCP pays for itself.
 2. **Price for the member?** Default: free while in beta, part of moving onto
    our hosting; the factory stays free and open.
 3. **Copy-across route (API to API)?** Default: not in v1. It loses posted
