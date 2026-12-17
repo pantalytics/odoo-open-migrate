@@ -1,0 +1,2437 @@
+{
+ "hop": "16.0 to 17.0",
+ "source_url": "https://raw.githubusercontent.com/OCA/OpenUpgrade/648a8d35620bcb7ebd306f77dee480de23c1330f/docsource/modules160-170.rst",
+ "page": "https://oca.github.io/OpenUpgrade/coverage_analysis/modules160-170.html",
+ "branch": "17.0",
+ "commit": "648a8d35620bcb7ebd306f77dee480de23c1330f",
+ "fetched": "2026-12-17",
+ "modules": {
+  "account": {
+   "status": "Done",
+   "note": ""
+  },
+  "account_audit_trail": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "account_check_printing": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "account_debit_note": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "account_edi": {
+   "status": "Done",
+   "note": ""
+  },
+  "account_edi_proxy_client": {
+   "status": "",
+   "note": ""
+  },
+  "account_edi_ubl_cii": {
+   "status": "Done",
+   "note": ""
+  },
+  "account_edi_ubl_cii_tax_extension": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "account_fleet": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "account_lock": {
+   "status": "",
+   "note": ""
+  },
+  "account_payment": {
+   "status": "Done",
+   "note": ""
+  },
+  "account_payment_invoice_online_payment_patch": {
+   "status": "Done",
+   "note": "Merged into account_payment.",
+   "removed": true
+  },
+  "account_payment_term": {
+   "status": "Nothing to do",
+   "note": "",
+   "new": true
+  },
+  "account_peppol": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "account_qr_code_emv": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "account_qr_code_sepa": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "account_sequence": {
+   "status": "Done",
+   "note": "Merged into account.",
+   "removed": true
+  },
+  "account_tax_python": {
+   "status": "",
+   "note": ""
+  },
+  "account_update_tax_tags": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "analytic": {
+   "status": "Done",
+   "note": ""
+  },
+  "association": {
+   "status": "Done",
+   "note": "Merged into membership.",
+   "removed": true
+  },
+  "attachment_indexation": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "auth_ldap": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "auth_oauth": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "auth_password_policy": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "auth_password_policy_portal": {
+   "status": "",
+   "note": ""
+  },
+  "auth_password_policy_signup": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "auth_signup": {
+   "status": "Done",
+   "note": ""
+  },
+  "auth_totp": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "auth_totp_mail": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "auth_totp_mail_enforce": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "auth_totp_portal": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "barcodes": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "barcodes_gs1_nomenclature": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "base": {
+   "status": "Done",
+   "note": ""
+  },
+  "base_address_extended": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "base_automation": {
+   "status": "Done",
+   "note": ""
+  },
+  "base_geolocalize": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "base_iban": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "base_import": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "base_import_module": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "base_install_request": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "base_setup": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "base_sparse_field": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "base_vat": {
+   "status": "Done",
+   "note": ""
+  },
+  "board": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "bus": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "calendar": {
+   "status": "Done",
+   "note": ""
+  },
+  "calendar_sms": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "contacts": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "crm": {
+   "status": "Done",
+   "note": ""
+  },
+  "crm_iap_enrich": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "crm_iap_mine": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "crm_livechat": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "crm_mail_plugin": {
+   "status": "",
+   "note": ""
+  },
+  "crm_sms": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "data_recycle": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "delivery": {
+   "status": "Done",
+   "note": ""
+  },
+  "delivery_mondialrelay": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "delivery_stock_picking_batch": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "digest": {
+   "status": "Done",
+   "note": ""
+  },
+  "event": {
+   "status": "Done",
+   "note": ""
+  },
+  "event_booth": {
+   "status": "",
+   "note": ""
+  },
+  "event_booth_sale": {
+   "status": "",
+   "note": ""
+  },
+  "event_crm": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "event_crm_sale": {
+   "status": "",
+   "note": ""
+  },
+  "event_sale": {
+   "status": "Done",
+   "note": ""
+  },
+  "event_sms": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "fleet": {
+   "status": "Done",
+   "note": ""
+  },
+  "gamification": {
+   "status": "Done",
+   "note": ""
+  },
+  "gamification_sale_crm": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "google_account": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "google_calendar": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "google_gmail": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "google_recaptcha": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "hr": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_attendance": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_contract": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_expense": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_fleet": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "hr_gamification": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "hr_holidays": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_holidays_attendance": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_homeworking": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "hr_hourly_cost": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "hr_livechat": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "hr_maintenance": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "hr_org_chart": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "hr_presence": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "hr_recruitment": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_recruitment_skills": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "hr_recruitment_survey": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_skills": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "hr_skills_slides": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "hr_skills_survey": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_timesheet": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_timesheet_attendance": {
+   "status": "Done",
+   "note": ""
+  },
+  "hr_work_entry": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "hr_work_entry_contract": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "hr_work_entry_holidays": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "http_routing": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "iap": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "iap_crm": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "iap_mail": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "im_livechat": {
+   "status": "Done",
+   "note": ""
+  },
+  "im_livechat_mail_bot": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_account_edi_ubl_cii_tests": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ae": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ae_pos": {
+   "status": "",
+   "note": "",
+   "removed": true
+  },
+  "l10n_anz_ubl_pint": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ar": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ar_pos": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ar_website_sale": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ar_withholding": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_at": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_au": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_bd": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_be": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_be_pos_sale": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_bf": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_bg": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_bh": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_bj": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_bo": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_br": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_br_pix": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_br_sales": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_br_website_sale": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ca": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_cd": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_cf": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_cg": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ch": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ch_pos": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ci": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_cl": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_cm": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_cn": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_cn_city": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_co": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_co_pos": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_cr": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_cy": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_cz": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_de": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_de_audit_trail": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_de_skr03": {
+   "status": "Done",
+   "note": "Merged into l10n_de.",
+   "removed": true
+  },
+  "l10n_de_skr04": {
+   "status": "Done",
+   "note": "Merged into l10n_de.",
+   "removed": true
+  },
+  "l10n_din5008": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_din5008_purchase": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_din5008_repair": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_din5008_sale": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_din5008_stock": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_dk": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_dk_audit_trail": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_dk_bookkeeping": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_dk_oioubl": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_do": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_dz": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ec": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ec_stock": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ec_website_sale": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ee": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_eg": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_eg_edi_eta": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_es": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_es_edi_facturae": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_es_edi_facturae_adm_centers": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_es_edi_facturae_invoice_period": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_es_edi_sii": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_es_edi_tbai": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_es_edi_tbai_multi_refund": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_es_modelo130": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_es_pos": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_es_pos_tbai": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_et": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_eu_oss": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_fi": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_fi_sale": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_fr": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_fr_facturx_chorus_pro": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "l10n_fr_fec": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "l10n_fr_hr_holidays": {
+   "status": "Done",
+   "note": "",
+   "new": true
+  },
+  "l10n_fr_hr_work_entry_holidays": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_fr_invoice_addr": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "l10n_fr_pos_cert": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "l10n_ga": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_gcc_invoice": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_gcc_invoice_stock_account": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_gcc_pos": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_generic_coa": {
+   "status": "Done",
+   "note": "Merged into account.",
+   "removed": true
+  },
+  "l10n_gn": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_gq": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_gr": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_gt": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_gw": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_hk": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_hn": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_hr": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_hr_euro": {
+   "status": "",
+   "note": "Merged into l10n_hr.",
+   "removed": true
+  },
+  "l10n_hr_kuna": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_hu": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_hu_edi": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_id": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_id_efaktur": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_id_efaktur_coretax": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ie": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_il": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_in": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_in_edi": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_in_edi_ewaybill": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_in_ewaybill_stock": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_in_pos": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_in_purchase": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_in_purchase_stock": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_in_sale": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_in_sale_stock": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_in_stock": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_in_tcs_tds": {
+   "status": "",
+   "note": "Merged into l10n_in.",
+   "removed": true
+  },
+  "l10n_in_upi": {
+   "status": "",
+   "note": "Merged into l10n_in.",
+   "removed": true
+  },
+  "l10n_in_withholding": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_iq": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_it": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_it_edi": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_it_edi_doi": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_it_edi_ndd": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_it_edi_pa": {
+   "status": "",
+   "note": "",
+   "removed": true
+  },
+  "l10n_it_edi_sale": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_it_edi_website_sale": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_it_edi_withholding": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_it_stock_ddt": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_jo": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_jo_edi": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_jp": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_jp_ubl_pint": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ke": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ke_edi_tremol": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_km": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_kw": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_kz": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_latam_account_sequence": {
+   "status": "",
+   "note": "Merged into l10n_latam_invoice_document.",
+   "removed": true
+  },
+  "l10n_latam_base": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "l10n_latam_check": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_latam_invoice_document": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "l10n_lb_account": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_lt": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_lu": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_lu_peppol_id": {
+   "status": "",
+   "note": "",
+   "removed": true
+  },
+  "l10n_lv": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ma": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ml": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_mn": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_mt": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_mt_pos": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_mu_account": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_multilang": {
+   "status": "Done",
+   "note": "Merged into account.",
+   "removed": true
+  },
+  "l10n_mx": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_mx_hr": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_my": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_my_edi": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_my_edi_extended": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_my_ubl_pint": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_mz": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ne": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ng": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_nl": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_no": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_nz": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_pa": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_pe": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_pe_pos": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_pe_website_sale": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ph": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_pk": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_pl": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_pl_jpk": {
+   "status": "",
+   "note": "",
+   "removed": true
+  },
+  "l10n_pl_sale_stock": {
+   "status": "",
+   "note": "No DB layout changes.",
+   "removed": true
+  },
+  "l10n_pt": {
+   "status": "Done",
+   "note": ""
+  },
+  "l10n_qa": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ro": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ro_edi": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ro_edi_stock": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ro_edi_stock_batch": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ro_efactura": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_rs": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_rw": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_sa": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_sa_edi": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_sa_edi_pos": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_sa_pos": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_se": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_sg": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_sg_ubl_pint": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_si": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_sk": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_sn": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_syscohada": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_td": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_tg": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_th": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_tn": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_tr": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_tr_nilvera": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_tr_nilvera_einvoice": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_tw": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_tz_account": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_ua": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ug": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_uk": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_us": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "l10n_uy": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_ve": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_vn": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_vn_edi_viettel": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "l10n_za": {
+   "status": "",
+   "note": ""
+  },
+  "l10n_zm_account": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "link_tracker": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "loyalty": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "loyalty_delivery": {
+   "status": "Done",
+   "note": "Merged into sale_loyalty_delivery.",
+   "removed": true
+  },
+  "lunch": {
+   "status": "",
+   "note": ""
+  },
+  "mail": {
+   "status": "Done",
+   "note": ""
+  },
+  "mail_bot": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "mail_bot_hr": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "mail_group": {
+   "status": "",
+   "note": ""
+  },
+  "mail_plugin": {
+   "status": "",
+   "note": ""
+  },
+  "maintenance": {
+   "status": "Done",
+   "note": ""
+  },
+  "mass_mailing": {
+   "status": "Done",
+   "note": ""
+  },
+  "mass_mailing_crm": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "mass_mailing_crm_sms": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "mass_mailing_event": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "mass_mailing_event_sms": {
+   "status": "",
+   "note": ""
+  },
+  "mass_mailing_event_track": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "mass_mailing_event_track_sms": {
+   "status": "",
+   "note": ""
+  },
+  "mass_mailing_sale": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "mass_mailing_sale_sms": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "mass_mailing_slides": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "mass_mailing_sms": {
+   "status": "",
+   "note": ""
+  },
+  "mass_mailing_themes": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "membership": {
+   "status": "Done",
+   "note": ""
+  },
+  "microsoft_account": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "microsoft_calendar": {
+   "status": "Done",
+   "note": ""
+  },
+  "microsoft_outlook": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "mrp": {
+   "status": "Done",
+   "note": ""
+  },
+  "mrp_account": {
+   "status": "Done",
+   "note": ""
+  },
+  "mrp_landed_costs": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "mrp_product_expiry": {
+   "status": "",
+   "note": ""
+  },
+  "mrp_repair": {
+   "status": "",
+   "note": ""
+  },
+  "mrp_subcontracting": {
+   "status": "",
+   "note": ""
+  },
+  "mrp_subcontracting_account": {
+   "status": "",
+   "note": ""
+  },
+  "mrp_subcontracting_dropshipping": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "mrp_subcontracting_purchase": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "mrp_subcontracting_repair": {
+   "status": "",
+   "note": ""
+  },
+  "mrp_subonctracting_landed_costs": {
+   "status": "",
+   "note": ""
+  },
+  "note": {
+   "status": "Done",
+   "note": "Renamed to project_todo.",
+   "removed": true
+  },
+  "onboarding": {
+   "status": "Done",
+   "note": ""
+  },
+  "partner_autocomplete": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "payment": {
+   "status": "Done",
+   "note": ""
+  },
+  "payment_adyen": {
+   "status": "",
+   "note": ""
+  },
+  "payment_alipay": {
+   "status": "Done",
+   "note": "Handled in payment script"
+  },
+  "payment_aps": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "payment_asiapay": {
+   "status": "",
+   "note": ""
+  },
+  "payment_authorize": {
+   "status": "",
+   "note": ""
+  },
+  "payment_buckaroo": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "payment_custom": {
+   "status": "Done",
+   "note": ""
+  },
+  "payment_demo": {
+   "status": "Done",
+   "note": ""
+  },
+  "payment_flutterwave": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "payment_mercado_pago": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "payment_mollie": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "payment_ogone": {
+   "status": "Done",
+   "note": "Handled in payment script"
+  },
+  "payment_paypal": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "payment_payulatam": {
+   "status": "Done",
+   "note": "Handled in payment script"
+  },
+  "payment_payumoney": {
+   "status": "Done",
+   "note": "Handled in payment script"
+  },
+  "payment_razorpay": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "payment_razorpay_oauth": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "payment_sips": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "payment_stripe": {
+   "status": "Done",
+   "note": ""
+  },
+  "payment_xendit": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "phone_validation": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "point_of_sale": {
+   "status": "Done",
+   "note": ""
+  },
+  "portal": {
+   "status": "Done",
+   "note": ""
+  },
+  "portal_rating": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "pos_adyen": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "pos_cache": {
+   "status": "Done",
+   "note": "Merged into point_of_sale.",
+   "removed": true
+  },
+  "pos_daily_sales_reports": {
+   "status": "Done",
+   "note": "Merged into point_of_sale.",
+   "removed": true
+  },
+  "pos_discount": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "pos_epson_printer": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "pos_epson_printer_restaurant": {
+   "status": "Done",
+   "note": "Merged into point_of_sale.",
+   "removed": true
+  },
+  "pos_hr": {
+   "status": "Done",
+   "note": ""
+  },
+  "pos_hr_restaurant": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "pos_loyalty": {
+   "status": "",
+   "note": ""
+  },
+  "pos_mercado_pago": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_mercury": {
+   "status": "",
+   "note": ""
+  },
+  "pos_mrp": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "pos_online_payment": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_online_payment_self_order": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_paytm": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_razorpay": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_restaurant": {
+   "status": "Done",
+   "note": ""
+  },
+  "pos_restaurant_adyen": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "pos_restaurant_loyalty": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_restaurant_stripe": {
+   "status": "",
+   "note": ""
+  },
+  "pos_sale": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "pos_sale_loyalty": {
+   "status": "",
+   "note": ""
+  },
+  "pos_sale_margin": {
+   "status": "",
+   "note": ""
+  },
+  "pos_sale_product_configurator": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "pos_self_order": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_self_order_adyen": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_self_order_epson_printer": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_self_order_sale": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_self_order_stripe": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "pos_six": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "pos_stripe": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "pos_viva_wallet": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "privacy_lookup": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "product": {
+   "status": "Done",
+   "note": ""
+  },
+  "product_email_template": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "product_expiry": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "product_images": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "product_margin": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "product_matrix": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "project": {
+   "status": "Done",
+   "note": ""
+  },
+  "project_account": {
+   "status": "Nothing to do",
+   "note": "",
+   "new": true
+  },
+  "project_hr_expense": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "project_mail_plugin": {
+   "status": "",
+   "note": ""
+  },
+  "project_mrp": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "project_purchase": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "project_sale_expense": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "project_sms": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "project_timesheet_holidays": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "project_todo": {
+   "status": "Done",
+   "note": "Renamed from note.",
+   "new": true
+  },
+  "purchase": {
+   "status": "Done",
+   "note": ""
+  },
+  "purchase_mrp": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "purchase_price_diff": {
+   "status": "Done",
+   "note": "Merged into purchase_stock.",
+   "removed": true
+  },
+  "purchase_product_matrix": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "purchase_requisition": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "purchase_requisition_sale": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "purchase_requisition_stock": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "purchase_stock": {
+   "status": "Done",
+   "note": ""
+  },
+  "rating": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "repair": {
+   "status": "Done",
+   "note": ""
+  },
+  "resource": {
+   "status": "Done",
+   "note": ""
+  },
+  "sale": {
+   "status": "Done",
+   "note": ""
+  },
+  "sale_async_emails": {
+   "status": "Nothing to do",
+   "note": "",
+   "new": true
+  },
+  "sale_crm": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "sale_expense": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "sale_expense_margin": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "sale_loyalty": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "sale_loyalty_delivery": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "sale_management": {
+   "status": "Done",
+   "note": ""
+  },
+  "sale_margin": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "sale_mrp": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "sale_mrp_margin": {
+   "status": "",
+   "note": ""
+  },
+  "sale_pdf_quote_builder": {
+   "status": "Nothing to do",
+   "note": "",
+   "new": true
+  },
+  "sale_product_configurator": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "sale_product_matrix": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "sale_project": {
+   "status": "Done",
+   "note": ""
+  },
+  "sale_project_stock": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "sale_purchase": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "sale_purchase_stock": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "sale_quotation_builder": {
+   "status": "",
+   "note": "Forward-ported into OCA/sale-reporting",
+   "removed": true
+  },
+  "sale_service": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "sale_sms": {
+   "status": "",
+   "note": ""
+  },
+  "sale_stock": {
+   "status": "Done",
+   "note": ""
+  },
+  "sale_stock_margin": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "sale_timesheet": {
+   "status": "Done",
+   "note": ""
+  },
+  "sale_timesheet_margin": {
+   "status": "",
+   "note": ""
+  },
+  "sales_team": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "sms": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "snailmail": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "snailmail_account": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "social_media": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_account": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard": {
+   "status": "Done",
+   "note": ""
+  },
+  "spreadsheet_dashboard_account": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_event_sale": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_hr_expense": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_hr_timesheet": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_im_livechat": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_pos_hr": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_purchase": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_purchase_stock": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_sale": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_sale_expense": {
+   "status": "Done",
+   "note": "Merged into spreadsheet_dashboard_hr_expense.",
+   "removed": true
+  },
+  "spreadsheet_dashboard_sale_timesheet": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_stock_account": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "spreadsheet_dashboard_website_sale": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "spreadsheet_dashboard_website_sale_slides": {
+   "status": "",
+   "note": ""
+  },
+  "stock": {
+   "status": "Done",
+   "note": ""
+  },
+  "stock_account": {
+   "status": "Done",
+   "note": ""
+  },
+  "stock_delivery": {
+   "status": "Nothing to do",
+   "note": "Split from delivery.",
+   "new": true
+  },
+  "stock_dropshipping": {
+   "status": "Done",
+   "note": ""
+  },
+  "stock_landed_costs": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "stock_landed_costs_company": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "stock_picking_batch": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "stock_sms": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "survey": {
+   "status": "Done",
+   "note": ""
+  },
+  "theme_default": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "transifex": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "uom": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "utm": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "web": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "web_editor": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "web_hierarchy": {
+   "status": "Nothing to do",
+   "note": "",
+   "new": true
+  },
+  "web_kanban_gauge": {
+   "status": "Done",
+   "note": "Merged into web.",
+   "removed": true
+  },
+  "web_tour": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "web_unsplash": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_blog": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_cf_turnstile": {
+   "status": "",
+   "note": "",
+   "new": true
+  },
+  "website_crm": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "website_crm_iap_reveal": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "website_crm_livechat": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "website_crm_partner_assign": {
+   "status": "",
+   "note": ""
+  },
+  "website_crm_sms": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_customer": {
+   "status": "",
+   "note": ""
+  },
+  "website_event": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_event_booth": {
+   "status": "",
+   "note": ""
+  },
+  "website_event_booth_exhibitor": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "website_event_booth_sale": {
+   "status": "",
+   "note": ""
+  },
+  "website_event_booth_sale_exhibitor": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "website_event_crm": {
+   "status": "",
+   "note": ""
+  },
+  "website_event_crm_questions": {
+   "status": "",
+   "note": "Merged into website_event_crm.",
+   "removed": true
+  },
+  "website_event_exhibitor": {
+   "status": "",
+   "note": ""
+  },
+  "website_event_jitsi": {
+   "status": "",
+   "note": ""
+  },
+  "website_event_meet": {
+   "status": "",
+   "note": ""
+  },
+  "website_event_meet_quiz": {
+   "status": "",
+   "note": ""
+  },
+  "website_event_questions": {
+   "status": "Done",
+   "note": "Merged into website_event.",
+   "removed": true
+  },
+  "website_event_sale": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_event_track": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_event_track_live": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "website_event_track_live_quiz": {
+   "status": "",
+   "note": ""
+  },
+  "website_event_track_quiz": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "website_form_project": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_forum": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_google_map": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_hr_recruitment": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_jitsi": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "website_links": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_livechat": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_mail": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_mail_group": {
+   "status": "",
+   "note": ""
+  },
+  "website_mass_mailing": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_mass_mailing_sms": {
+   "status": "",
+   "note": ""
+  },
+  "website_membership": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_partner": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "website_payment": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_payment_authorize": {
+   "status": "",
+   "note": ""
+  },
+  "website_payment_paypal": {
+   "status": "",
+   "note": "",
+   "removed": true
+  },
+  "website_profile": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_sale": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_sale_autocomplete": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "website_sale_comparison": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_sale_comparison_wishlist": {
+   "status": "",
+   "note": ""
+  },
+  "website_sale_delivery": {
+   "status": "Done",
+   "note": "Merged into website_sale.",
+   "removed": true
+  },
+  "website_sale_delivery_mondialrelay": {
+   "status": "",
+   "note": "Renamed to website_sale_mondialrelay.",
+   "removed": true
+  },
+  "website_sale_digital": {
+   "status": "Done",
+   "note": "Merged into website_sale.",
+   "removed": true
+  },
+  "website_sale_loyalty": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "website_sale_loyalty_delivery": {
+   "status": "Done",
+   "note": "Merged into website_sale_loyalty.",
+   "removed": true
+  },
+  "website_sale_mondialrelay": {
+   "status": "",
+   "note": "Renamed from website_sale_delivery_mondialrelay.",
+   "new": true
+  },
+  "website_sale_picking": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_sale_product_configurator": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_sale_slides": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_sale_stock": {
+   "status": "Nothing to do",
+   "note": "No DB layout changes."
+  },
+  "website_sale_stock_product_configurator": {
+   "status": "Done",
+   "note": "Merged into website_sale_product_configurator.",
+   "removed": true
+  },
+  "website_sale_stock_wishlist": {
+   "status": "",
+   "note": "No DB layout changes."
+  },
+  "website_sale_wishlist": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_slides": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_slides_forum": {
+   "status": "Done",
+   "note": ""
+  },
+  "website_slides_survey": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_sms": {
+   "status": "Nothing to do",
+   "note": ""
+  },
+  "website_twitter": {
+   "status": "Nothing to do",
+   "note": ""
+  }
+ }
+}
