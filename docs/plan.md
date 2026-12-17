@@ -1,7 +1,9 @@
 # Plan: the migrate factory
 
 Status: design, 2026-12-17, for review. Nothing built. Evidence behind every
-choice: [research.md](research.md).
+choice: [research.md](research.md). Designs (backend architecture and the
+panel's Upgrade screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
+private to Rutger until shared.
 
 ## 1. Goal
 
