@@ -1,0 +1,196 @@
+# Plan: the migrate factory
+
+Status: design, 2026-12-17, for review. Nothing built. Evidence behind every
+choice: [research.md](research.md). Designs (backend architecture and the
+tool's four screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
+private to Rutger until shared.
+
+## 1. Goal
+
+An older Odoo Community database becomes a working database on a newer
+version, without an implementation partner and without anyone having to know
+how OpenUpgrade works. A zip goes in, a zip comes out, plus a report that
+proves the data is the same. When something breaks halfway an AI agent fixes
+it and the run goes on.
+
+Measured by: a member moves their Odoo 16, 17 or 18 onto our Odoo 19 hosting
+in one afternoon, from a chat, and the quality test (section 5) passes.
+
+Why us: OCU does zip in, zip out for €99 but stops at custom code; agencies
+charge $5k to 20k by hand. Nobody does data and custom code in one loop with an
+agent fixing errors, and nothing open source wraps OpenUpgrade with an API or
+MCP (research.md, sections 4 and 5).
+
+## 2. Who uses it: user stories
+
+| # | As | I want | So that |
+|---|---|---|---|
+| U1 | **owner of an older Community Odoo** (a member of MCP Pro) | to say "move my Odoo here" in Claude and get it running on 19 at Pantalytics | I get our hosting and AI without paying an agency for the upgrade |
+| U2 | same | to hear before anything moves what comes along, what needs a port and what cannot come | I decide with the facts, not after the fact |
+| U3 | same | a test run I can click through, that sends no mail | I check my own data before we switch |
+| U4 | same | the switch itself to replay the test exactly, during a freeze of at most a few hours | my business stops as short as possible |
+| U5 | same | my custom modules to come along, ported and tested | I do not lose what I paid for before |
+| U6 | **Pantalytics consultant** | to run the same for a customer, and step in when the agent gives up | an implementation project gets the upgrade for a fixed, low price |
+| U7 | **Pantalytics hosting** | to upgrade every hosted instance from 19 to 20 when 20 is ready | our yearly upgrade is a job, not a project (own-hosting.md) |
+| U8 | **anyone self-hosting** | to run the factory with my own AI client over MCP, without Pantalytics | it is open source that works on its own |
+
+v1 covers U1 to U5. U6 comes with it for free (same tools). U7 waits for
+OpenUpgrade 20 (paused). U8 works because the factory has its own MCP.
+
+## 3. Design
+
+### 3.1 The pieces
+
+```
+  member's AI (Claude)                     self-hoster's AI
+        |                                         |
+   MCP Pro /mcp  --forwards migrate_* -->  factory /mcp  +  HTTP API
+   (admin repo,                              (this repo, AGPL)
+    hosting tools)                                 |
+        |                               per job, two throwaway servers
+   hosting agent                        +----------------+ +----------------+
+   (imports the zip)                    | OLD: source    | | NEW: target    |
+                                        | version, zip   | | version,       |
+                                        | restored,      | | OpenUpgrade    |
+                                        | reference      | | hop by hop     |
+                                        +----------------+ +----------------+
+```
+
+- **Factory**: this repo. Takes orders, makes the two servers, runs the hops,
+  keeps the job and its recipe, serves the `migrate_*` tools. Talks only to
+  the links in the order. Keeps nothing after the job.
+- **Old server**: the source version with the zip restored. The reference for
+  the quality test, and the source for copying across what cannot be upgraded
+  in place.
+- **New server**: OpenUpgrade one major per hop, a snapshot after each hop.
+- **MCP Pro**: forwards the `migrate_*` tools on its one `/mcp`, like
+  `vault_proxy.py` does for the vault. `hosting_migrate_check` stops saying
+  "upgrade first" and starts the job; the result goes into
+  `hosting_backup_upload`.
+
+### 3.2 A job
+
+1. **Check** (seconds, no servers): manifest and modules sorted into core
+   (with OpenUpgrade coverage per hop), OCA (PyPI), Apps store, custom,
+   unknown. Answer: can come, needs a port, cannot come. (U2)
+2. **Modules**: a target-version build for every non-core module: found,
+   supplied by the customer, or ported by the agent and gated. (U5)
+3. **Hops**: per hop, OpenUpgrade with the job's recipe, snapshot.
+4. **Compare**: old against new (section 5).
+5. **Pack**: the new zip and the report, to the links.
+
+`mode=test` neutralizes (no mail, no crons) and is free to repeat (U3).
+`mode=production` replays the recipe of a passed test without the agent;
+if it needs the agent, it is not a production run (U4).
+
+### 3.3 When it breaks
+
+The job stops at `needs_fix` with the error, the log around it and the hop.
+The agent may then: read the log, query the working copy read-only, add a fix
+(a pre or post script for this hop, a module mapping, a module to drop, a
+branch for a module), and rerun the hop from its snapshot. Every fix lands in
+the job's **recipe**. After the tries (section 4) the job stops at
+`gave_up` with what is left, for a person (U6).
+
+### 3.4 The tool, four screens
+
+A small tool of its own, less is more ([canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ)):
+
+1. **Drop the zip.** Drop Odoo's backup zip, pick the version to go to and
+   the edition (Enterprise shown, later), press Start the migration.
+2. **Analysis.** The backup is unpacked, the old Odoo runs as the reference,
+   a fresh Odoo for the target is set up. The modules are sorted: what comes
+   along, what the AI ports or writes, what needs you. Run the migration.
+3. **Refine and run again.** Left the run: steps, the error in plain words.
+   Right a chat with the AI: it proposes a fix, you say yes or ask for more,
+   the fix lands in the recipe, Run again starts from the last good step.
+4. **Done.** The 12 checks in short, Download the zip, open the copy, or run
+   it at Pantalytics. Moving the live Odoo is a fresh zip through the same
+   recipe.
+
+The same steps are tools on the factory's MCP server, so a member can do all
+of it from Claude through MCP Pro as well.
+
+### 3.5 The chat
+
+The chat in screen 3 is an agent inside the factory, not a separate product.
+
+- **One set of tools, two doors.** The agent uses the same tools the
+  factory serves on `/mcp`: read the log, query the working copy read-only,
+  propose a fix, run again from the last snapshot. The chat in the tool and a
+  member's own Claude over MCP do exactly the same things.
+- **The model:** Claude, through the Anthropic API on our key, the same
+  pattern as the admin's `agents/` (limits, a row per run). Sonnet for the
+  loop, a larger model only when a port of a custom module fails twice.
+- **The person decides.** The agent proposes a fix in plain words and adds it
+  to the recipe only after a yes. It never writes to the source zip or the
+  old Odoo; a fix takes effect only on the next run, on a copy.
+- **Guardrails:** read-only SQL, a cost cap per job (section 4), every tool
+  call logged on the job. Prompts carry the error, the log around it and the
+  few rows involved, never a whole table. Model provider with no training on
+  our data; the job deletes its chat with the rest.
+
+## 4. Limits
+
+| Limit | v1 value | Why |
+|---|---|---|
+| Versions in | 16.0, 17.0, 18.0 | OpenUpgrade covers core in these hops |
+| Version out | 19.0 | what our hosting runs; 20 waits for OpenUpgrade |
+| Edition | Community only | Odoo's scripts are private, its service needs the customer's own contract |
+| Size | zip up to 20 GiB | the hosting agent's import limit |
+| Time per job | 8 hours wall clock | one working day; a freeze must fit in an evening |
+| Tries | 5 fixes per hop, 3 ports per module | then a person |
+| AI cost | €25 per job cap, logged per job | a fix loop must not run away |
+| Server cost | both servers removed at the end, hard stop 24 h after start | nothing left running |
+| What the agent may change | only the job's recipe and ported module code | never OpenUpgrade, Odoo or the source zip |
+| Data | stays in the job; only ids, model names and counts in logs and analytics | customer data never leaves the job |
+| Mail | test runs neutralized, always | a copy of a live Odoo must not send |
+| Not in v1 | Enterprise, 20, Apps store fetching, copy-across route | later, on demand |
+
+## 5. Quality test: when is a zip good
+
+A job passes only if all of these hold. The report shows each line.
+
+**Data, old against new (the reference server):**
+1. Record count per model equal, or the difference is on an expected list
+   (models merged or renamed by the hop, with the mapping named).
+2. Trial balance per account per fiscal year equal to the cent.
+3. Open receivables and payables per partner equal.
+4. Stock quantity per product per location equal; stock value equal.
+5. Every attachment present, filestore checksums equal.
+6. Users, their groups and their companies equal.
+
+**Working Odoo:**
+7. Upgrade log without ERROR; warnings listed in the report.
+8. Every installed module installed, none `to upgrade` or broken.
+9. Every view of every installed model renders.
+10. Smoke flow in the test copy: quotation, sales order, delivery, invoice,
+    payment, reconciled. Same for a purchase. Website pages answer 200.
+11. A ported custom module passes its own tests and an upgrade with the
+    customer's data.
+
+**Process:**
+12. A production run with the test's recipe passes without the agent.
+
+**The test set (before v1 ships):**
+- A demo database per start version (16, 17, 18) with sales, purchase,
+  stock, accounting, project, website and l10n_nl installed: all 12 checks
+  pass, in a test that runs locally.
+- Our own Pantalytics Odoo: all 12 pass, and the hosting agent imports it.
+- One hop broken on purpose: the agent fixes it through the MCP tools and the
+  job passes. Proof the loop works.
+
+## 6. Open questions, with the default taken
+
+1. **Who pays the AI?** Default: the chat in the tool runs on our key,
+   within the per-job cap; a member's own Claude over MCP pays for itself.
+2. **Price for the member?** Default: free while in beta, part of moving onto
+   our hosting; the factory stays free and open.
+3. **Copy-across route (API to API)?** Default: not in v1. It loses posted
+   accounting, mail history and ids; only for what in-place cannot do.
+4. **Enterprise later?** Default: only through Odoo's own CLI with the
+   customer's contract, and only if we may submit as an Odoo Partner.
+5. **Where do servers run?** Default: Hetzner, the OpenTofu module our
+   hosting already uses, project of its own so jobs cannot touch hosting.
+6. **Ported custom code goes where?** Default: a branch in the customer's
+   own repository (or the workspace's private repository at Pantalytics).
