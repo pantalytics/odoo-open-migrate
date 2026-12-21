@@ -63,6 +63,8 @@ OpenUpgrade 20 (paused). U8 works because the factory has its own MCP.
   the quality test, and the source for copying across what cannot be upgraded
   in place.
 - **New server**: OpenUpgrade one major per hop, a snapshot after each hop.
+- **Identity**: Pantalytics' Zitadel through OIDC, the same accounts as MCP
+  Pro; the code is generic OIDC and each job is its signer-in's (API.md, Auth).
 - **MCP Pro**: forwards the `migrate_*` tools on its one `/mcp`, like
   `vault_proxy.py` does for the vault. `hosting_migrate_check` stops saying
   "upgrade first" and starts the job; the result goes into

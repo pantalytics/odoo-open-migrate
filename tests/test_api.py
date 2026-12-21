@@ -15,9 +15,6 @@ from odoo_open_migrate.runner.fake import FakeRunner
 from odoo_open_migrate.server.api import create_app
 from odoo_open_migrate.server.mcp import create_mcp
 
-TOKEN = "s3cret-for-tests"
-AUTH = {"Authorization": f"Bearer {TOKEN}"}
-
 
 @pytest.fixture
 def pipeline(tmp_path, monkeypatch):
@@ -27,7 +24,7 @@ def pipeline(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(pipeline):
-    with TestClient(create_app(pipeline, token=TOKEN), headers=AUTH) as c:
+    with TestClient(create_app(pipeline)) as c:
         yield c
 
 
@@ -100,21 +97,13 @@ def test_errors_are_named(client):
     assert r.json()["reason"] == "wrong_state"
 
 
-def test_token_is_required_on_api_and_mcp_but_not_health(pipeline):
-    with TestClient(create_app(pipeline, token=TOKEN)) as c:
-        assert c.get("/api/health").json()["ok"] is True
-        assert c.get("/api/jobs/abc").status_code == 401
-        assert c.post("/mcp", json={}).status_code == 401
-        wrong = {"Authorization": "Bearer nope"}
-        assert c.get("/api/jobs/abc", headers=wrong).json()["reason"] == "unauthorized"
-        assert c.get("/").status_code == 200  # the screens load; they send the token
-
-
-def test_without_a_token_it_is_open_for_local_use(pipeline):
-    with TestClient(create_app(pipeline, token="")) as c:
+def test_without_oidc_it_is_open_for_local_use(pipeline):
+    with TestClient(create_app(pipeline)) as c:
         assert c.get("/api/jobs/abc").json()["reason"] == "no_job"
+        assert c.get("/api/me").json() == {"mode": "local", "sub": "local", "email": "", "name": ""}
         page = c.get("/")
         assert "Upgrade your Odoo" in page.text
+        assert c.get("/auth/login").status_code == 404  # no sign-in in local mode
 
 
 def test_mcp_lists_the_tools(pipeline):
@@ -158,6 +147,7 @@ def test_mcp_upload_and_status_over_http(client, pipeline):
     job = json.loads(result["content"][0]["text"])
     assert job["state"] == "uploaded"
     assert pipeline.store.get(job["id"]).filename == "acme.zip"
+    assert pipeline.store.get(job["id"]).owner == "local"
 
     rpc["params"] = {"name": "migrate_status", "arguments": {"job": "nope99"}}
     result = client.post("/mcp", json=rpc, headers=headers).json()["result"]
@@ -165,9 +155,9 @@ def test_mcp_upload_and_status_over_http(client, pipeline):
     assert "no_job" in result["content"][0]["text"]
 
 
-def test_serve_refuses_to_listen_wide_without_a_token(monkeypatch, capsys):
+def test_serve_refuses_to_listen_wide_in_local_mode(monkeypatch, capsys):
     from odoo_open_migrate.__main__ import main
 
-    monkeypatch.delenv("MIGRATE_TOKEN", raising=False)
+    monkeypatch.delenv("OOM_OIDC_ISSUER", raising=False)
     assert main(["serve", "--fake", "--host", "0.0.0.0"]) == 2
     assert "no_token" in capsys.readouterr().err

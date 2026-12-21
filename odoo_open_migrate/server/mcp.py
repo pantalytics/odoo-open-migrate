@@ -4,7 +4,8 @@ A member's own AI (through MCP Pro, or a self-hoster's client) does exactly
 what the tool's screens and the built-in agent do: upload, pick the target,
 point apps to their code, start, read the log, query read-only, propose a
 fix and approve it. Every tool calls the `Pipeline`; a refusal comes back as
-a tool error `<reason>: <sentence>`.
+a tool error `<reason>: <sentence>`. A tool sees only the caller's own jobs
+(`gate.current`); another person's job is `no_job`.
 """
 
 import base64
@@ -20,6 +21,7 @@ from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError
 from ..runner.logtail import redact
 from . import fetch as fetch_mod
+from . import gate
 
 LOCAL = TransportSecuritySettings(
     allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", "testserver"],
@@ -43,8 +45,17 @@ def _guard(fn):
     return call
 
 
+def _owner() -> str:
+    return gate.current.get().sub
+
+
 def create_mcp(pipeline: Pipeline, *, protected: bool):
     """The MCP server and its Starlette app (streamable HTTP, at /mcp)."""
+
+    def mine(job: str) -> str:
+        pipeline.mine(job, _owner())
+        return job
+
     server = MCPServer(
         "odoo-open-migrate",
         version=__version__,
@@ -66,7 +77,7 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
             name, stream = fetch_mod.fetch(url, MAX_BACKUP_BYTES)
             with stream:
                 try:
-                    job = pipeline.upload(filename or name, stream)
+                    job = pipeline.upload(filename or name, stream, _owner())
                 except fetch_mod.ERRORS as exc:
                     raise fetch_mod.failed(
                         f"The download broke off ({type(exc).__name__}: {exc})."
@@ -76,34 +87,34 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
                 data = base64.b64decode(data_base64, validate=True)
             except (binascii.Error, ValueError):
                 raise PipelineError("bad_base64", "data_base64 is not base64", 422) from None
-            job = pipeline.upload(filename or "backup.zip", data)
+            job = pipeline.upload(filename or "backup.zip", data, _owner())
         return pipeline.view(job.id)
 
     @server.tool()
     @_guard
     def migrate_status(job: str) -> dict:
         """Where a job stands: state, hop, step, apps, error, the open fix proposal."""
-        return pipeline.view(job)
+        return pipeline.view(mine(job))
 
     @server.tool()
     @_guard
     def migrate_set_target(job: str, target: str = "19.0", edition: str = "") -> dict:
         """Pick the target version (one major per hop). The edition stays the backup's."""
-        pipeline.set_target(job, target, edition or None)
+        pipeline.set_target(mine(job), target, edition or None)
         return pipeline.view(job)
 
     @server.tool()
     @_guard
     def migrate_add_code(job: str, module: str, github: str = "", leave_out: bool = False) -> dict:
         """Point an app to its target-version code (GitHub URL, repo@branch) or leave it out."""
-        pipeline.add_code(job, module, github=github or None, leave_out=leave_out)
+        pipeline.add_code(mine(job), module, github=github or None, leave_out=leave_out)
         return pipeline.view(job)
 
     @server.tool()
     @_guard
     def migrate_start(job: str) -> dict:
         """Start the upgrade once every app has code or is left out."""
-        pipeline.start(job)
+        pipeline.start(mine(job))
         return pipeline.view(job)
 
     @server.tool()
@@ -113,14 +124,14 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
 
         Quoted values are taken out line by line (customer data); names stay.
         """
-        text = pipeline.read_log(job, hop or None, lines)
+        text = pipeline.read_log(mine(job), hop or None, lines)
         return "\n".join(redact(line) for line in text.splitlines())
 
     @server.tool()
     @_guard
     def migrate_query(job: str, sql: str, db: str = "work") -> list[dict]:
         """Read-only SQL on the copy being upgraded (work) or the backup as restored (ref)."""
-        return pipeline.query(job, db, sql)
+        return pipeline.query(mine(job), db, sql)
 
     @server.tool()
     @_guard
@@ -130,21 +141,21 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
         when: pre | post. kind: sql (body is SQL), uninstall (body is a module),
         rename (body is "old new"). why: one sentence for the person.
         """
-        fix = pipeline.propose_fix(job, when=when, kind=kind, body=body, why=why)
+        fix = pipeline.propose_fix(mine(job), when=when, kind=kind, body=body, why=why)
         return fix.__dict__
 
     @server.tool()
     @_guard
     def migrate_approve_fix(job: str, fix_id: str) -> dict:
         """Approve a proposed fix (only after the person said yes) and rerun its hop."""
-        pipeline.approve(job, fix_id)
+        pipeline.approve(mine(job), fix_id)
         return pipeline.view(job)
 
     @server.tool()
     @_guard
     def migrate_report(job: str) -> dict:
         """The report: per hop its outcome and time, and the quality checks once done."""
-        data = pipeline.view(job)
+        data = pipeline.view(mine(job))
         return {"job": job, "state": data["state"], "error": data["error"], **data["report"]}
 
     app = server.streamable_http_app(

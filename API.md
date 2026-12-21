@@ -12,7 +12,8 @@ planned route.
 
 One worker server per job, made by the platform when an upgrade starts and
 destroyed when it ends, whatever the outcome. The worker holds no platform
-credential and no agent token. It gets, per job, two signed one-use links:
+credential and no agent token; its only secrets are its OIDC client's (for
+token introspection) and the key that signs its session cookies (Auth, below). It gets, per job, two signed one-use links:
 one to fetch the backup zip from the customer's server, one to push the
 result back as a new backup. Its disk goes with the server.
 
@@ -107,13 +108,66 @@ it), for trying the screens. `--no-ai` runs without the AI: a failed hop
 shows its error and log, and no fix is proposed. Without `--no-ai` the AI
 runs when `ANTHROPIC_API_KEY` is set.
 
-**Auth.** With `MIGRATE_TOKEN` set, every `/api` and `/mcp` request but
-`GET /api/health` wants `Authorization: Bearer <MIGRATE_TOKEN>`, compared in
-constant time (`401 unauthorized` otherwise). The screens take the token
-once from the link (`/#token=<token>`) and keep it for the browser session.
-Without `MIGRATE_TOKEN` there is no auth at all: **local use only**. `serve`
-refuses to listen on anything but a loopback address without a token
-(`no_token`, exit 2).
+**Auth.** Identity is OpenID Connect, chosen once at startup, with no
+fallback between the two modes:
+
+- **OIDC**, when `OOM_OIDC_ISSUER` is set. The code is generic OIDC;
+  Pantalytics points it at its Zitadel, so a person signs in with the same
+  account as Odoo MCP Pro. The screens at `/` and every `/api` route want a
+  session or a bearer token, `/mcp` wants a bearer token. Open:
+  `GET /api/health`, `/auth/*` and `GET /.well-known/oauth-protected-resource`
+  (RFC 9728: this resource and its authorization server, for MCP clients).
+- **Local**, without `OOM_OIDC_ISSUER`: no sign-in, every job is owned by
+  `local`, and `serve` refuses to listen on anything but a loopback address
+  (`no_token`, exit 2).
+
+| Variable | What |
+|---|---|
+| `OOM_OIDC_ISSUER` | The issuer URL, for example `https://id.example.com`. Its `/.well-known/openid-configuration` is read at startup and must name the same issuer and an authorization, token, JWKS and introspection endpoint (`oidc_discovery_failed` otherwise, exit 2) |
+| `OOM_OIDC_CLIENT_ID`, `OOM_OIDC_CLIENT_SECRET` | This app's client: the code swap and token introspection, both with HTTP Basic |
+| `OOM_SESSION_SECRET` | At least 32 characters; signs the session and login cookies (`weak_session_secret`) |
+| `OOM_BASE_URL` | Where people reach the tool, for example `https://migrate.example.com`; https unless it is loopback (`not_https`) |
+| `OOM_OIDC_AUDIENCE` | Optional: a value the introspected token's `aud` must hold |
+
+`OOM_OIDC_ISSUER` without the other four is `oidc_incomplete` (exit 2),
+never local mode.
+
+*Browser.* Without a session, a page request is sent to
+`/auth/login?next=<path>`, which redirects to the issuer (Authorization Code
+with PKCE S256, scope `openid email profile`). The state, the nonce and the
+verifier go in a signed cookie `oom_login` (ten minutes, path `/auth`); the
+server keeps no state. `/auth/callback` swaps the code and checks the ID
+token: RS256 against the issuer's JWKS (fetched again once for an unknown
+key id), `iss`, `aud` (and `azp` when there are several), `exp`, `nonce`.
+Then it sets `oom_session`: a signed cookie with `sub`, `email` and `name`,
+HttpOnly, Secure (unless the base URL is loopback), SameSite=Lax, eight
+hours, and goes back to `next` (a path on this site only). A refused sign-in
+is a page with the reason: `login_expired`, `idp_refused`, `bad_state`,
+`no_code`, `token_exchange_failed`, `bad_id_token`. `POST /auth/logout`
+clears the session and goes to the issuer's `end_session_endpoint` (when it
+has one) with `post_logout_redirect_uri=<base>/`. A cookie-signed request
+that changes something and carries an `Origin` other than the base URL's is
+`403 bad_origin`.
+
+*API and MCP.* `Authorization: Bearer <access token>` from the same issuer,
+checked by token introspection (RFC 7662) with the client's credentials:
+`active` must be `true`, and `iss`, `exp` and (with `OOM_OIDC_AUDIENCE`)
+`aud` must fit. The answer is kept 60 seconds (never past the token's
+`exp`). No or a dead token is `401 unauthorized` with
+`WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource"`;
+an issuer that does not answer is `503 idp_unreachable`.
+
+*Whose job.* A job belongs to the `sub` that uploaded it (`owner` on the
+job). Every job route and every `migrate_*` tool sees only the caller's own
+jobs; another person's job is `404 no_job`, the same answer as for a job
+that is not there. `GET /api/me` says who is signed in.
+
+*Register at the issuer (the platform's step).* One OIDC web application,
+confidential (client secret, Basic), Authorization Code with PKCE, its
+client id and secret in the two variables above; redirect URI
+`<base>/auth/callback`, post-logout redirect URI `<base>/`. In Zitadel it
+goes in the same project as Odoo MCP Pro's apps, so that the access tokens
+MCP Pro's clients get are ones this client may introspect.
 
 **Errors** are JSON `{"reason": "<fixed word>", "detail": "<sentence>"}` with
 a 4xx status: 401 `unauthorized`, 404 `no_job` / `no_such_app` /
@@ -150,6 +204,8 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 | Route | Body | Answer |
 |---|---|---|
 | `GET /api/health` | | `{"ok": true, "version": "0.1.0"}`, no auth |
+| `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
+| `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
 | `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job |
 | `GET /api/jobs/{id}` | | the job (below) |
 | `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet` |
@@ -215,9 +271,10 @@ door on the same worker.
 
 The worker listens on HTTPS only, with a key and a self-signed certificate
 the platform makes for it and pins, the same way as the hosting agent. Every
-route but `/health` wants `Authorization: Bearer <MIGRATE_TOKEN>`, compared
-in constant time; no token at startup is a startup error. One job per
-worker.
+route but `/health` wants a bearer token from the same issuer as above (the
+platform's own service user), checked by introspection like any other; there
+is no shared worker token. Whose job a platform order makes (the member it is
+for) is settled when this door is built. One job per worker.
 
 ### `GET /health`
 

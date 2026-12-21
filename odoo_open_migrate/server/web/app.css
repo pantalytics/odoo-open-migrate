@@ -37,6 +37,8 @@ a:hover { color: var(--accent-hover); }
 .top { height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 24px; }
 .top img { width: 24px; height: 24px; }
 .top span { font-size: 15px; font-weight: 500; }
+.top .account { margin: 0 0 0 auto; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.top .who { font-size: 14px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 main {
   max-width: 488px;

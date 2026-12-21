@@ -66,6 +66,7 @@ class Job:
     source: str  # "16.0"
     edition: str  # community | enterprise
     modules: int
+    owner: str = "local"  # the person's `sub` from the identity provider; "local" without one
     state: str = "uploaded"
     target: str = ""  # "19.0" once picked
     mode: str = "test"  # test | production
@@ -150,6 +151,9 @@ class JobStore:
     def save_recipe(self, job_id: str, recipe: Recipe) -> None:
         recipe.save(self.folder(job_id) / "recipe.json")
 
-    def all(self) -> list[Job]:
+    def all(self, owner: str | None = None) -> list[Job]:
+        """Every job, newest first; with `owner`, only that person's."""
         jobs = [Job.from_dict(json.loads(p.read_text())) for p in self.root.glob("*/job.json")]
+        if owner is not None:
+            jobs = [j for j in jobs if j.owner == owner]
         return sorted(jobs, key=lambda j: j.created_at, reverse=True)

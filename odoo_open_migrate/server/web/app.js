@@ -1,5 +1,6 @@
 // Migrate: one step per screen (docs/plan.md 3.4). Vanilla JS, no build step.
-// The URL keeps the job (#job=<id>) so a reload resumes; #token=<t> is kept for the session.
+// The URL keeps the job (#job=<id>) so a reload resumes, and the tab keeps it across a sign-in.
+// Sign-in is the server's (a session cookie); the header shows who is signed in.
 "use strict";
 
 const app = document.getElementById("app");
@@ -51,16 +52,14 @@ function size(bytes) {
 // -- the URL and the API ----------------------------------------------------------
 
 function hashParams() { return new URLSearchParams(location.hash.slice(1)); }
-function token() { return sessionStorage.getItem("migrate-token") || ""; }
-function setJob(id) { history.replaceState(null, "", id ? `#job=${id}` : location.pathname); }
-
-function headers(extra) {
-  const t = token();
-  return Object.assign(t ? { Authorization: `Bearer ${t}` } : {}, extra || {});
+function setJob(id) {
+  if (id) sessionStorage.setItem("migrate-job", id); else sessionStorage.removeItem("migrate-job");
+  history.replaceState(null, "", id ? `#job=${id}` : location.pathname);
 }
+function signIn() { location.href = `/auth/login?next=${encodeURIComponent(location.pathname)}`; }
 
 async function api(method, path, body) {
-  const opts = { method, headers: headers() };
+  const opts = { method, headers: {} };
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
   const r = await fetch(`/api${path}`, opts);
@@ -70,7 +69,7 @@ async function api(method, path, body) {
 }
 
 function fail(err) {
-  if (err && err.reason === "unauthorized") ui.alert = { kind: "bad", text: "Open this page with the worker's access token." };
+  if (err && err.reason === "unauthorized") return signIn();
   else if (err && err.reason === "no_job") { ui.job = null; setJob(null); ui.alert = { kind: "bad", text: "This upgrade is no longer here. Upload the backup again." }; }
   else ui.alert = { kind: "bad", text: sentence(err && err.detail) || "Our server did not answer. Try again in a minute." };
   ui.busy = false;
@@ -160,7 +159,6 @@ function upload(file) {
   };
   xhr.onerror = () => { ui.upload = null; fail({}); };
   xhr.open("POST", "/api/jobs");
-  for (const [k, v] of Object.entries(headers())) xhr.setRequestHeader(k, v);
   xhr.send(form);
 }
 
@@ -320,14 +318,7 @@ function screenFix(j) {
 
 // -- 6. done, and the ends that are not ---------------------------------------------
 
-async function download(j) {
-  if (!token()) { location.href = `/api/jobs/${j.id}/result`; return; }
-  const r = await fetch(`/api/jobs/${j.id}/result`, { headers: headers() });
-  if (!r.ok) return fail(await r.json().catch(() => ({})));
-  const url = URL.createObjectURL(await r.blob());
-  const a = h("a", { href: url, download: `${j.filename.replace(/\.zip$/i, "")}-odoo${j.target.split(".")[0]}.zip` });
-  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
+function download(j) { location.href = `/api/jobs/${j.id}/result`; }
 
 function screenDone(j) {
   const checks = j.report.checks || [];
@@ -380,8 +371,18 @@ document.addEventListener("click", () => { if (ui.menu) { ui.menu = null; render
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.menu) { ui.menu = null; render(); } });
 window.addEventListener("hashchange", () => { ui.fresh = false; ui.chat = false; refresh(); });
 
+async function account() {
+  const me = await fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!me || me.mode !== "oidc") return;
+  const out = h("form", { class: "account", method: "post", action: "/auth/logout" },
+    me.email ? h("span", { class: "who" }, me.email) : null,
+    h("button", { type: "submit", class: "btn btn-ghost btn-sm" }, "Sign out"));
+  document.querySelector(".top").append(out);
+}
+
 (function boot() {
-  const params = hashParams();
-  if (params.get("token")) { sessionStorage.setItem("migrate-token", params.get("token")); setJob(params.get("job")); }
+  const kept = sessionStorage.getItem("migrate-job");
+  if (!hashParams().get("job") && kept) setJob(kept);
+  account();
   refresh();
 })();

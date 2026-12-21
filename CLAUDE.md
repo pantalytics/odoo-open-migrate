@@ -20,7 +20,7 @@ upgraded to the target Odoo major (19.0 today), in the edition it had.
 
 It runs on a throwaway worker server, one per job, and holds no credential
 but the two signed links it is given (where to fetch the zip, where to put
-the result).
+the result) and its OIDC client's secret (who may in, API.md "Auth").
 
 Licence: AGPL-3.0. This is a **public** repository.
 
@@ -54,7 +54,9 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/pipeline.py` | The orchestration: upload, target, code per app, the run in a thread, pause on a failed hop, the agent's proposal, approve and rerun from the hop's snapshot, pack |
 | `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
-| `odoo_open_migrate/server/api.py` | FastAPI: `/api`, `/mcp` and the screens at `/`; bearer auth when `MIGRATE_TOKEN` is set |
+| `odoo_open_migrate/server/api.py` | FastAPI: `/api`, `/mcp` and the screens at `/`; each job route sees only the caller's own jobs |
+| `odoo_open_migrate/server/identity.py` | Generic OIDC (Pantalytics configures its Zitadel): discovery, login with PKCE, ID token check, signed cookies, token introspection; `OOM_OIDC_*` settings |
+| `odoo_open_migrate/server/gate.py` | Who may in, chosen at startup: OIDC (session or bearer) or local (loopback only); the `/auth/*` routes |
 | `odoo_open_migrate/server/fetch.py` | `migrate_upload(url=...)`: https only, public addresses only (checked per redirect, at most 3, connection pinned to the checked address), `fetch_failed` otherwise |
 | `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
 | `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |

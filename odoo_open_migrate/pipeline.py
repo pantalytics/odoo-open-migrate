@@ -20,7 +20,7 @@ from typing import BinaryIO
 from . import backup as backup_mod
 from . import hops as hops_mod
 from .agentsteps import AgentSteps
-from .job import MAX_FIXES_PER_HOP, Error, Job, JobStore, PipelineError
+from .job import MAX_FIXES_PER_HOP, Error, Job, JobStore, NoJob, PipelineError
 from .recipe import BadFix, Fix
 from .runner import RunError, Runner
 from .stops import hop_words, odoo, refusal, summary
@@ -81,6 +81,13 @@ class Pipeline(AgentSteps):
             )
         return job
 
+    def mine(self, job_id: str, owner: str) -> Job:
+        """The job, if `owner` owns it. Someone else's job is `NoJob`, as if it were not there."""
+        job = self.store.get(job_id)
+        if job.owner != owner:
+            raise NoJob(job_id)
+        return job
+
     def job_dir(self, job_id: str) -> Path:
         return self.store.folder(job_id)
 
@@ -101,7 +108,7 @@ class Pipeline(AgentSteps):
 
     # -- 1. upload ---------------------------------------------------------
 
-    def upload(self, filename: str, data: bytes | BinaryIO) -> Job:
+    def upload(self, filename: str, data: bytes | BinaryIO, owner: str = "local") -> Job:
         """Keep the zip and read it. A refused zip leaves no job folder behind."""
         job_id = self.store.new_id()
         folder = self.job_dir(job_id)
@@ -113,7 +120,12 @@ class Pipeline(AgentSteps):
             raise
         name = Path(filename or "backup.zip").name
         job = Job(
-            id=job_id, filename=name, source=b.series, edition=b.edition, modules=len(b.modules)
+            id=job_id,
+            filename=name,
+            source=b.series,
+            edition=b.edition,
+            modules=len(b.modules),
+            owner=owner,
         )
         stop = refusal(b)
         if stop:
