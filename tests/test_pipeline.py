@@ -349,3 +349,16 @@ def test_a_found_app_without_its_code_folder_stops_the_run(make):
     job = p.wait(job.id)
     assert (job.state, job.error.reason) == ("failed", "code_missing")
     assert "x_custom_quote" in job.error.detail
+
+
+def test_another_target_keeps_left_out_apps_and_says_which_code_was_reset(make):
+    p = make()
+    job = ready_job(p)  # x_custom_quote from GitHub, x_theme left out, for 19.0
+    job = p.set_target(job.id, "18.0")
+    states = {a.module: a.state for a in job.apps}
+    assert states["x_theme"] == "left_out" and states["x_custom_quote"] == "needs_code"
+    assert job.report["code_reset"] == {"target": "19.0", "modules": ["x_custom_quote"]}
+    uninstalls = [f for f in p.store.recipe(job.id).fixes if f.kind == "uninstall"]
+    assert [(f.body, f.hop, f.approved) for f in uninstalls] == [("x_theme", "16.0 to 17.0", True)]
+    job = p.set_target(job.id, "17.0")  # nothing was given for 18.0: nothing to say
+    assert "code_reset" not in job.report

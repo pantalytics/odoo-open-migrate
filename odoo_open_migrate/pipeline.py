@@ -147,8 +147,9 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
     # -- 2. target -----------------------------------------------------------
 
     def set_target(self, job_id: str, target: str, edition: str | None = None) -> Job:
-        """Pick the target. The same target again changes nothing; another one starts the
-        apps over and removes the code given for them (it was for the other version)."""
+        """Pick the target. The same target again changes nothing; another one sorts the
+        apps again and removes the code given for them (it was for the other version),
+        named in `report.code_reset`; an app left out stays left out."""
         with self.lock(job_id):
             job = self._job(job_id, "uploaded", "needs_code", "ready")
             major = int(job.source.split(".")[0])
@@ -181,8 +182,16 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
                 raise PipelineError(exc.reason, exc.detail, 422) from None
             except modules_mod.Unreachable as exc:
                 raise PipelineError(exc.reason, exc.detail, 503) from None
+            # Code given was for the old target and goes; an app left out stays out.
+            out = {a.module for a in job.apps if a.state == "left_out"}
+            given = sorted(a.module for a in job.apps if a.state == "found" and a.kind != "oca")
+            apps = [sources_mod.leave_out(a) if a.module in out else a for a in apps]
+            job.report.pop("code_reset", None)
             if job.target:
                 shutil.rmtree(self.job_dir(job_id) / "code", ignore_errors=True)
+                reset = [m for m in given if any(a.module == m for a in apps)]
+                if reset:
+                    job.report["code_reset"] = {"target": job.target, "modules": reset}
             job.target, job.hops, job.apps = f"{want}.0", hops, apps
             job.report["not_analysed"] = not_analysed
             self._leave_out_fixes(job)
