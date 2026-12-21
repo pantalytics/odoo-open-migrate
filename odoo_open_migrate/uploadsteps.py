@@ -13,6 +13,7 @@ from typing import BinaryIO
 from . import backup as backup_mod
 from . import hops as hops_mod
 from .job import Error, Job, PipelineError
+from .runner import RunError
 from .stops import refusal
 
 MAX_BACKUP_BYTES = 20 * 1024**3  # plan section 4: a zip up to 20 GiB, for both doors
@@ -140,11 +141,16 @@ class UploadSteps:
         """The job and everything it left, gone; not while it runs (`wrong_state`)."""
         with self.lock(job_id):
             job = self.store.get(job_id)
-            if job.state == "running" or self._agent_busy(job):
+            if job.state == "running":
                 raise PipelineError(
                     "wrong_state", "the job is running; remove it once it has stopped"
                 )
-            self.runner.cleanup(self.job_dir(job_id))
+            if self._agent_busy(job):
+                raise PipelineError("ai_busy", "the AI is working on this job; try again shortly")
+            try:
+                self.runner.cleanup(self.job_dir(job_id))
+            except RunError as exc:
+                raise PipelineError(exc.reason, exc.detail, 503) from None
             shutil.rmtree(self.job_dir(job_id))
         with self._locks_guard:
             self._locks.pop(job_id, None)

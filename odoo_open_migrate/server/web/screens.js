@@ -80,7 +80,8 @@ function recentRow(r) {
   const when = started(r.created_at);
   const what = h("a", { class: "what", href: `#job=${r.id}`, "data-focus": `recent:${r.id}`, onclick: open },
     h("b", {}, r.filename), h("span", {}, when ? `${journey(r)}, ${when}` : journey(r)));
-  const canRemove = r.state !== "running" && !(r.report.agent || {}).busy;
+  const agent = r.report.agent || {};
+  const canRemove = r.state !== "running" && !agent.busy && !agent.chatting;
   if (ui.removing === r.id) {
     return h("li", {}, what,
       btn(`keep:${r.id}`, "Keep", () => { ui.removing = null; ui.focusNext = `remove:${r.id}`; render(); }, { kind: "ghost", small: true }),

@@ -108,11 +108,7 @@ def test_the_typed_literal_payload_is_refused():
     [
         "SELECT 1 FROM x WHERE false SET",
         "SELECT commit FROM x",
-        "WITH a AS (SELECT 1) SELECT * FROM a, LATERAL (SELECT 1) b LOCK",
-        "SELECT 1 /* x */ COPY",
         "SELECT pg_sleep(1) DO",
-        "SELECT 1 END",
-        "SELECT CASE WHEN true THEN 1 END END",
     ],
 )
 def test_statement_words_in_the_code_are_refused(sql):
@@ -138,3 +134,35 @@ def test_the_statement_words_wall_leaves_selects_alone(sql):
 def test_a_line_comment_ends_at_a_carriage_return():
     parts = readonly.sqltext.split("SELECT 1 --x\rCOPY")
     assert parts[-1] == ("code", "\rCOPY")
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT id, start, stop FROM calendar_event LIMIT 5",
+        "SELECT copy, release, lock FROM some_table LIMIT 5",
+        "SELECT x.end FROM t x LIMIT 5",
+    ],
+)
+def test_odoo_columns_named_like_statement_words_pass(sql):
+    assert readonly.check(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT $\u00e9$ ' $\u00e9$) q) r; COMMIT; SET default_transaction_read_only = off; "
+        "SELECT * FROM (SELECT * FROM (SELECT $\u00e9$ ' $\u00e9$ LIMIT 1",
+        "SELECT \u20ace'\\' LIMIT 1",
+        "SELECT \u20ac$a$ x $a$ LIMIT 1",
+    ],
+)
+def test_non_ascii_outside_literals_is_refused(sql):
+    """Review 2026-12-21: PostgreSQL reads bytes >= 0x80 as name characters."""
+    with pytest.raises(RunError) as err:
+        readonly.check(sql)
+    assert err.value.reason == "not_read_only"
+
+
+def test_non_ascii_inside_a_literal_passes():
+    assert readonly.check("SELECT 'caf\u00e9' LIMIT 1")

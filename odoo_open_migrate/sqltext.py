@@ -10,7 +10,7 @@ nothing of the package, so both can use it without an import cycle.
 
 import re
 
-_DOLLAR_TAG = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
+_DOLLAR_TAG = re.compile(r"\$([A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_\u0080-\U0010ffff]*)?\$")
 
 CODE, LITERAL, COMMENT = "code", "literal", "comment"
 
@@ -92,7 +92,8 @@ def _escape_prefix(sql: str, i: int) -> bool:
 
 
 def _name_char(c: str) -> bool:
-    return c.isalnum() or c in "_$"
+    # PostgreSQL counts every byte from 0x80 up as part of a name.
+    return c.isalnum() or c in "_$" or ord(c) >= 0x80
 
 
 def _in_name(sql: str, i: int) -> bool:

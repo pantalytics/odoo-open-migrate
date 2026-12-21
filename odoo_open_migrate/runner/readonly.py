@@ -28,10 +28,11 @@ _FIRST_WORD = re.compile(r"\s*([A-Za-z]+)")
 # The second wall, which does not trust the lexer to have found every
 # statement: words that only start or steer a statement or a transaction are
 # refused anywhere in the code. A column of that name is written in quotes.
+# Words that are never a column in Odoo's tables. start, end, copy, release
+# and lock are left out: Odoo has columns by those names.
 _STATEMENT_WORDS = frozenset(
-    {"set", "reset", "commit", "rollback", "begin", "start", "abort", "savepoint", "release"}
-    | {"prepare", "execute", "do", "call", "listen", "notify", "copy", "vacuum", "discard"}
-    | {"lock"}
+    {"set", "reset", "commit", "rollback", "begin", "abort", "savepoint"}
+    | {"prepare", "execute", "do", "call", "listen", "notify", "vacuum", "discard"}
 )
 _WORD = re.compile(r"(?<![A-Za-z0-9_$])([A-Za-z]+)(?![A-Za-z0-9_$])")
 
@@ -57,12 +58,17 @@ def check(sql: str) -> str:
     match = _FIRST_WORD.match(text)
     if not match or match.group(1).lower() not in ("select", "with"):
         raise RunError("not_read_only", "only a SELECT or WITH statement can be run")
-    _statement_words(sqltext.code(parts))
+    code = sqltext.code(parts)
+    if any(ord(c) >= 0x80 for c in code):
+        # PostgreSQL reads such characters as part of names (dollar-quote tags
+        # included), this lexer may not: refuse rather than guess.
+        raise RunError("not_read_only", "write names in plain ASCII or quote them")
+    _statement_words(code)
     return text.strip()
 
 
 def _statement_words(code: str) -> None:
-    """RunError `not_read_only` for a statement word in the code (END only past CASE)."""
+    """RunError `not_read_only` for a word that only starts another statement."""
     words = [w.lower() for w in _WORD.findall(code)]
     for word in words:
         if word in _STATEMENT_WORDS:
@@ -70,5 +76,3 @@ def _statement_words(code: str) -> None:
                 "not_read_only",
                 f"{word.upper()} is not part of a SELECT; quote a column of that name",
             )
-    if words.count("end") > words.count("case"):
-        raise RunError("not_read_only", "END is not part of a SELECT outside a CASE")
