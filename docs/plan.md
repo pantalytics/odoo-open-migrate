@@ -109,8 +109,12 @@ Rutger 2026-12-21):
 
 1. **Drop the backup.** A title and a drop zone with Choose backup; below it
    the person's recent upgrades, so a closed tab is never a lost job. While
-   it uploads: progress and Cancel upload. Large backups will go through the
-   shared bucket upload (pantalytics/odoo-open-file-upload) once it is live.
+   it uploads: progress and Cancel upload. When the server has a bucket
+   (`OOM_UPLOAD_S3_*`), the drop zone is the shared one from
+   pantalytics/odoo-open-file-upload: the browser sends the backup to the
+   bucket in parts, the server only signs, then copies the file into the
+   job and deletes it from the bucket. Without a bucket the backup comes in
+   as multipart, as before (API.md, "Uploads through a bucket").
 2. **Uploaded.** A notification, Backup uploaded. The file shows with what we
    found in it (Odoo 16 Community, 84 apps), then one button: Upgrade to
    Odoo 19. Other target versions sit in the menu on that button; the edition
