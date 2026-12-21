@@ -3,7 +3,7 @@
 "use strict";
 
 const otherApps = (j) => j.apps.filter((a) => a.kind !== "oca");
-const UPLOAD_STOPS = new Set(["enterprise_not_yet", "saas_series", "too_old", "too_new", "no_filestore"]);
+const UPLOAD_STOPS = new Set(["enterprise_not_yet", "saas_series", "too_old", "same_version", "too_new", "no_filestore"]);
 
 const AI_REASON = {
   ai_key_refused: "The AI key was refused, so the AI cannot look for a fix.",
@@ -13,7 +13,7 @@ const AI_REASON = {
 };
 const STOP_TITLE = {
   enterprise_not_yet: "Enterprise backup", saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
-  too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted",
+  same_version: "Already on the newest Odoo", too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted",
   oca_fetch_failed: "An OCA app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
   restore_failed: "The backup did not restore", too_big: "Backup too big", empty_file: "Empty file",
 };

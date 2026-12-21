@@ -65,7 +65,7 @@ def test_one_hop_only_reads_that_hop():
 def test_no_way_is_named():
     with pytest.raises(NoWay) as exc:
         sort_apps({"base": "19.0"}, "19.0", "19.0", pypi=lambda n: [])
-    assert exc.value.reason == "too_new"
+    assert exc.value.reason == "same_version"
 
 
 def test_oca_release_takes_newest_final_of_the_series():

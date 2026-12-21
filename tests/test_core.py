@@ -12,7 +12,12 @@ def test_plan_is_one_version_at_a_time():
 
 @pytest.mark.parametrize(
     ("source", "target", "reason"),
-    [(15, 19, "too_old"), (19, 19, "too_new"), (18, 17, "too_new"), (18, 20, "target_unsupported")],
+    [
+        (15, 19, "too_old"),
+        (19, 19, "same_version"),
+        (18, 17, "too_new"),
+        (18, 20, "target_unsupported"),
+    ],
 )
 def test_plan_refuses(source, target, reason):
     with pytest.raises(hops.NoWay) as exc:

@@ -57,8 +57,14 @@ def refusal(b: backup_mod.Backup) -> tuple[str, str] | None:
             "too_old",
             f"Odoo {b.major} is older than Odoo {hops_mod.OLDEST}, the oldest we take.",
         )
-    if b.major >= hops_mod.NEWEST:
-        return ("too_new", f"This backup is on Odoo {b.major}. There is no newer Odoo to go to.")
+    if b.major == hops_mod.NEWEST:
+        return (
+            "same_version",
+            f"This backup is already on Odoo {b.major}, the newest version. "
+            "There is nothing to upgrade.",
+        )
+    if b.major > hops_mod.NEWEST:
+        return ("too_new", f"This backup is on Odoo {b.major}, newer than Odoo {hops_mod.NEWEST}.")
     if not b.has_filestore:
         return NO_FILESTORE
     return None
