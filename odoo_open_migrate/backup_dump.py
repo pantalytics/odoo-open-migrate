@@ -14,12 +14,17 @@ its own.
 """
 
 import re
+import time
 
 from .backup import _MODULE, _ZIP_ERRORS, MAX_MODULES, Refused
 
 # The longest line of the module table we hold in memory; a longer one is
 # refused as `dump_unreadable`, never cut.
 MAX_LINE = 8 * 1024 * 1024
+# How long the module table is looked for. pg_dump writes tables in name order, so
+# ir_module_module comes after account_* and ir_attachment: no byte count fits every
+# database, and what the zip can unpack is bounded already (backup.py, zip bombs).
+MAX_SCAN_SECONDS = 1800
 # The header pg_dump's plain format writes for the table. A column name that
 # needs it is double-quoted (`_columns` unquotes it).
 _HEAD = re.compile(rb"^COPY public\.ir_module_module \((.*)\) FROM stdin;$")
@@ -110,8 +115,15 @@ def installed_modules(stream, called: str) -> dict[str, str | None]:
             "dump_custom_format",
             f"{called} holds a dump.sql in pg_dump's custom format, not plain SQL",
         )
+    deadline = time.monotonic() + MAX_SCAN_SECONDS
     lines = _lines(_Prefixed(head, stream))
-    for line in lines:
+    for n, line in enumerate(lines):
+        if n % 4096 == 0 and time.monotonic() > deadline:
+            raise Refused(
+                "dump_unreadable",
+                f"{called} has a dump.sql whose module table was not found "
+                f"within {MAX_SCAN_SECONDS // 60} minutes",
+            )
         if line is None:
             continue
         match = _HEAD.match(line)

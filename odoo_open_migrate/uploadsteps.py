@@ -145,6 +145,8 @@ class UploadSteps:
         if stop:
             job.state = "failed"
             job.error = Error(*stop)
+            # A job that stops at the upload never runs: its zip holds no disk.
+            zip_path.unlink(missing_ok=True)
         self.store.save(job)
         with self._locks_guard:
             self._uploading.pop(job_id, None)

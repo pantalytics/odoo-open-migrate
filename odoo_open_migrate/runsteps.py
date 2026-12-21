@@ -283,10 +283,19 @@ class RunSteps:
         job_dir = self.job_dir(job_id)
         logs = [Path(h["log"]) for h in job.report.get("hops", []) if h["ok"]]
         checks = compare_mod.quality(self.runner, job_dir, logs)
+        # Crons and mail servers were off for the whole run; a production result gets back
+        # what was on in the backup, a test result stays neutralized.
+        test = job.mode == "test"
+        back_on = None if test else self.runner.reactivate(job_dir)
         self.runner.pack(job_dir, job_dir / "result.zip", job.target)
         with self.lock(job_id):
             job = self.store.get(job_id)
             job.report["checks"] = checks
+            job.report["schedules"] = {
+                "off_during_run": True,
+                "in_result": "off" if test else "as_in_backup",
+                "switched_back_on": back_on,
+            }
             job.state = "done"
             self.store.save(job)
         self._cleanup(job_id)

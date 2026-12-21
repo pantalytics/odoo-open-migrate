@@ -248,3 +248,24 @@ def test_no_manifest_and_no_dump_is_still_no_manifest(make_zip):
         read(make_zip(manifest=None, dump=False), "notes.zip")
     assert exc.value.reason == "no_manifest"
     assert exc.value.detail == "The file notes.zip has no manifest.json at its top"
+
+
+def test_the_module_table_is_found_far_into_a_large_dump():
+    import odoo_open_migrate.backup_dump as bd
+
+    head = b"COPY public.ir_attachment (id, datas) FROM stdin;\n"
+    big = head + (b"1\t" + b"x" * 1000 + b"\n") * 3000 + b"\\.\n"
+    table = (
+        b"COPY public.ir_module_module (name, state, latest_version) FROM stdin;\n"
+        b"base\tinstalled\t18.0.1.3\n\\.\n"
+    )
+    assert bd.installed_modules(io.BytesIO(big + table), "The file") == {"base": "18.0.1.3"}
+
+
+def test_a_scan_that_takes_too_long_is_named(monkeypatch):
+    import odoo_open_migrate.backup_dump as bd
+
+    monkeypatch.setattr(bd, "MAX_SCAN_SECONDS", -1)
+    with pytest.raises(bd.Refused) as err:
+        bd.installed_modules(io.BytesIO(b"-- x\n" * 10), "The file")
+    assert err.value.reason == "dump_unreadable" and "not found within" in err.value.detail

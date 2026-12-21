@@ -13,6 +13,10 @@
   Docker writes it (`12g`, `8192m`), at least 1g; swap is held to the same.
   Default `12g`.
 - `OOM_JOB_CPUS`: the CPUs of each job container, above 0. Default 6.
+- `OOM_JOB_RUNTIME`: the Docker runtime of every job container (PostgreSQL,
+  Odoo, the helpers that touch the backup), `runsc` (gVisor) in production;
+  a name of lower-case letters, digits, `_` and `-`. Empty: Docker's default
+  runtime. Start-up refuses one the daemon does not list (`runtime_missing`).
 - `OOM_SUPPORT_URL`: where a person gets help (https, or mailto:), shown on
   the screens when a run stops without the AI. Default none (no link).
 - `OOM_UPLOAD_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`
@@ -43,6 +47,7 @@ UPLOAD_PREFIX = "OOM_UPLOAD_S3"  # Bucket.from_env adds the underscore
 _COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
 _PREFIX = re.compile(rf"^{_COMPONENT}(?::[0-9]{{1,5}})?(?:/{_COMPONENT})*$")
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
+_RUNTIME = re.compile(r"^[a-z0-9_-]+$")
 _MEMORY = re.compile(r"^([0-9]+)([mg])$")
 
 
@@ -62,6 +67,7 @@ class ServeConfig:
     commit: str | None = None
     job_memory: str = JOB_MEMORY
     job_cpus: float = JOB_CPUS
+    job_runtime: str = ""
     support_url: str | None = None
     upload_bucket: Bucket | None = None
 
@@ -76,6 +82,7 @@ class ServeConfig:
             commit=_commit(env.get("OOM_GIT_SHA", "")),
             job_memory=_job_memory(env.get("OOM_JOB_MEMORY", "")),
             job_cpus=_job_cpus(env.get("OOM_JOB_CPUS", "")),
+            job_runtime=_job_runtime(env.get("OOM_JOB_RUNTIME", "")),
             support_url=_support_url(env.get("OOM_SUPPORT_URL", "")),
             upload_bucket=_upload_bucket(env),
         )
@@ -174,6 +181,16 @@ def _job_cpus(value: str) -> float:
             "bad_job_cpus", f"OOM_JOB_CPUS must be a number of CPUs above 0, not {value!r}"
         )
     return cpus
+
+
+def _job_runtime(value: str) -> str:
+    value = value.strip()
+    if value and not _RUNTIME.match(value):
+        raise ConfigError(
+            "bad_job_runtime",
+            f"OOM_JOB_RUNTIME must be a Docker runtime's name such as runsc, not {value!r}",
+        )
+    return value
 
 
 def _support_url(value: str) -> str | None:

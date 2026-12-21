@@ -22,9 +22,11 @@ import zlib
 from pathlib import Path
 
 from . import RunError
-from .logtail import redact
+from .logtail import redact, tail
 
 CHUNK = 1 << 20
+# What psql answers in restricted mode (`\\restrict`) to any other meta-command.
+RESTRICTED = "backslash commands are restricted"
 # What a broken stream raises: pipes and files, tar, and a zip member that does not inflate.
 STREAM_ERRORS = (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile, zlib.error)
 
@@ -89,12 +91,17 @@ def wait(proc: subprocess.Popen, seconds: float) -> int:
         return -9
 
 
-def pipe_in(cmd: list[str], source, fh, log: Path, reason: str, seconds: float) -> None:
-    """Copy `source` into the stdin of `cmd`, within `seconds`; its output goes to the log."""
+def pipe_in(
+    cmd: list[str], source, fh, log: Path, reason: str, seconds: float, what: str = "psql"
+) -> None:
+    """Copy `source` into the stdin of `cmd`, within `seconds`; its output goes to the log.
+
+    psql's own refusal of a meta-command (restricted mode, dumpguard.py) is
+    `dump_meta_command`; any other failure is `reason`, with the log's last line."""
     fh.flush()
     proc = popen(cmd, stdin=subprocess.PIPE, stdout=fh, stderr=subprocess.STDOUT)
     deadline = time.monotonic() + seconds
-    with bounded(proc, seconds, reason, cmd[4] if len(cmd) > 4 else cmd[0]):
+    with bounded(proc, seconds, reason, what):
         try:
             with contextlib.suppress(BrokenPipeError):
                 shutil.copyfileobj(source, proc.stdin, CHUNK)
@@ -104,8 +111,14 @@ def pipe_in(cmd: list[str], source, fh, log: Path, reason: str, seconds: float) 
         rc = wait(proc, max(1.0, deadline - time.monotonic()))
     if rc != 0:
         fh.flush()
-        last = last_line(log.read_text(errors="replace"))
-        raise RunError(reason, f"{cmd[4] if len(cmd) > 4 else cmd[0]} stopped: {redact(last)}")
+        last = last_line("\n".join(tail(log, 20)))
+        if RESTRICTED in last:
+            raise RunError(
+                "dump_meta_command",
+                "dump.sql holds a psql command, which a backup made by Odoo or pg_dump "
+                "never does; psql refused it and the restore stopped",
+            )
+        raise RunError(reason, f"{what} stopped: {redact(last)}")
 
 
 def tar_filestore(zf: zipfile.ZipFile, stream) -> None:

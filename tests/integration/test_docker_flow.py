@@ -88,7 +88,7 @@ class ScriptedModel:
 
 
 def test_broken_hop_fixed_after_a_yes(tmp_path):
-    runner = DockerRunner()
+    runner = DockerRunner(runtime=os.environ.get("OOM_JOB_RUNTIME", ""))
     seed = tmp_path / f"seed{secrets.token_hex(3)}"
     seed.mkdir()
     source = tmp_path / "blocked-18.zip"

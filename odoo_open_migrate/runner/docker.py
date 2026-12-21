@@ -11,6 +11,12 @@ after the restore, would be a third copy of `ref`: it is skipped while
 
 A hop, every step written to `<job_dir>/logs/<from>-<to>.log`:
 
+The restore (dumpguard.py says why each layer): `dump.sql` through the
+filter into `psql` in psql's restricted mode, as the database's owner
+`odoo` (no superuser) with `docker exec --user postgres`; then crons and
+mail servers off in `ref` before `work` is copied from it, with the rows
+that were on kept in `active_before.json` for `reactivate`.
+
 1. neutralize, when asked (fixes.py says what that does);
 2. the approved pre fixes, in the order given (fixes.py says how each kind runs);
 3. OpenUpgrade: the spike's command line (docs/spikes/l10n_nl.md) on the
@@ -34,6 +40,7 @@ hop fails with an `ERROR oom:` line in its log, like any failed step.
 """
 
 import json
+import secrets
 import subprocess
 import time
 import zipfile
@@ -41,14 +48,15 @@ from pathlib import Path
 
 from .. import backup
 from ..recipe import Fix
-from . import HopResult, RunError, fixes, logtail, readonly, streams
-from .dockerbase import CORE_ADDONS, FILESTORE, READER, DockerBase, DockerTimeout
+from . import HopResult, RunError, dumpguard, fixes, logtail, readonly, streams
+from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
 
 QUERY_TIMEOUT_MS = 60_000  # the agent's and the MCP's queries
 FIX_TIMEOUT_MS = 2 * 3600 * 1000  # one SQL fix, or neutralizing
 RESTORE_TIMEOUT = 8 * 3600  # dump.sql into psql, the filestore in
 DUMP_TIMEOUT = 8 * 3600  # pg_dump into the zip, the filestore out
 WORK_IS_REF = ".oom-work-is-ref"  # in the job folder: `work` is a plain copy of `ref`
+ACTIVE_BEFORE = "active_before.json"  # in the job folder: what was on in the backup
 
 
 class DockerRunner(DockerBase):
@@ -61,16 +69,22 @@ class DockerRunner(DockerBase):
         self.cleanup(job_dir)
         self.start(job_dir)
         db = self.names(job_dir)["db"]
-        self.psql(job_dir, "postgres", "CREATE DATABASE ref", reason="restore_failed", single=False)
+        create = f"CREATE DATABASE ref OWNER {OWNER}"
+        self.psql(job_dir, "postgres", create, reason="restore_failed", single=False)
         self.sh(job_dir, f"mkdir -p {FILESTORE}/ref", reason="restore_failed")
         log = _log(job_dir, "restore.log")
         started = time.monotonic()
         with zipfile.ZipFile(backup_zip) as zf, log.open("w") as fh:
-            psql = ["docker", "exec", "-i", db, "psql", "-X", "-q", "-o", "/dev/null"]
-            psql += ["-v", "ON_ERROR_STOP=1", "-U", "odoo", "-d", "ref"]
+            psql = ["docker", "exec", "-i", "--user", "postgres", db, "psql", "-X", "-q"]
+            psql += ["-o", "/dev/null", "-v", "ON_ERROR_STOP=1", "-U", OWNER, "-d", "ref"]
             try:
+                with zf.open("dump.sql") as head:
+                    made = dumpguard.wanted(head)
+                for name in sorted(made):
+                    self.admin_extension(job_dir, "ref", name)
                 with zf.open("dump.sql") as dump:
-                    streams.pipe_in(psql, dump, fh, log, "restore_failed", RESTORE_TIMEOUT)
+                    guarded = dumpguard.GuardedDump(dump, secrets.token_hex(16), made)
+                    streams.pipe_in(psql, guarded, fh, log, "restore_failed", RESTORE_TIMEOUT)
             except streams.STREAM_ERRORS as exc:
                 raise RunError(
                     "restore_failed", f"dump.sql broke off ({type(exc).__name__})"
@@ -87,7 +101,7 @@ class DockerRunner(DockerBase):
                 rc = streams.wait(cp, left)
             if rc != 0:
                 raise RunError("restore_failed", "the filestore could not be copied in")
-        installed = self.psql(
+        installed = self.owner_psql(
             job_dir,
             "ref",
             "SELECT count(*) FROM ir_module_module WHERE state = 'installed'",
@@ -95,8 +109,33 @@ class DockerRunner(DockerBase):
         )
         if int(installed.strip() or 0) == 0:
             raise RunError("restore_failed", "the restored database has no installed module")
+        self._schedules_off(job_dir)
         self.copy_db(job_dir, "ref", "work", reason="restore_failed")
         _work_is_ref(job_dir, True)
+
+    def _tables(self, job_dir: Path, db: str) -> list[str]:
+        names = ", ".join(f"'{t}'" for t in fixes.SCHEDULES)
+        sql = f"SELECT relname FROM pg_class WHERE relname IN ({names}) AND relkind = 'r'"
+        return self.owner_psql(job_dir, db, sql, reason="restore_failed").split()
+
+    def _schedules_off(self, job_dir: Path) -> None:
+        """Crons and mail servers off in `ref`; the rows that were on kept in the job folder."""
+        tables = self._tables(job_dir, "ref")
+        active = self.owner_psql(job_dir, "ref", fixes.active_sql(tables), reason="restore_failed")
+        (Path(job_dir) / ACTIVE_BEFORE).write_text(active.strip() or "{}")
+        self.owner_psql(job_dir, "ref", fixes.SCHEDULES_OFF_SQL, reason="restore_failed")
+
+    def reactivate(self, job_dir: Path) -> dict[str, int]:
+        """Switch back on in `work` what was on in the backup; how many rows per table."""
+        path = Path(job_dir) / ACTIVE_BEFORE
+        if not path.exists():  # a job restored before the switch-off: nothing was switched off
+            return {}
+        active = json.loads(path.read_text())
+        tables = self._tables(job_dir, "work")
+        sql = fixes.reactivate_sql(active, tables)
+        if sql:
+            self.owner_psql(job_dir, "work", sql, reason="pack_failed")
+        return {t: len(active.get(t, [])) for t in fixes.SCHEDULES if t in tables}
 
     def snapshot(self, job_dir: Path, n: int) -> None:
         if int(n) == 0 and _work_is_ref(job_dir):
@@ -207,7 +246,7 @@ class DockerRunner(DockerBase):
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         job_dir, out_zip = Path(job_dir), Path(out_zip)
         db = self.names(job_dir)["db"]
-        base = self.psql(
+        base = self.owner_psql(
             job_dir,
             "work",
             "SELECT latest_version FROM ir_module_module WHERE name = 'base'",
@@ -224,7 +263,8 @@ class DockerRunner(DockerBase):
                 log.open("w") as fh,
             ):
                 started = time.monotonic()
-                dump = ["docker", "exec", db, "pg_dump", "-U", "odoo", "--no-owner", "work"]
+                dump = ["docker", "exec", "--user", "postgres", db, "pg_dump", "-U", OWNER]
+                dump += ["--no-owner", "work"]
                 if streams.dump_into(dump, zf, "dump.sql", fh, DUMP_TIMEOUT) != 0:
                     raise RunError("pack_failed", "pg_dump failed, see pack.log")
                 cp = streams.popen(
@@ -268,12 +308,15 @@ class DockerRunner(DockerBase):
         )
         image = self.image(f"odoo:{version}")
         out = self.docker(
-            *("run", "--rm", "--network", "none", "--entrypoint", "python3", image, "-c", script),
+            *("run", "--rm", "--network", "none", *self.isolated()),
+            *("--entrypoint", "python3", image, "-c", script),
             reason="pack_failed",
         )
         release = json.loads(out.stdout.strip().splitlines()[-1])
-        server = int(self.psql(job_dir, "work", "SHOW server_version_num", reason="pack_failed"))
-        modules = self.psql(
+        server = int(
+            self.owner_psql(job_dir, "work", "SHOW server_version_num", reason="pack_failed")
+        )
+        modules = self.owner_psql(
             job_dir,
             "work",
             "SELECT coalesce(json_object_agg(name, latest_version), '{}') "
@@ -299,6 +342,11 @@ class DockerRunner(DockerBase):
         """
         job_dir = Path(job_dir)
         self.start(job_dir)
+        for sql in (
+            "DROP DATABASE IF EXISTS work WITH (FORCE)",
+            f"CREATE DATABASE work OWNER {OWNER}",
+        ):
+            self.psql(job_dir, "postgres", sql, reason="restore_failed", single=False)
         names = ",".join(fixes.module_name(m) for m in modules)
         base = [*self.db_args(job_dir), "--no-http", f"--addons-path={CORE_ADDONS}"]
         args = [*base, "--stop-after-init", "-i", names]
@@ -317,9 +365,10 @@ class DockerRunner(DockerBase):
         try:
             proc = self.exec(
                 job_dir,
-                *("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", "odoo", "-d", "work"),
+                *("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", OWNER, "-d", "work"),
                 *("--single-transaction", "-c", sql),
                 env={"PGOPTIONS": f"-c statement_timeout={FIX_TIMEOUT_MS}"},
+                user="postgres",
                 timeout=FIX_TIMEOUT_MS / 1000 + 300,
                 check=False,
             )
@@ -355,7 +404,7 @@ class DockerRunner(DockerBase):
         return run
 
     def _state(self, job_dir: Path, module: str) -> str:
-        return self.psql(
+        return self.owner_psql(
             job_dir, "work", fixes.module_state_sql(module), reason="docker_failed"
         ).strip()
 
@@ -376,7 +425,7 @@ class DockerRunner(DockerBase):
         return True
 
     def _upgrade(self, job_dir, image, ou, oulib, addons, neutralize, fh) -> bool:
-        args = [*self.db_args(job_dir), "--stop-after-init", "--no-http", "--max-cron-threads=0"]
+        args = [*self.db_args(job_dir), "--stop-after-init", "--no-http"]
         args += [
             f"--addons-path={_paths(addons, '/ou')}",
             "--upgrade-path=/ou/openupgrade_scripts/scripts",

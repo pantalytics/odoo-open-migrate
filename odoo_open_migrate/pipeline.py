@@ -27,7 +27,7 @@ from .agent import MAX_ROWS, capped
 from .agentsteps import AgentSteps, ai_working
 from .job import Error, Job, JobStore, NoJob, PipelineError, now
 from .recipe import BadFix, Fix
-from .runner import RunError, Runner, readonly
+from .runner import RunError, Runner, logtail, readonly
 from .runner.logtail import redact
 from .runsteps import RETRYABLE, RunSteps, wall_clock
 from .stops import odoo
@@ -376,7 +376,7 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
         if not path.exists():
             raise PipelineError("no_log", f"the log of {hop} is gone", 404)
         lines = max(1, min(int(lines), MAX_LOG_LINES))
-        return "\n".join(path.read_text(errors="replace").splitlines()[-lines:])
+        return "\n".join(logtail.tail(path, lines))
 
     def log_text(self, job_id: str, hop: str | None = None, lines: int = 200) -> str:
         """`read_log` with quoted values taken out line by line: what leaves the worker."""

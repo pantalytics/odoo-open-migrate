@@ -105,9 +105,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
             image_prefix=conf.image_prefix,
             memory=conf.job_memory,
             cpus=conf.job_cpus,
+            runtime=conf.job_runtime,
         )
         try:
             runner.check_docker()
+            runner.check_runtime()
             runner.check_mounts(Path(args.jobs), runner.cache)
         except RunError as exc:
             print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)

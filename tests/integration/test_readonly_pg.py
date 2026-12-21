@@ -32,7 +32,7 @@ PAYLOAD = (
 
 @pytest.fixture
 def job(tmp_path):
-    runner = DockerRunner()
+    runner = DockerRunner(runtime=os.environ.get("OOM_JOB_RUNTIME", ""))
     folder = tmp_path / f"ro{secrets.token_hex(3)}"
     folder.mkdir()
     runner.start(folder)

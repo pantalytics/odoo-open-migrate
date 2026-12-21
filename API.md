@@ -102,12 +102,13 @@ sentence beside it.
 | `no_manifest` | No `manifest.json` at the top, and no `dump.sql` or no `ir_module_module` table in it | refused |
 | `no_dump` | No `dump.sql` at the top (a `.dump` custom-format backup is not this format) | refused |
 | `dump_custom_format` | No `manifest.json`, and `dump.sql` is in pg_dump's custom format (starts with `PGDMP`), not plain SQL | refused |
-| `dump_unreadable` | No `manifest.json`, and the module table in `dump.sql` cannot be read: damaged, not UTF-8, cut off, a row that does not fit its header, a column missing, or a line over 8 MiB | refused |
-| `manifest_unreadable` | `manifest.json` is not a JSON object, or cannot be read from the zip (encrypted, damaged, a compression we cannot unpack) | refused |
+| `dump_unreadable` | No `manifest.json`, and the module table in `dump.sql` cannot be read: damaged, not UTF-8, cut off, a row that does not fit its header, a column missing, a line over 8 MiB, or no module table found within 30 minutes | refused |
+| `manifest_unreadable` | `manifest.json` is not a JSON object, is over 1 MiB, or cannot be read from the zip (encrypted, damaged, a compression we cannot unpack) | refused |
 | `no_modules` | The manifest (or dump.sql's module table) lists no installed modules | refused |
 | `version_unknown` | The manifest names no version we can read, or dump.sql has no installed `base` with one | refused |
 | `bad_module_name` | The manifest lists a module name that is not one of Odoo's (lower-case letters, digits and `_` only) | refused |
 | `too_many_modules` | The manifest lists more than 5000 modules | refused |
+| `zip_too_large_unpacked` | The zip says it unpacks to more than 100 GiB, or to more than 50 times its own size, or one entry over 1 MiB unpacks to more than 200 times its packed size (a zip bomb). Checked before anything is unpacked | refused |
 | `no_filestore` | No `filestore/` folder: attachments and images would not come | stop (exit 1) |
 | `enterprise_not_yet` | An Enterprise backup; v1 upgrades Community only | stop (exit 1) |
 
@@ -478,12 +479,26 @@ Everything under "Refusals and stops", plus:
 | `too_new`, `too_old`, `saas_series`, `not_yet` | The check's path is not a ready one (`not_yet` carries `not_covered`) |
 | `edition_change` | `edition` in the request is not the zip's |
 | `fetch_failed` | The source link did not give a zip (expired, used, wrong size) |
-| `restore_failed` | The dump did not load into the worker's PostgreSQL |
+| `restore_failed` | The dump did not load into the worker's PostgreSQL. It loads as the database's owner, not a superuser, so a dump that asks for more (`COPY ... PROGRAM` in a function, `lo_export`, `ALTER SYSTEM`, an extension that is not trusted) stops here |
+| `dump_meta_command` | `dump.sql` holds a psql command (`\!`, `\o`, `\i`, `\copy`, ...), which Odoo's and pg_dump's backups never do. Only pg_dump's own `\restrict <key>` first and `\unrestrict <key>` last are taken. Nothing of the command ran |
+| `extension_not_allowed` | `dump.sql` asks for a PostgreSQL extension we do not install. Taken: the ones trusted in the image (pg_trgm, unaccent, pgcrypto, uuid-ossp, ...), which the database's owner makes itself; `pg_stat_statements` and `pg_buffercache`, made beforehand by the worker; `plpgsql`, always there. Refused among others: `postgres_fdw`, `dblink` (network), `adminpack` (files), and any extension the image does not ship |
+| `job_from_older_version` | The job's database was made by an older version of the worker. Start the upgrade again |
+| `dump_bad_copy` | `dump.sql` holds a COPY that is not pg_dump's `COPY <table> (<columns>) FROM stdin;` on its own line (`TO PROGRAM`, `FROM PROGRAM`, a server file). Nothing of it ran |
 | `hop_failed` | An OpenUpgrade hop exited non-zero; `hop` says which |
 | `no_subscription_code` | Enterprise database without `database.enterprise_code` in `ir_config_parameter`; Odoo's service would refuse it |
 | `odoo_refused` | Odoo's upgrade service did not accept the request (subscription, contract, or its own error, quoted) |
 | `odoo_failed` | Odoo's upgrade service accepted the request and reported a failed upgrade |
 | `push_failed` | The result link refused the upgraded zip |
+
+### Crons and mail servers
+
+From the restore on, every `ir_cron`, `ir_mail_server` and `fetchmail_server`
+row is off, before any Odoo process starts on the database, and Odoo runs with
+`--workers=0 --max-cron-threads=0`. A test run's result keeps them off (and
+`database.is_neutralized` set, so Odoo shows its banner); a production run's
+result gets back on exactly the rows that were on in the backup. The job's
+`report.schedules` says which: `{"off_during_run": true, "in_result": "off" |
+"as_in_backup", "switched_back_on": {"ir_cron": <n>, ...} | null}`.
 
 ### What the worker never does
 
