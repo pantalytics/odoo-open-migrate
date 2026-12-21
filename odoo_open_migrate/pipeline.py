@@ -19,8 +19,9 @@ from typing import BinaryIO
 
 from . import backup as backup_mod
 from . import hops as hops_mod
-from .job import MAX_FIXES_PER_HOP, Error, Job, JobStore
-from .recipe import BadFix, Fix, Recipe
+from .agentsteps import AgentSteps
+from .job import MAX_FIXES_PER_HOP, Error, Job, JobStore, PipelineError
+from .recipe import BadFix, Fix
 from .runner import RunError, Runner
 from .stops import hop_words, odoo, refusal, summary
 
@@ -28,39 +29,12 @@ READ_ONLY = re.compile(r"^\s*(select|with|explain)\b", re.IGNORECASE)
 LOG_LINES = 40
 
 
-class PipelineError(Exception):
-    """A call the job cannot take. `reason` is a fixed word, `status` an HTTP code."""
-
-    def __init__(self, reason: str, detail: str, status: int = 409):
-        super().__init__(f"{reason}: {detail}")
-        self.reason = reason
-        self.detail = detail
-        self.status = status
-
-
 def _dep(name: str):
     """The engine modules other parts of v1 provide, imported when first used."""
     return importlib.import_module(f"odoo_open_migrate.{name}")
 
 
-class JobTools:
-    """What the agent may do on one job (agent.AgentTools): read, never write."""
-
-    def __init__(self, pipeline: "Pipeline", job_id: str):
-        self.pipeline = pipeline
-        self.job_id = job_id
-
-    def read_log(self, hop: str, lines: int = 200) -> str:
-        return self.pipeline.read_log(self.job_id, hop, lines)
-
-    def query(self, db: str, sql: str) -> list[dict]:
-        return self.pipeline.query(self.job_id, db, sql)
-
-    def recipe(self) -> Recipe:
-        return self.pipeline.store.recipe(self.job_id)
-
-
-class Pipeline:
+class Pipeline(AgentSteps):
     def __init__(self, store: JobStore, runner: Runner, agent=None):
         self.store = store
         self.runner = runner
@@ -338,28 +312,6 @@ class Pipeline:
         if self.agent is not None:
             self._propose(job_id)
 
-    def _propose(self, job_id: str) -> None:
-        outcome: dict = {"busy": False}
-        try:
-            fix = self.agent.propose(self.store.get(job_id), JobTools(self, job_id))
-            if fix is not None:
-                with self.lock(job_id):
-                    job = self.store.get(job_id)
-                    fix.hop = job.hop
-                    fix.by = "agent"
-                    recipe = self.store.recipe(job_id)
-                    recipe.propose(fix)
-                    self.store.save_recipe(job_id, recipe)
-        except BadFix as exc:
-            outcome |= {"reason": exc.reason, "detail": exc.detail}
-        except Exception as exc:  # the agent failing leaves the job paused, not broken
-            reason = getattr(exc, "reason", "agent_error")
-            outcome |= {"reason": reason, "detail": getattr(exc, "detail", type(exc).__name__)}
-        with self.lock(job_id):
-            job = self.store.get(job_id)
-            job.report["agent"] = outcome
-            self.store.save(job)
-
     def _finish(self, job_id: str) -> None:
         job = self._set(job_id, hop="")
         job_dir = self.job_dir(job_id)
@@ -415,23 +367,6 @@ class Pipeline:
                 raise PipelineError(exc.reason, exc.detail, 404) from None
             self.store.save_recipe(job_id, recipe)
             return job
-
-    def chat(self, job_id: str, text: str) -> str:
-        if self.agent is None:
-            raise PipelineError("no_ai_key", "This worker has no AI key, so the AI cannot answer.")
-        if not text.strip():
-            raise PipelineError("empty_message", "Write a question first.", 422)
-        job = self._set(
-            job_id, chat=[*self.store.get(job_id).chat, {"role": "person", "text": text}]
-        )
-        try:
-            answer = self.agent.answer(job, text, JobTools(self, job_id))
-        except Exception as exc:
-            if not hasattr(exc, "reason"):
-                raise
-            raise PipelineError(exc.reason, getattr(exc, "detail", str(exc))) from None
-        self._set(job_id, chat=[*self.store.get(job_id).chat, {"role": "ai", "text": answer}])
-        return answer
 
     # -- reading -----------------------------------------------------------------
 

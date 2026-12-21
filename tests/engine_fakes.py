@@ -107,15 +107,18 @@ class AgentError(Exception):
 
 
 class Agent:
-    def __init__(self, cap_eur=25.0, propose_none=False):
+    """Follows agent.Agent's contract: it spends on and talks into the job it is given."""
+
+    COST = 0.25  # euros per propose or answer
+
+    def __init__(self, cap_eur=25.0, propose_none=False, fix_in_chat=False):
         self.cap_eur = cap_eur
         self.propose_none = propose_none
+        self.fix_in_chat = fix_in_chat
         self.seen: list[str] = []
+        self.last_fix = None
 
-    def propose(self, job, tools):
-        self.seen.append(tools.read_log(job.hop, 20))
-        if self.propose_none:
-            return None
+    def _fix(self, job):
         return Fix(
             hop=job.hop,
             when="pre",
@@ -124,9 +127,26 @@ class Agent:
             why="Add the missing column back.",
         )
 
+    def propose(self, job, tools):
+        self.seen.append(tools.read_log(job.hop, 20))
+        job.ai_cost_eur += self.COST
+        if self.propose_none:
+            job.chat.append({"role": "ai", "text": "I found nothing to fix."})
+            return None
+        job.chat.append({"role": "ai", "text": "Add the missing column back. Shall I?"})
+        return self._fix(job)
+
     def answer(self, job, text, tools):
+        self.last_fix = None
         rows = tools.query("work", "SELECT count(*) FROM res_partner")
-        return f"I looked at {len(rows)} row(s). {text}"
+        job.ai_cost_eur += self.COST
+        job.chat.append({"role": "person", "text": text})
+        reply = f"I looked at {len(rows)} row(s). {text}"
+        if self.fix_in_chat:
+            self.last_fix = self._fix(job)
+            reply = self.last_fix.why + " Shall I?"
+        job.chat.append({"role": "ai", "text": reply})
+        return reply
 
 
 def install(monkeypatch):

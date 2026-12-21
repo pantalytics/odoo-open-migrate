@@ -191,7 +191,9 @@ def test_chat_and_agent_tools(make):
     p.start(job.id)
     p.wait(job.id)
     assert p.chat(job.id, "Why?") == "I looked at 1 row(s). Why?"
-    assert [m["role"] for m in p.store.get(job.id).chat] == ["person", "ai"]
+    chat = p.store.get(job.id).chat
+    assert [m["role"] for m in chat] == ["ai", "person", "ai"]
+    assert [m["text"] for m in chat].count("Why?") == 1  # the person's turn, once
     assert "16.0 to 17.0" in p.read_log(job.id)
     with pytest.raises(PipelineError) as exc:
         p.query(job.id, "work", "DELETE FROM res_partner")
@@ -205,3 +207,36 @@ def test_summary_takes_the_last_error_line():
     tail = "INFO a\nERROR odoo.sql_db: bad thing\nINFO b\n"
     assert summary(tail) == "bad thing"
     assert summary("") == ""
+
+
+def test_the_agents_cost_and_chat_turns_are_kept_on_the_saved_job(make):
+    agent = Agent()
+    p = make(fail_hop="16.0 to 17.0", agent=agent)
+    job = ready_job(p)
+    p.start(job.id)
+    job = p.wait(job.id)
+    assert job.ai_cost_eur == Agent.COST
+    assert job.chat == [{"role": "ai", "text": "Add the missing column back. Shall I?"}]
+    p.chat(job.id, "Why?")
+    job = p.store.get(job.id)
+    assert job.ai_cost_eur == 2 * Agent.COST
+    assert [m["role"] for m in job.chat] == ["ai", "person", "ai"]
+
+
+def test_a_fix_the_person_asks_for_in_the_chat_becomes_the_proposal(make):
+    agent = Agent(propose_none=True, fix_in_chat=True)
+    p = make(fail_hop="16.0 to 17.0", agent=agent)
+    job = ready_job(p)
+    p.start(job.id)
+    p.wait(job.id)
+    assert p.view(job.id)["proposal"] is None
+    assert p.chat(job.id, "Please fix it.") == "Add the missing column back. Shall I?"
+    assert agent.last_fix is None
+    proposal = p.view(job.id)["proposal"]
+    assert (proposal["hop"], proposal["by"], proposal["approved"]) == (
+        "16.0 to 17.0",
+        "agent",
+        False,
+    )
+    p.approve(job.id, proposal["id"])
+    assert p.wait(job.id).state == "done"

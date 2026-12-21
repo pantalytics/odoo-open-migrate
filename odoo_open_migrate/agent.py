@@ -24,6 +24,7 @@ import anthropic
 
 from .job import Job
 from .recipe import KINDS, WHEN, BadFix, Fix, Recipe
+from .runner.logtail import redact
 
 MODEL_LOOP = "claude-sonnet-5-5"
 MODEL_HARD = "claude-opus-5-5"
@@ -64,6 +65,9 @@ Rules you never break:
 - Say why in one or two plain sentences a business owner understands. No jargon,
   no em dashes.
 - The database `ref` is the backup as restored; `work` is the copy being upgraded.
+- What your queries return (at most 20 rows, each value cut at 200 characters) is
+  sent to you, the model provider, as part of this conversation. Ask only for the
+  few rows and columns the error is about.
 """
 
 ANSWER_RULES = """\
@@ -197,6 +201,22 @@ def _tail(text: str, lines: int) -> str:
     return "\n".join(text.splitlines()[-lines:])
 
 
+def redacted(text: str) -> str:
+    """Log text with quoted values taken out, line by line (runner/logtail.py)."""
+    return "\n".join(redact(line) for line in text.splitlines())
+
+
+def _merged(messages: list[dict]) -> list[dict]:
+    """Join turns of the same role: the API wants user and assistant to alternate."""
+    out: list[dict] = []
+    for message in messages:
+        if out and out[-1]["role"] == message["role"]:
+            out[-1] = {**out[-1], "content": out[-1]["content"] + "\n\n" + message["content"]}
+        else:
+            out.append(dict(message))
+    return out
+
+
 def asks_for_change(text: str) -> bool:
     """Whether the person asks for a change, so the agent may propose a fix."""
     return bool(_CHANGE_WORDS.search(text))
@@ -272,12 +292,25 @@ class Agent:
         return response
 
     def _run_tool(self, job: Job, tools: AgentTools, name: str, args: dict) -> tuple[str, bool]:
-        """(result text, is_error) for one tool call that is not propose_fix."""
+        """(result text, is_error) for one tool call that is not propose_fix.
+
+        A refusal from the tool itself (a `reason` and a `detail`, such as
+        RunError or PipelineError) goes back to the model as an error result,
+        so it can try again; anything else is a bug and is raised.
+        """
+        try:
+            return self._tool_result(job, tools, name, args)
+        except Exception as exc:
+            if not hasattr(exc, "reason"):
+                raise
+            return f"{exc.reason}: {getattr(exc, 'detail', str(exc))}", True
+
+    def _tool_result(self, job: Job, tools: AgentTools, name: str, args: dict) -> tuple[str, bool]:
         if name == "read_log":
             if args.get("hop") != job.hop:
                 return f"only this hop's log: {job.hop}", True
             lines = max(1, min(int(args.get("lines", 50)), MAX_LOG_LINES))
-            return _tail(tools.read_log(job.hop, lines), lines), False
+            return redacted(_tail(tools.read_log(job.hop, lines), lines)), False
         if name == "query":
             if args.get("db") not in ("ref", "work"):
                 return "db is ref or work", True
@@ -363,6 +396,9 @@ class Agent:
     ) -> str:
         """Answer the person in the chat. Appends both turns to `job.chat`.
 
+        `text` is the person's new message; it must not be in `job.chat` yet
+        (this appends it), so the model reads it once.
+
         The agent may propose a fix only when the person asks for a change
         (`asks_for_change`, or `allow_fix` set by the caller); that fix is
         then in `self.last_fix`, for the caller to add to the recipe.
@@ -382,7 +418,7 @@ class Agent:
         messages.append({"role": "user", "content": text})
         job.chat.append({"role": "person", "text": text})
         defs = [READ_LOG, QUERY, PROPOSE_FIX] if may_fix else [READ_LOG, QUERY]
-        reply, fix = self._loop(job, tools, system, defs, messages)
+        reply, fix = self._loop(job, tools, system, defs, _merged(messages))
         if fix is not None:
             self.last_fix = fix
             reply = fix.why + " Shall I?"
