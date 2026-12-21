@@ -1,7 +1,13 @@
 # odoo-open-migrate
 
 Moves an Odoo database to a newer Odoo version, from the backup zip Odoo itself makes.
-You give it the zip; it checks what can come along, upgrades the database one version at a time, and hands back a zip for the new version.
-Community databases are upgraded with OCA OpenUpgrade; Enterprise databases go through Odoo's own upgrade service with the customer's subscription.
-The database keeps its edition: Community stays Community, Enterprise stays Enterprise.
-It runs on a throwaway server per job and talks to nothing but the links it is given. Licence: AGPL-3.0.
+You drop the zip; it checks what can come along, asks for the new code of apps that are not Odoo's, upgrades one version at a time with OCA OpenUpgrade, and hands back a zip for the new version with a report that compares old and new.
+When a step fails, an AI proposes a fix; it runs only after you say yes.
+The database keeps its edition. This first version upgrades Community 16, 17 and 18 to 19.
+It runs on a throwaway server per job. Licence: AGPL-3.0.
+
+```bash
+pip install -e .
+python -m odoo_open_migrate check <backup.zip>
+python -m odoo_open_migrate serve --fake   # the tool's screens, with a pretend runner
+```

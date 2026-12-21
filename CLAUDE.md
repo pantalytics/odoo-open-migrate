@@ -6,15 +6,17 @@
 own format: `dump.sql`, `filestore/`, `manifest.json`), the same database out,
 upgraded to the target Odoo major (19.0 today), in the edition it had.
 
-- **Community** is upgraded with OCA OpenUpgrade, one major per hop
-  (16 to 17 to 18 to 19), and only when OpenUpgrade covers every installed
-  module on every hop. Otherwise the check says "not yet" and names the
-  module and the hop.
-- **Enterprise** goes through Odoo's own upgrade service with the database's
-  own subscription code: a `test` request for the try-out, a `production`
-  request at the switch.
-- **The edition never changes.** No Enterprise to Community (Odoo has no
-  downgrade); Community to Enterprise is not this engine's job.
+- **One version at a time.** 16 to 19 is 16 to 17, 17 to 18, 18 to 19, each
+  with OCA OpenUpgrade, the job's recipe (approved fixes) and a snapshot.
+- **Apps not from Odoo** (OCA, a vendor's, the customer's own) need their
+  code for the target version. OCA's comes from PyPI; for the rest the
+  customer points to a zip or a GitHub repository and we check it. We do
+  not port code we do not own.
+- **The edition is kept.** v1 runs Community. Enterprise is detected and
+  refused with `enterprise_not_yet` until we may use Odoo's upgrade service
+  with the customer's contract (docs/plan.md, section 6).
+- **When a hop fails** the AI proposes a fix for the recipe; it runs only
+  after a person says yes, on the next run, on a copy.
 
 It runs on a throwaway worker server, one per job, and holds no credential
 but the two signed links it is given (where to fetch the zip, where to put
@@ -46,6 +48,8 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `odoo_upgrade_service`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
+| `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
+| `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |
 | `docs/spikes/` | Measured answers to questions the design depends on, each with what ran |
 
 ## Checks
