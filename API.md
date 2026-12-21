@@ -102,7 +102,7 @@ sentence beside it.
 | `no_manifest` | No `manifest.json` at the top, and no `dump.sql` or no `ir_module_module` table in it | refused |
 | `no_dump` | No `dump.sql` at the top (a `.dump` custom-format backup is not this format) | refused |
 | `dump_custom_format` | No `manifest.json`, and `dump.sql` is in pg_dump's custom format (starts with `PGDMP`), not plain SQL | refused |
-| `dump_unreadable` | No `manifest.json`, and the module table in `dump.sql` cannot be read: damaged, not UTF-8, cut off, a row that does not fit its header, a column missing, a line over 8 MiB, or no module table in its first 2 GiB | refused |
+| `dump_unreadable` | No `manifest.json`, and the module table in `dump.sql` cannot be read: damaged, not UTF-8, cut off, a row that does not fit its header, a column missing, a line over 8 MiB, or no module table found within 30 minutes | refused |
 | `manifest_unreadable` | `manifest.json` is not a JSON object, is over 1 MiB, or cannot be read from the zip (encrypted, damaged, a compression we cannot unpack) | refused |
 | `no_modules` | The manifest (or dump.sql's module table) lists no installed modules | refused |
 | `version_unknown` | The manifest names no version we can read, or dump.sql has no installed `base` with one | refused |
@@ -481,6 +481,8 @@ Everything under "Refusals and stops", plus:
 | `fetch_failed` | The source link did not give a zip (expired, used, wrong size) |
 | `restore_failed` | The dump did not load into the worker's PostgreSQL. It loads as the database's owner, not a superuser, so a dump that asks for more (`COPY ... PROGRAM` in a function, `lo_export`, `ALTER SYSTEM`, an extension that is not trusted) stops here |
 | `dump_meta_command` | `dump.sql` holds a psql command (`\!`, `\o`, `\i`, `\copy`, ...), which Odoo's and pg_dump's backups never do. Only pg_dump's own `\restrict <key>` first and `\unrestrict <key>` last are taken. Nothing of the command ran |
+| `extension_not_allowed` | `dump.sql` asks for a PostgreSQL extension we do not install. Taken: the ones trusted in the image (pg_trgm, unaccent, pgcrypto, uuid-ossp, ...), which the database's owner makes itself; `pg_stat_statements` and `pg_buffercache`, made beforehand by the worker; `plpgsql`, always there. Refused among others: `postgres_fdw`, `dblink` (network), `adminpack` (files), and any extension the image does not ship |
+| `job_from_older_version` | The job's database was made by an older version of the worker. Start the upgrade again |
 | `dump_bad_copy` | `dump.sql` holds a COPY that is not pg_dump's `COPY <table> (<columns>) FROM stdin;` on its own line (`TO PROGRAM`, `FROM PROGRAM`, a server file). Nothing of it ran |
 | `hop_failed` | An OpenUpgrade hop exited non-zero; `hop` says which |
 | `no_subscription_code` | Enterprise database without `database.enterprise_code` in `ir_config_parameter`; Odoo's service would refuse it |

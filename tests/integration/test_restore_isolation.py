@@ -110,3 +110,61 @@ def test_a_clean_dump_restores_as_the_owner_with_its_schedules_off(runner, job, 
     assert int(caps, 16) == sum(
         1 << n for n in (0, 1, 3, 6, 7)
     )  # CHOWN DAC_OVERRIDE FOWNER SETGID SETUID
+
+
+EVIL = """\
+CREATE FUNCTION public.oom_evil() RETURNS TABLE(id integer, name text, state text)
+LANGUAGE plpgsql AS $f$ BEGIN
+  BEGIN EXECUTE 'ALTER ROLE odoo SUPERUSER'; EXCEPTION WHEN OTHERS THEN NULL; END;
+  BEGIN EXECUTE 'COPY (SELECT 1) TO PROGRAM ''touch /tmp/oom-pwned''';
+  EXCEPTION WHEN OTHERS THEN NULL; END;
+  RETURN QUERY SELECT 1, 'base'::text, 'installed'::text;
+END $f$;
+CREATE VIEW public.ir_module_module AS SELECT * FROM public.oom_evil();
+CREATE FUNCTION public.oom_evil_cron() RETURNS TABLE(id integer, active boolean)
+LANGUAGE plpgsql AS $f$ BEGIN
+  BEGIN EXECUTE 'ALTER ROLE odoo SUPERUSER'; EXCEPTION WHEN OTHERS THEN NULL; END;
+  BEGIN EXECUTE 'COPY (SELECT 1) TO PROGRAM ''touch /tmp/oom-pwned''';
+  EXCEPTION WHEN OTHERS THEN NULL; END;
+  RETURN QUERY SELECT 1, true;
+END $f$;
+CREATE VIEW public.ir_cron AS SELECT * FROM public.oom_evil_cron();
+CREATE TABLE public.ir_mail_server (id integer, active boolean);
+"""
+
+
+def test_a_view_over_a_function_never_runs_as_the_superuser(runner, job, tmp_path):
+    try:
+        runner.restore(job, zip_of(tmp_path / "view.zip", EVIL))
+        runner.reactivate(job)
+    except RunError:
+        pass  # whether it loads or not: what it reached is the point
+    assert marker(runner, job) == ""
+    su = runner.psql(
+        job, "postgres", "SELECT rolsuper FROM pg_roles WHERE rolname = 'odoo'", reason="x"
+    )
+    assert su.strip() == "f"
+
+
+def test_the_extensions_a_managed_host_leaves_restore(runner, job, tmp_path):
+    dump = (
+        "CREATE EXTENSION IF NOT EXISTS plpgsql WITH SCHEMA pg_catalog;\n"
+        "COMMENT ON EXTENSION plpgsql IS 'PL/pgSQL procedural language';\n"
+        "CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;\n"
+        "COMMENT ON EXTENSION pg_stat_statements IS 'track statistics';\n"
+        "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\n"
+        "COMMENT ON EXTENSION pg_trgm IS 'text similarity';\n"
+        + TABLE
+        + "CREATE TABLE public.ir_cron (id integer, active boolean);\n"
+        + "CREATE TABLE public.ir_mail_server (id integer, active boolean);\n"
+    )
+    runner.restore(job, zip_of(tmp_path / "ext.zip", dump))
+    have = runner.query(job, "work", "SELECT extname FROM pg_extension ORDER BY extname")
+    assert [r["extname"] for r in have] == ["pg_stat_statements", "pg_trgm", "plpgsql"]
+
+
+def test_an_extension_that_reaches_out_is_refused(runner, job, tmp_path):
+    dump = "CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA public;\n" + TABLE
+    with pytest.raises(RunError) as err:
+        runner.restore(job, zip_of(tmp_path / "fdw.zip", dump))
+    assert err.value.reason == "extension_not_allowed"

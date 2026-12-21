@@ -59,7 +59,7 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
     result = runner.hop(job, ("18.0", "19.0"), pre, post, [addons], True)
     assert result.ok, result.error_tail
     assert result.log == job / "logs" / "18.0-19.0.log"
-    inputs = docker.psql_inputs()
+    inputs = [i for i in docker.psql_inputs() if i != "SELECT 1"]  # the admin probe
     assert inputs[0] == fixes.NEUTRALIZE_SQL
     assert inputs[1] == "UPDATE a SET b = 1;"
     assert "UPDATE ir_module_module SET name = 'new_mod' WHERE name = 'old_mod'" in inputs[2]

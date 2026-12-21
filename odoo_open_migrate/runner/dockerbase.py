@@ -26,22 +26,17 @@ and the step fails with its reason (`DockerTimeout`, a `RunError`).
 """
 
 import ipaddress
-import json
 import re
 import secrets
-import shutil
 import subprocess
 import time
 from pathlib import Path
 
-from . import RunError, isolation
+from . import RunError, dumpguard, isolation
+from .checkouts import DATA_DIR, OPENUPGRADELIB_COMMIT, Checkouts  # noqa: F401
 from .streams import last_line
 
 MIRROR = "mirror.gcr.io/library"
-OPENUPGRADE_GIT = "https://github.com/OCA/OpenUpgrade.git"
-OPENUPGRADELIB_GIT = "https://github.com/OCA/openupgradelib.git"
-# openupgradelib master as measured in the spike (docs/spikes/l10n_nl.md).
-OPENUPGRADELIB_COMMIT = "3d0e6e0435ba1cca74a4003b15c3f16c382c122b"
 CORE_ADDONS = "/usr/lib/python3/dist-packages/odoo/addons"
 DATA = "/var/lib/odoo"
 FILESTORE = f"{DATA}/filestore"
@@ -58,17 +53,14 @@ JOB_PIDS = 4096
 CONTROL_TIMEOUT = 600  # docker inspect, rm, a short psql: seconds
 COPY_TIMEOUT = 2 * 3600  # a database and its filestore copied
 CHOWN_TIMEOUT = 3600
-DATA_DIR = Path(__file__).parent.parent / "data"
 _JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
-_SERIES = re.compile(r"^(\d+)\.0$")
-_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
 
 class DockerTimeout(RunError):
     """A docker call that did not finish in time; the client was killed."""
 
 
-class DockerBase:
+class DockerBase(Checkouts):
     def __init__(
         self,
         cache_dir: Path | None = None,
@@ -261,12 +253,43 @@ class DockerBase:
         single: bool = True,
         timeout: float = CONTROL_TIMEOUT,
     ) -> str:
-        """SQL as the admin (the superuser, over the socket), stopping at the first error;
-        one transaction unless `single=False`.
+        """SQL as the admin (the superuser, over the socket) on the `postgres` maintenance
+        database only, stopping at the first error; one transaction unless `single=False`.
 
-        The SQL goes as `psql -c`, which sends it to the server as it is: no
-        psql meta-command in it is read (readonly.py has the why)."""
-        args = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", ADMIN, "-d", db]
+        Never on a job database: a dump can make `ir_module_module` a view over a
+        function, and a function runs with its caller's rights. What reads or writes a
+        job database is `owner_psql`. The SQL goes as `psql -c`, which sends it to the
+        server as it is: no psql meta-command in it is read (readonly.py has the why)."""
+        if db != "postgres":
+            raise ValueError(f"the superuser does not touch the job database {db!r}")
+        return self._psql(job_dir, ADMIN, db, sql, reason=reason, single=single, timeout=timeout)
+
+    def owner_psql(
+        self,
+        job_dir: Path,
+        db: str,
+        sql: str,
+        *,
+        reason: str,
+        single: bool = True,
+        timeout: float = CONTROL_TIMEOUT,
+    ) -> str:
+        """SQL as the job databases' owner (no superuser): every query on ref, work, a snapshot."""
+        return self._psql(job_dir, OWNER, db, sql, reason=reason, single=single, timeout=timeout)
+
+    def admin_extension(self, job_dir: Path, db: str, name: str) -> None:
+        """One of dumpguard's `MADE_BY_ADMIN`, made by the admin in a job database that is
+        still empty (just made from template1, before the restore): nothing of the
+        customer's is there yet for the extension's script to run into."""
+        if name not in dumpguard.MADE_BY_ADMIN:
+            raise ValueError(f"{name!r} is not an extension the admin makes")
+        sql = f"CREATE EXTENSION IF NOT EXISTS {name} WITH SCHEMA public"
+        self._psql(
+            job_dir, ADMIN, db, sql, reason="restore_failed", single=True, timeout=CONTROL_TIMEOUT
+        )
+
+    def _psql(self, job_dir, role, db, sql, *, reason, single, timeout) -> str:
+        args = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", role, "-d", db]
         if single:
             args.append("--single-transaction")
         return self.exec(
@@ -282,6 +305,7 @@ class DockerBase:
         self.check_docker()
         state = self.docker("inspect", "-f", "{{.State.Running}}", n["db"], check=False)
         if state.returncode == 0 and state.stdout.strip() == "true":
+            self._check_admin(job_dir)
             return
         image = self.image(f"postgres:{self.postgres}")
         if self.docker("network", "inspect", n["net"], check=False).returncode != 0:
@@ -309,6 +333,7 @@ class DockerBase:
             time.sleep(1)
         else:
             raise RunError("restore_failed", "PostgreSQL did not start within two minutes")
+        self._check_admin(job_dir)
         role = (
             f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{OWNER}') THEN "
             f"CREATE ROLE {OWNER} LOGIN PASSWORD '{OWNER}' "
@@ -320,6 +345,22 @@ class DockerBase:
         )
         self.psql(job_dir, "postgres", role, reason="restore_failed")
         self.sh(job_dir, f"mkdir -p {FILESTORE}", reason="restore_failed")
+
+    def _check_admin(self, job_dir: Path) -> None:
+        """`job_from_older_version`: a job's PostgreSQL made before the admin role existed
+        (its `odoo` is the superuser), kept across a deploy on its volume."""
+        probe = self.exec(
+            job_dir,
+            *("psql", "-X", "-q", "-At", "-U", ADMIN, "-d", "postgres", "-c", "SELECT 1"),
+            user="postgres",
+            check=False,
+        )
+        if probe.returncode != 0 and f'role "{ADMIN}" does not exist' in (probe.stderr or ""):
+            raise RunError(
+                "job_from_older_version",
+                "This upgrade was started by an older version of the tool. "
+                "Start the upgrade again.",
+            )
 
     def databases(self, job_dir: Path) -> set[str]:
         out = self.psql(
@@ -448,50 +489,3 @@ class DockerBase:
             "--workers=0",
             "--max-cron-threads=0",
         ]
-
-    # -- OpenUpgrade checkouts ------------------------------------------------
-
-    def openupgrade(self, source: str, target: str) -> Path:
-        """OpenUpgrade's target branch, at the commit this hop's coverage table was read from."""
-        a, b = _SERIES.match(source), _SERIES.match(target)
-        table = DATA_DIR / f"{a.group(1)}-{b.group(1)}.json" if a and b else None
-        if table is None or not table.exists():
-            raise RunError(
-                "openupgrade_fetch_failed",
-                f"no OpenUpgrade commit is pinned for {source} to {target}",
-            )
-        commit = json.loads(table.read_text()).get("commit", "")
-        if not _COMMIT.match(commit):
-            raise RunError("openupgrade_fetch_failed", f"{table.name} pins no commit")
-        return self.checkout(OPENUPGRADE_GIT, "OpenUpgrade", commit)
-
-    def openupgradelib(self) -> Path:
-        return self.checkout(OPENUPGRADELIB_GIT, "openupgradelib", self.oulib_commit)
-
-    def checkout(self, url: str, name: str, commit: str) -> Path:
-        """`url` at `commit` in the cache, fetched once (the commit alone, no history)."""
-        if not _COMMIT.match(commit):
-            raise RunError("openupgrade_fetch_failed", f"{name}: {commit!r} is not a commit")
-        dest = self.cache / f"{name}-{commit}"
-        if dest.is_dir():
-            return dest
-        tmp = self.cache / f".{name}-{commit}.tmp"
-        shutil.rmtree(tmp, ignore_errors=True)
-        tmp.mkdir(parents=True)
-        for args in (
-            ["init", "-q"],
-            ["fetch", "-q", "--depth", "1", url, commit],
-            ["checkout", "-q", "--detach", "FETCH_HEAD"],
-        ):
-            try:
-                proc = subprocess.run(
-                    ["git", "-C", str(tmp), *args], capture_output=True, text=True, timeout=900
-                )
-            except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-                shutil.rmtree(tmp, ignore_errors=True)
-                raise RunError("openupgrade_fetch_failed", f"{name}: {exc}") from None
-            if proc.returncode != 0:
-                shutil.rmtree(tmp, ignore_errors=True)
-                raise RunError("openupgrade_fetch_failed", f"{name}: {last_line(proc.stderr)}")
-        tmp.rename(dest)
-        return dest

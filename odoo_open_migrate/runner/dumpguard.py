@@ -14,30 +14,33 @@ Three layers, the first two here (docs/spikes/restore_isolation.md):
    write `\\restrict <key>` as the first meta-command and `\\unrestrict
    <key>` with the same key as the last line; those two are taken out
    (an empty line in their place) and nothing else may follow the second.
-   A statement that starts with COPY must be pg_dump's own header line,
-   `COPY <table> (<columns>) FROM stdin;`, alone on its line; any other
-   COPY (`TO PROGRAM`, `FROM PROGRAM`, a server file) is `dump_bad_copy`.
-   Data lines (between that header and the `\\.` line) pass untouched.
+   Statements are followed as psql's lexer follows them (sqlscan.py:
+   comments, quotes, dollar quotes). One that starts with COPY must be
+   pg_dump's own header line, `COPY <table> (<columns>) FROM stdin;`, alone
+   on its line; any other COPY (`TO PROGRAM`, `FROM PROGRAM`, a server
+   file) is `dump_bad_copy`. Data lines (between that header and the `\\.`
+   line) pass untouched. Extensions: see `TRUSTED`, `MADE_BY_ADMIN` and
+   `ALWAYS_THERE`; any other is `extension_not_allowed`.
 2. **psql's own restricted mode.** The stream starts with `\\restrict
    <random key>`: from there psql refuses every meta-command but
    `\\unrestrict` with that key, whatever this filter missed (a
-   meta-command in mid-line, a COPY header psql reads differently). That
-   refusal ends the restore and is reported as `dump_meta_command` too.
+   meta-command in mid-line, a statement psql reads differently because
+   dynamic SQL switched `standard_conforming_strings` off). That refusal
+   ends the restore and is reported as `dump_meta_command` too.
 3. **PostgreSQL's privileges.** The restore runs as the database's owner,
    not a superuser (dockerbase.py): COPY PROGRAM, server files,
    `lo_export`, `ALTER SYSTEM`, untrusted languages and C functions are
    refused by the server itself.
 
-What this filter does not do: it tracks statements by `;` without reading
-quotes, so a `;` or the word COPY inside a string can refuse a backup that
-is fine (never the other way round: a meta-command inside a string is not
-run by psql either). Dynamic SQL (`EXECUTE` in a function or `DO` block) is
-not looked into here; layer 3 is what stops that.
+What this filter does not do: dynamic SQL (`EXECUTE` in a function or `DO`
+block) is not looked into; layers 2 and 3 are what stop that. Its own
+mistakes are refusals of a backup that is fine, not passes.
 """
 
 import re
 
 from . import RunError
+from .sqlscan import Scanner
 
 META = "dump_meta_command"
 BAD_COPY = "dump_bad_copy"
@@ -48,7 +51,52 @@ _UNRESTRICT = re.compile(rb"^\\unrestrict ([A-Za-z0-9]{1,64})\r?\n?$")
 # pg_dump's header: schema-qualified names and columns, a name in double quotes when it needs them.
 _HEADER = re.compile(rb'^COPY (?:[A-Za-z0-9_.,() ]|"(?:[^"\r\n]|"")*")+ FROM stdin;\r?\n?$')
 _END = (b"\\.\n", b"\\.\r\n", b"\\.")
-_WORD = re.compile(rb"[A-Za-z_][A-Za-z0-9_$]*")
+NO_EXTENSION = "extension_not_allowed"
+# Trusted in postgres:16.16 (`trusted = true` in their control files, measured): the
+# database's owner creates them itself, so the dump's COMMENT ON EXTENSION works too.
+TRUSTED = frozenset(
+    [
+        "btree_gin",
+        "btree_gist",
+        "citext",
+        "cube",
+        "dict_int",
+        "fuzzystrmatch",
+        "hstore",
+        "intarray",
+        "isn",
+        "lo",
+        "ltree",
+        "pg_trgm",
+        "pgcrypto",
+        "seg",
+        "tablefunc",
+        "tcn",
+        "tsm_system_rows",
+        "tsm_system_time",
+        "unaccent",
+        "uuid-ossp",
+    ]
+)
+# Common on managed hosts, read-only statistics, shipped in the image but not trusted:
+# made by the admin in the still empty database before the restore (`wanted`), and the
+# dump's own lines for them taken out.
+MADE_BY_ADMIN = frozenset({"pg_stat_statements", "pg_buffercache"})
+# Always in the database (pg_catalog); older pg_dump writes its CREATE and COMMENT.
+ALWAYS_THERE = frozenset({"plpgsql"})
+# Anything else is refused: postgres_fdw and dblink reach the network, adminpack files.
+_EXT = re.compile(
+    rb'^CREATE EXTENSION IF NOT EXISTS ("?)([a-z0-9_-]{1,63})\1'
+    rb" WITH SCHEMA ([a-z_][a-z0-9_]*);\r?\n?$"
+)
+_EXT_COMMENT = re.compile(
+    rb"^COMMENT ON EXTENSION (\"?)([a-z0-9_-]{1,63})\1 IS '(?:[^']|'')*';\r?\n?$"
+)
+_CREATE_EXT = re.compile(rb"CREATE\s+EXTENSION\b", re.I)
+_COMMENT_EXT = re.compile(rb"COMMENT\s+ON\s+EXTENSION\b", re.I)
+_SCS = b"standard_conforming_strings"
+_SCS_ON = b"SET standard_conforming_strings = on;"
+PRESCAN = 16 * 1024**2  # pg_dump writes extensions before any table
 SENTENCE = (
     "dump.sql holds a psql command ({what}), which a backup made by Odoo or pg_dump "
     "never does; nothing of it was run"
@@ -62,17 +110,18 @@ def refuse(what: str) -> RunError:
 class GuardedDump:
     """A file-like `read` over `stream` (dump.sql), checked; raises RunError when refused.
 
-    `key` is psql's restricted-mode key for this restore (letters and digits)."""
+    `key` is psql's restricted-mode key for this restore (letters and digits);
+    `made` the extensions of `MADE_BY_ADMIN` the admin made beforehand (`wanted`)."""
 
-    def __init__(self, stream, key: str):
+    def __init__(self, stream, key: str, made: frozenset[str] = frozenset()):
         if not re.fullmatch(r"[A-Za-z0-9]{8,64}", key):
             raise ValueError("the restrict key is letters and digits, 8 to 64 of them")
         self._stream = stream
         self._out = bytearray(b"\\restrict " + key.encode() + b"\n")
         self._in_data = False
         self._at_line_start = True
-        self._stmt_start = True
-        self._comment = 0  # depth of /* */ at a statement's start
+        self._sql = Scanner()
+        self._made = frozenset(made)
         self._seen_meta = False  # a \restrict was taken out, or a statement came first
         self._restrict_key: bytes | None = None
         self._ended = False  # \unrestrict seen: only blank lines may follow
@@ -101,7 +150,7 @@ class GuardedDump:
                 self.line_no += 1
                 if piece in _END:
                     self._in_data = False
-                    self._stmt_start = True
+                    self._sql.reset()
             self._out += piece
             return
         line = self._stream.readline(MAX_LINE + 1)
@@ -124,16 +173,44 @@ class GuardedDump:
             return line
         if bare.startswith(b"\\"):
             return self._meta(bare)
-        if self._scan(line):
-            if not _HEADER.match(line):
-                raise RunError(
-                    BAD_COPY,
-                    f"dump.sql has a COPY on line {self.line_no} that is not pg_dump's "
-                    "COPY ... FROM stdin; nothing of it was run",
-                )
-            self._in_data = True
-            self._at_line_start = True
+        if _SCS in line.lower() and line.rstrip(b"\r\n") != _SCS_ON:
+            raise refuse(f"a change of standard_conforming_strings, line {self.line_no}")
+        for col, word in self._sql.starts(line):
+            self._seen_meta = True  # \restrict only before the first statement
+            word = word.lower()
+            if word == b"copy":
+                return self._copy(line, col)
+            if word == b"create" and _CREATE_EXT.match(line, col):
+                return self._extension(line, col, _EXT)
+            if word == b"comment" and _COMMENT_EXT.match(line, col):
+                return self._extension(line, col, _EXT_COMMENT)
         return line
+
+    def _copy(self, line: bytes, col: int) -> bytes:
+        if col != 0 or not _HEADER.match(line):
+            raise RunError(
+                BAD_COPY,
+                f"dump.sql has a COPY on line {self.line_no} that is not pg_dump's "
+                "COPY ... FROM stdin on its own line; nothing of it was run",
+            )
+        self._in_data = True
+        self._at_line_start = True
+        return line
+
+    def _extension(self, line: bytes, col: int, form: re.Pattern) -> bytes:
+        m = form.match(line) if col == 0 else None
+        name = m.group(2).decode() if m else ""
+        if name in TRUSTED:
+            return line
+        if name in ALWAYS_THERE:
+            self._sql.reset()
+            return b"\n"
+        if name in MADE_BY_ADMIN and name in self._made:
+            if form is _EXT and m.group(3) != b"public":
+                raise _no_extension(name or "?", self.line_no)
+            self._sql.reset()
+            return b"\n"
+        raise _no_extension(name or "written another way", self.line_no)
 
     def _meta(self, bare: bytes) -> bytes:
         if m := _RESTRICT.match(bare):
@@ -149,43 +226,27 @@ class GuardedDump:
         word = re.match(rb"\\([A-Za-z!?;]*)", bare).group(1).decode("ascii")
         raise refuse(f"\\{word[:20]} on line {self.line_no}")
 
-    def _scan(self, line: bytes) -> bool:
-        """Follow statement starts through `line`; True when one starts with COPY at column 0."""
-        i, n = 0, len(line)
-        while i < n:
-            if self._comment:
-                close, opn = line.find(b"*/", i), line.find(b"/*", i)
-                if close < 0 and opn < 0:
-                    return False
-                if opn >= 0 and (close < 0 or opn < close):
-                    self._comment, i = self._comment + 1, opn + 2
-                else:
-                    self._comment, i = self._comment - 1, close + 2
-                continue
-            if self._stmt_start:
-                c = line[i : i + 1]
-                if c in (b" ", b"\t", b"\r", b"\n"):
-                    i += 1
-                    continue
-                if line.startswith(b"--", i):
-                    return False
-                if line.startswith(b"/*", i):
-                    self._comment, i = 1, i + 2
-                    continue
-                self._stmt_start = False
-                self._seen_meta = True  # \restrict only before the first statement
-                m = _WORD.match(line, i)
-                if m and m.group().lower() == b"copy":
-                    if i != 0:
-                        raise RunError(
-                            BAD_COPY,
-                            f"dump.sql has a COPY on line {self.line_no} that does not start "
-                            "its line, which pg_dump never writes; nothing of it was run",
-                        )
-                    return True
-                continue
-            semi = line.find(b";", i)
-            if semi < 0:
-                return False
-            self._stmt_start, i = True, semi + 1
-        return False
+
+def _no_extension(name: str, line_no: int) -> RunError:
+    return RunError(
+        NO_EXTENSION,
+        f"dump.sql asks for the PostgreSQL extension {name} on line {line_no}, which we do "
+        "not install; nothing of it was run",
+    )
+
+
+def wanted(stream) -> frozenset[str]:
+    """The extensions of `MADE_BY_ADMIN` the dump creates, in pg_dump's form, from its head:
+    up to its first table or COPY, at most `PRESCAN` bytes."""
+    names, read = set(), 0
+    while read < PRESCAN:
+        line = stream.readline(64 * 1024)
+        if not line:
+            break
+        read += len(line)
+        if line.startswith((b"CREATE TABLE", b"COPY ")):
+            break
+        m = _EXT.match(line)
+        if m and m.group(2).decode() in MADE_BY_ADMIN and m.group(3) == b"public":
+            names.add(m.group(2).decode())
+    return frozenset(names)

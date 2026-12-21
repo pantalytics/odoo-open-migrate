@@ -73,15 +73,25 @@ def runtimes_listed(info_json: str) -> set[str]:
 
 def copy_capped(src, out, cap: int = MAX_LOG_BYTES, tail: int = TAIL_BYTES) -> int:
     """Copy the binary stream `src` into the binary file `out`: the first `cap` bytes,
-    then only the last `tail`, with a line saying how much was left out. The bytes read."""
+    then only the last `tail`, with a line saying how much was left out. The bytes read.
+
+    A log that cannot be written (a full disk) does not stop the reading: `src` is
+    read to its end and the rest discarded, so the process writing it never blocks."""
     written, total = 0, 0
     kept: deque[bytes] = deque()
     kept_size = 0
+    broken = False
     while block := src.read(BLOCK):
         total += len(block)
+        if broken:
+            continue
         if written < cap:
             head = block[: cap - written]
-            out.write(head)
+            try:
+                out.write(head)
+            except (OSError, ValueError):
+                broken = True
+                continue
             written += len(head)
             block = block[len(head) :]
         if block:
@@ -89,13 +99,18 @@ def copy_capped(src, out, cap: int = MAX_LOG_BYTES, tail: int = TAIL_BYTES) -> i
             kept_size += len(block)
             while kept and kept_size - len(kept[0]) >= tail:
                 kept_size -= len(kept.popleft())
-    if kept:
-        rest = b"".join(kept)[-tail:]
-        left = total - written - len(rest)
-        if left > 0:
-            out.write(f"\n=== oom: {left} bytes of output left out here\n".encode())
-        out.write(rest)
-    out.flush()
+    if broken:
+        return total
+    try:
+        if kept:
+            rest = b"".join(kept)[-tail:]
+            left = total - written - len(rest)
+            if left > 0:
+                out.write(f"\n=== oom: {left} bytes of output left out here\n".encode())
+            out.write(rest)
+        out.flush()
+    except (OSError, ValueError):
+        pass
     return total
 
 

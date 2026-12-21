@@ -28,8 +28,12 @@ image's superuser):
 1. **The filter** (`runner/dumpguard.py`): outside COPY data a line whose
    first non-blank character is `\` is `dump_meta_command`; a COPY that is
    not pg_dump's `COPY <table> (<cols>) FROM stdin;` on its own line is
-   `dump_bad_copy`. It tracks statements by `;` without reading quotes, so
-   its mistakes are refusals, never passes. A genuine dump passes unchanged:
+   `dump_bad_copy`. It follows statements as psql's lexer does
+   (`runner/sqlscan.py`: block and line comments, quotes, E-strings, dollar
+   quotes), so a COPY header inside an open comment or string does not open
+   data mode. It reads strings with `standard_conforming_strings` on and
+   refuses any mention of the setting but pg_dump's `SET ... = on;`; dynamic
+   SQL that switches it is left to layer 2. A genuine dump passes unchanged:
    an Odoo 19.0 `base` database dumped with `pg_dump --no-owner` (Odoo's
    `dump_db`), 3.5 MB, 134 COPY blocks, came out byte for byte except its two
    `\restrict` lines.
@@ -60,12 +64,28 @@ image's superuser):
    | `CREATE EXTENSION plpython3u`, `LANGUAGE C` | not available, permission denied for language c |
    | `CREATE EXTENSION pg_trgm` / `unaccent` + `COMMENT ON EXTENSION` | ok: trusted extensions, owned by the database owner |
 
-   Extensions are not created beforehand as the superuser: then the dump's
-   `COMMENT ON EXTENSION` fails (must be owner). The trusted ones in
+   Trusted extensions are not created beforehand as the superuser: then
+   the dump's `COMMENT ON EXTENSION` fails (must be owner). The trusted ones in
    postgres:16 are btree_gin, btree_gist, citext, cube, dict_int,
    fuzzystrmatch, hstore, intarray, isn, lo, ltree, pg_trgm, pgcrypto,
    plpgsql, seg, tablefunc, tcn, tsm_system_rows, tsm_system_time, unaccent,
-   uuid-ossp. A dump that needs another stops with `restore_failed`.
+   uuid-ossp. `pg_stat_statements` and `pg_buffercache` (statistics, common
+   on managed hosts, not trusted) are made by the superuser in the still
+   empty `ref`, before the restore, when the dump's head asks for them in
+   pg_dump's form; the dump's own lines for them and for `plpgsql` (older
+   pg_dump writes its CREATE and COMMENT) are taken out. Any other extension
+   is `extension_not_allowed` (postgres_fdw and dblink reach the network,
+   adminpack files).
+
+   **The superuser never reads a job database.** A dump can make
+   `ir_module_module` or `ir_cron` a view over a plpgsql function, and a
+   function runs with its caller's rights: a superuser's count of installed
+   modules would have run `ALTER ROLE odoo SUPERUSER` and `COPY ... TO
+   PROGRAM`. Every query on ref, work or a snapshot runs as the owner (or
+   the read-only reader); `oom_admin` touches the `postgres` database only
+   (databases, roles), plus the two extensions above in an empty database.
+   `tests/integration/test_restore_isolation.py` restores exactly that view
+   and function: no marker, `odoo` stays NOSUPERUSER.
    openupgradelib at the pinned commit has no database-superuser call
    (`grep` for `session_replication_role`, `ALTER SYSTEM`, `CREATE
    EXTENSION`, `pg_authid`, `DISABLE TRIGGER ALL`: none). The real hop
@@ -104,7 +124,10 @@ Installed from `gvisor.tar.bz2` (`runsc`, `containerd-shim-runsc-v1`,
   `--add-host <db>:<address>` when a runtime is set
   (`DockerBase.db_host_entry`). Without it the 18.0 demo database failed:
   `could not translate host name ... Temporary failure in name resolution`.
-- Every Docker-marked test passes under runsc: 10 passed in 504 s (the
+- After the review fixes (superuser off the job databases, extensions,
+  the lexer): 13 Docker-marked tests passed under runc in 300 s and under
+  runsc in 551 s.
+- Before them: every Docker-marked test passed under runsc: 10 passed in 504 s (the
   18.0 to 19.0 hop 108 s, against 58 s under runc; the demo database 109 s
   against 53 s). Under runc: the same 10 passed.
 

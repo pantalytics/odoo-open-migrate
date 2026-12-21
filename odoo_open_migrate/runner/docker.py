@@ -78,8 +78,12 @@ class DockerRunner(DockerBase):
             psql = ["docker", "exec", "-i", "--user", "postgres", db, "psql", "-X", "-q"]
             psql += ["-o", "/dev/null", "-v", "ON_ERROR_STOP=1", "-U", OWNER, "-d", "ref"]
             try:
+                with zf.open("dump.sql") as head:
+                    made = dumpguard.wanted(head)
+                for name in sorted(made):
+                    self.admin_extension(job_dir, "ref", name)
                 with zf.open("dump.sql") as dump:
-                    guarded = dumpguard.GuardedDump(dump, secrets.token_hex(16))
+                    guarded = dumpguard.GuardedDump(dump, secrets.token_hex(16), made)
                     streams.pipe_in(psql, guarded, fh, log, "restore_failed", RESTORE_TIMEOUT)
             except streams.STREAM_ERRORS as exc:
                 raise RunError(
@@ -97,7 +101,7 @@ class DockerRunner(DockerBase):
                 rc = streams.wait(cp, left)
             if rc != 0:
                 raise RunError("restore_failed", "the filestore could not be copied in")
-        installed = self.psql(
+        installed = self.owner_psql(
             job_dir,
             "ref",
             "SELECT count(*) FROM ir_module_module WHERE state = 'installed'",
@@ -112,33 +116,26 @@ class DockerRunner(DockerBase):
     def _tables(self, job_dir: Path, db: str) -> list[str]:
         names = ", ".join(f"'{t}'" for t in fixes.SCHEDULES)
         sql = f"SELECT relname FROM pg_class WHERE relname IN ({names}) AND relkind = 'r'"
-        return self.psql(job_dir, db, sql, reason="restore_failed").split()
+        return self.owner_psql(job_dir, db, sql, reason="restore_failed").split()
 
     def _schedules_off(self, job_dir: Path) -> None:
         """Crons and mail servers off in `ref`; the rows that were on kept in the job folder."""
         tables = self._tables(job_dir, "ref")
-        active = self.psql(job_dir, "ref", fixes.active_sql(tables), reason="restore_failed")
+        active = self.owner_psql(job_dir, "ref", fixes.active_sql(tables), reason="restore_failed")
         (Path(job_dir) / ACTIVE_BEFORE).write_text(active.strip() or "{}")
-        self.owner_sql(job_dir, "ref", fixes.SCHEDULES_OFF_SQL, reason="restore_failed")
+        self.owner_psql(job_dir, "ref", fixes.SCHEDULES_OFF_SQL, reason="restore_failed")
 
     def reactivate(self, job_dir: Path) -> dict[str, int]:
         """Switch back on in `work` what was on in the backup; how many rows per table."""
         path = Path(job_dir) / ACTIVE_BEFORE
-        if not path.exists():
-            raise RunError("pack_failed", "what was switched on in the backup is not known")
+        if not path.exists():  # a job restored before the switch-off: nothing was switched off
+            return {}
         active = json.loads(path.read_text())
         tables = self._tables(job_dir, "work")
         sql = fixes.reactivate_sql(active, tables)
         if sql:
-            self.owner_sql(job_dir, "work", sql, reason="pack_failed")
+            self.owner_psql(job_dir, "work", sql, reason="pack_failed")
         return {t: len(active.get(t, [])) for t in fixes.SCHEDULES if t in tables}
-
-    def owner_sql(self, job_dir: Path, db: str, sql: str, *, reason: str) -> str:
-        """SQL as the databases' owner (no superuser), in one transaction."""
-        args = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", OWNER, "-d", db]
-        return self.exec(
-            job_dir, *args, "--single-transaction", "-c", sql, user="postgres", reason=reason
-        ).stdout
 
     def snapshot(self, job_dir: Path, n: int) -> None:
         if int(n) == 0 and _work_is_ref(job_dir):
@@ -249,7 +246,7 @@ class DockerRunner(DockerBase):
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         job_dir, out_zip = Path(job_dir), Path(out_zip)
         db = self.names(job_dir)["db"]
-        base = self.psql(
+        base = self.owner_psql(
             job_dir,
             "work",
             "SELECT latest_version FROM ir_module_module WHERE name = 'base'",
@@ -316,8 +313,10 @@ class DockerRunner(DockerBase):
             reason="pack_failed",
         )
         release = json.loads(out.stdout.strip().splitlines()[-1])
-        server = int(self.psql(job_dir, "work", "SHOW server_version_num", reason="pack_failed"))
-        modules = self.psql(
+        server = int(
+            self.owner_psql(job_dir, "work", "SHOW server_version_num", reason="pack_failed")
+        )
+        modules = self.owner_psql(
             job_dir,
             "work",
             "SELECT coalesce(json_object_agg(name, latest_version), '{}') "
@@ -405,7 +404,7 @@ class DockerRunner(DockerBase):
         return run
 
     def _state(self, job_dir: Path, module: str) -> str:
-        return self.psql(
+        return self.owner_psql(
             job_dir, "work", fixes.module_state_sql(module), reason="docker_failed"
         ).strip()
 

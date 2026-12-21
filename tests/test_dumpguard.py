@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from odoo_open_migrate.runner import RunError
+from odoo_open_migrate.runner import RunError, dumpguard
 from odoo_open_migrate.runner.dumpguard import GuardedDump
 
 KEY = "abcdef0123456789"
@@ -147,6 +147,86 @@ def test_the_key_is_letters_and_digits():
         GuardedDump(io.BytesIO(b""), "a b")
 
 
-def test_the_known_limit_a_copy_after_a_semicolon_in_a_string_refuses():
-    # Statements are followed by `;` without reading quotes: the strict side, never the open one.
-    assert refused(b"COMMENT ON TABLE t IS 'a; copy of b';\n").reason == "dump_bad_copy"
+def test_a_semicolon_or_copy_inside_a_string_or_comment_is_no_statement():
+    data = (
+        b"COMMENT ON TABLE t IS 'a; copy of b';\n"
+        b"CREATE FUNCTION f() RETURNS int AS $body$ SELECT 1; COPY x TO PROGRAM 'id'; $body$\n"
+        b"  LANGUAGE sql;\n"
+        b"SELECT E'it\\'s; COPY', \"a;b\" FROM t; -- ; COPY\n"
+    )
+    assert run(data).endswith(data)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        # psql reads the COPY line as part of the open comment or string: no data mode
+        b"SELECT 1 /* ;\nCOPY public.t (a) FROM stdin;\n*/;\n\\! id\n",
+        b"SELECT 'x;\nCOPY public.t (a) FROM stdin;\n';\n\\! id\n",
+        b"SELECT $q$;\nCOPY public.t (a) FROM stdin;\n$q$;\n\\! id\n",
+    ],
+)
+def test_a_copy_header_inside_a_comment_or_quote_does_not_open_data(data):
+    assert refused(data).reason == "dump_meta_command"
+
+
+def test_standard_conforming_strings_may_only_be_pg_dumps_own_line():
+    assert run(b"SET standard_conforming_strings = on;\n")
+    err = refused(b"SET standard_conforming_strings = off;\n")
+    assert err.reason == "dump_meta_command"
+    assert refused(b"SELECT set_config('standard_conforming_strings', 'off', false);\n")
+
+
+EXT = "CREATE EXTENSION IF NOT EXISTS {} WITH SCHEMA {};\n"
+NOTE = "COMMENT ON EXTENSION {} IS 'x';\n"
+
+
+def guarded(data: bytes, made=frozenset()) -> bytes:
+    guard, out = GuardedDump(io.BytesIO(data), KEY, made), b""
+    while part := guard.read(1 << 20):
+        out += part
+    return out[len(f"\\restrict {KEY}\n") :]
+
+
+def test_trusted_extensions_pass_and_the_owner_makes_them():
+    data = (EXT.format("pg_trgm", "public") + NOTE.format("pg_trgm")).encode()
+    assert guarded(data) == data
+    assert guarded(EXT.format('"uuid-ossp"', "public").encode())
+
+
+def test_plpgsql_and_the_admins_extensions_are_taken_out():
+    data = (
+        EXT.format("plpgsql", "pg_catalog")
+        + NOTE.format("plpgsql")
+        + EXT.format("pg_stat_statements", "public")
+        + NOTE.format("pg_stat_statements")
+        + "SELECT 1;\n"
+    ).encode()
+    assert guarded(data, frozenset({"pg_stat_statements"})) == b"\n\n\n\nSELECT 1;\n"
+    assert dumpguard.wanted(io.BytesIO(data)) == {"pg_stat_statements"}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        EXT.format("postgres_fdw", "public"),
+        EXT.format("dblink", "public"),
+        EXT.format("adminpack", "pg_catalog"),
+        EXT.format("postgis", "public"),
+        NOTE.format("dblink"),
+        "CREATE EXTENSION dblink;\n",
+        "create extension if not exists dblink with schema public;\n",
+        # made by the admin only when the head of the dump asked for it, in public
+        EXT.format("pg_stat_statements", "public"),
+        EXT.format("pg_buffercache", "other"),
+    ],
+)
+def test_any_other_extension_is_refused(data):
+    with pytest.raises(RunError) as err:
+        guarded(data.encode(), frozenset({"pg_buffercache"}))
+    assert err.value.reason == "extension_not_allowed"
+
+
+def test_wanted_reads_only_the_head():
+    data = b"CREATE TABLE t (a int);\n" + EXT.format("pg_buffercache", "public").encode()
+    assert dumpguard.wanted(io.BytesIO(data)) == frozenset()

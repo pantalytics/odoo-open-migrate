@@ -161,10 +161,70 @@ def test_the_restore_is_guarded_and_runs_as_the_owner(docker, tmp_path, monkeypa
     assert "UPDATE ir_cron SET active = true WHERE id IN (4, 9);" in docker.psql_inputs()
 
 
-def test_reactivate_without_the_record_is_a_named_failure(docker, tmp_path, monkeypatch, job):
+def test_a_job_restored_before_the_switch_off_has_nothing_to_switch_back_on(
+    docker, tmp_path, monkeypatch, job
+):
+    assert runner_of(tmp_path, monkeypatch).reactivate(job) == {}
+    assert not [c for c in docker.calls if "psql" in c["cmd"]]
+
+
+def test_a_full_disk_does_not_stop_the_log_being_drained():
+    class Full(io.BytesIO):
+        def write(self, data):
+            raise OSError(28, "No space left on device")
+
+    data = b"x" * (5 << 20)
+    assert isolation.copy_capped(io.BytesIO(data), Full(), cap=1 << 20, tail=1000) == len(data)
+
+
+def test_a_real_process_finishes_when_its_log_cannot_be_written(tmp_path):
+    class Full(io.BytesIO):
+        def write(self, data):
+            raise OSError(28, "No space left on device")
+
+        def flush(self):
+            pass
+
+    code = "import sys\nfor i in range(300000): print('row', i)"  # far more than a pipe holds
+    proc = isolation.run_capped([sys.executable, "-c", code], Full(), timeout=60)
+    assert proc.returncode == 0
+
+
+def test_the_superuser_never_queries_a_job_database(tmp_path):
+    r = DockerRunner(cache_dir=tmp_path)
+    for db in ("ref", "work", "snap_1"):
+        with pytest.raises(ValueError):
+            r.psql(tmp_path / "abc123", db, "SELECT 1", reason="x")
+
+
+def test_every_job_database_query_runs_as_the_owner(docker, tmp_path, monkeypatch, job):
+    r = runner_of(tmp_path, monkeypatch)
+    docker.on(has("pg_class"), stdout="")
+    r._tables(job, "ref")
+    r._state(job, "sale")
+    r.reactivate(job)
+    users = [c["cmd"][c["cmd"].index("-U") + 1] for c in docker.calls if "psql" in c["cmd"]]
+    assert users and set(users) == {"odoo"}
+
+
+def test_a_job_from_an_older_version_is_named(docker, tmp_path, monkeypatch, job):
+    docker.on(has("inspect", "-f"), stdout="true\n")
+    docker.on(has("-U", "oom_admin", "SELECT 1"), returncode=2)
+    real = docker.run
+
+    def run(cmd, **kw):
+        proc = real(cmd, **kw)
+        if "oom_admin" in cmd and "SELECT 1" in cmd:
+            proc.stderr = 'psql: error: FATAL:  role "oom_admin" does not exist'
+        return proc
+
+    monkeypatch.setattr(subprocess, "run", run)
     with pytest.raises(RunError) as err:
-        runner_of(tmp_path, monkeypatch).reactivate(job)
-    assert err.value.reason == "pack_failed"
+        runner_of(tmp_path, monkeypatch).start(job)
+    assert (
+        err.value.reason == "job_from_older_version"
+        and "Start the upgrade again" in err.value.detail
+    )
 
 
 def test_psqls_own_refusal_is_a_meta_command(tmp_path):
@@ -197,3 +257,8 @@ def test_a_real_process_writes_into_the_capped_log(tmp_path, monkeypatch):
     text = log.read_text()
     assert proc.returncode == 0 and text.startswith("=== oom: step\nrow 0\n")
     assert text.rstrip().endswith("ERROR the end") and log.stat().st_size < 10_000 + (5 << 20)
+
+
+def test_the_admin_makes_only_the_extensions_it_is_allowed(tmp_path):
+    with pytest.raises(ValueError):
+        DockerRunner(cache_dir=tmp_path).admin_extension(tmp_path / "abc123", "ref", "dblink")
