@@ -111,6 +111,7 @@ function screenUpload() {
         progressBar(pct, `Uploading ${name}`),
         h("div", {}, btn("cancel-upload", "Cancel upload", cancelUpload, { kind: "outline" })))];
   }
+  if (ui.bucket) return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), bucketZone(), recentList()];
   const zone = h("div", { class: "zone" },
     icon("up", 28, "ico-muted", 1.6),
     h("p", { class: "muted" }, "Drop your Odoo backup here"),

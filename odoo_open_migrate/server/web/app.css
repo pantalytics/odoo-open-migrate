@@ -237,3 +237,43 @@ dialog.dialog h2 { font-size: 18px; line-height: 26px; color: var(--text); overf
 .restore { margin: 8px 0 0; padding: 0 0 0 18px; color: var(--muted); }
 .restore li + li { margin-top: 4px; }
 .restore b { color: var(--text); font-weight: 500; }
+
+/* With a bucket: the shared drop zone (odoo-open-file-upload), in the same look as the
+   zone above. Our own progress row and Cancel upload replace Uppy's status bar. */
+.zone-s3 {
+  --file-upload-accent: var(--accent);
+  --file-upload-accent-hover: var(--accent-hover);
+  --file-upload-danger: var(--error);
+  --file-upload-font: Murecho, system-ui, sans-serif;
+  --file-upload-bg: var(--bg);
+  --file-upload-border: var(--border-strong);
+  --file-upload-radius: 12px;
+  border: 0; padding: 0; display: block;
+}
+.zone-s3 .uppy-Root { font-size: 14px; line-height: 22px; }
+.zone-s3 .uppy-DragDrop-container {
+  width: 100%; min-height: 200px; border: 1px dashed var(--file-upload-border); font-family: var(--file-upload-font);
+  color: var(--text); transition: background 0.15s ease;
+}
+.zone-s3 .uppy-DragDrop-container:focus { box-shadow: none; }
+.zone-s3 .uppy-DragDrop-container:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.zone-s3 .uppy-DragDrop--isDraggingOver { background: var(--bg2); border: 1px dashed var(--text); }
+.zone-s3 .uppy-DragDrop-inner { padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.zone-s3:empty { border: 1px dashed var(--border-strong); }
+/* Uppy's arrow gives way to the zone's own upload icon (ui.js, SVG.up). */
+.zone-s3 .uppy-DragDrop-arrow { display: none; }
+.zone-s3 .uppy-DragDrop-inner::before {
+  content: ""; width: 28px; height: 28px; background: var(--muted);
+  -webkit-mask: var(--up-icon) center / contain no-repeat; mask: var(--up-icon) center / contain no-repeat;
+  --up-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16V4m0 0l-5 5m5-5l5 5'/%3E%3Cpath d='M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'/%3E%3C/svg%3E");
+}
+.zone-s3 .uppy-DragDrop-label {
+  margin: 0; font-size: 14px; color: var(--muted);
+  display: flex; flex-direction: column; align-items: center; gap: 16px;
+}
+.zone-s3 .uppy-DragDrop-browse {
+  display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 6px;
+  background: var(--accent); color: #fff; font-weight: 500; transition: background 0.15s ease;
+}
+.zone-s3 .uppy-DragDrop-container:hover .uppy-DragDrop-browse { background: var(--accent-hover); }
+.zone-s3 .uppy-DragDrop-note:empty, .zone-s3 .file-upload-status { display: none; }
