@@ -233,3 +233,29 @@ A job passes only if all of these hold. The report shows each line.
 6. **Enterprise in v1?** Default: no. Detect it and keep it Enterprise, but
    run it only once we may use Odoo's upgrade service as a partner with the
    customer's contract (research.md). v1 runs Community.
+
+## 7. v1 build: goal and done
+
+**Goal.** A Community 16, 17 or 18 backup zip goes in through the tool (six
+screens) or the MCP tools, comes out as a 19.0 zip with a report, and the AI
+proposes fixes that a person approves.
+
+**Done when, with evidence:**
+1. `pytest` passes: check, hop plan, module sorting, code sources, recipe,
+   job store, API, MCP tools, agent loop (model mocked).
+2. A real hop runs locally in Docker on a demo database (18.0 to 19.0, the
+   official images and OpenUpgrade 19.0), with the quality checks that need
+   no second server (1 to 8) in the report, and the zip comes out. Test log
+   in the PR.
+3. A broken hop (a fix the recipe needs) stops at `needs_fix`, the agent
+   proposes the fix, a yes adds it to the recipe, and the rerun passes.
+4. The six screens run against the API; screenshots at 1440 and 390 wide, and
+   the lazy-user check on each.
+5. ruff, 500 lines per file, no em dashes in user text, nothing private in
+   the repository (public, AGPL).
+
+**Changed from section 3.1 for v1:** one worker, two databases in one
+PostgreSQL (the restored source as the reference, the copy that is upgraded)
+instead of two servers. The old Odoo server is only needed for the
+copy-across route, which is not in v1. Making the worker on Hetzner and the
+forwarding in MCP Pro live in the platform repository, not here.
