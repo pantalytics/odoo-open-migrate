@@ -5,6 +5,7 @@ You drop the zip; it checks what can come along, asks for the new code of apps t
 When a step fails, an AI proposes a fix; it runs only after you say yes.
 The database keeps its edition. This first version upgrades Community 16, 17 and 18 to 19.
 It runs on a throwaway server per job. Licence: AGPL-3.0.
+Sign-in is any OpenID Connect provider (`OOM_OIDC_*`, see [API.md](API.md)); without one it serves localhost only.
 
 ```bash
 pip install -e .

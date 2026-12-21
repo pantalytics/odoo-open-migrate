@@ -10,7 +10,6 @@ stop says why), 2 the zip was refused (the reason is a fixed word).
 """
 
 import argparse
-import ipaddress
 import json
 import os
 import sys
@@ -60,18 +59,20 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if result["ready"] else 1
 
 
-def _loopback(host: str) -> bool:
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return host == "localhost"
-
-
 def cmd_serve(args: argparse.Namespace) -> int:
-    """The tool at /, the API at /api, MCP at /mcp. No token: localhost only."""
-    if not os.environ.get("MIGRATE_TOKEN") and not _loopback(args.host):
+    """The tool at /, the API at /api, MCP at /mcp. No OIDC: localhost only."""
+    from .server.identity import OIDC, IdentityError, Settings, loopback
+
+    try:
+        settings = Settings.from_env()
+        oidc = OIDC(settings).discover() if settings else None
+    except IdentityError as exc:
+        print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
+        return 2
+    if oidc is None and not loopback(args.host):
         print(
-            "Refused (no_token): set MIGRATE_TOKEN to listen beyond localhost.",
+            "Refused (no_token): set OOM_OIDC_ISSUER and the rest (API.md, Auth) "
+            "to listen beyond localhost.",
             file=sys.stderr,
         )
         return 2
@@ -94,7 +95,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         agent = (
             None if args.no_ai or not os.environ.get("ANTHROPIC_API_KEY") else Agent(cap_eur=25.0)
         )
-    app = create_app(Pipeline(JobStore(Path(args.jobs)), runner, agent))
+    app = create_app(Pipeline(JobStore(Path(args.jobs)), runner, agent), oidc)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 
