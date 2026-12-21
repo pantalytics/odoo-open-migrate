@@ -68,3 +68,9 @@ MOVES = {
     "sale.order.option": "sale.order.line",  # script: sale_management post-migration
     "sale.order.template.option": "sale.order.template.line",  # script, as above
 }
+
+# Moves that carry only some of the source's rows, so the destination's count
+# says nothing about loss. stock_account's 19.0.1.1 post-migration
+# (`product_value`) copies only the layers with no stock move (manual
+# valuations) into product.value; 19.0 values the rest from the moves.
+PARTIAL = {"stock.valuation.layer"}

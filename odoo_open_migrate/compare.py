@@ -24,7 +24,8 @@ failing, when a model with records only in the source is moved into it
 lines of each hop, plus the merges its scripts do); then the target must
 hold at least the records of both. A model new in the target that
 records move into must hold at least the records moved there. Every other
-difference fails the check. `TECHNICAL` and `MOVES` are in compare_data.py.
+difference fails the check. A move that carries only some rows (`PARTIAL`)
+is listed and not counted. `TECHNICAL`, `MOVES` and `PARTIAL` are in compare_data.py.
 
 **Time.** The checks read every row of big tables, so they run with their
 own statement timeout (`CHECK_TIMEOUT_MS`), not the 60 s of the agent's
@@ -36,11 +37,11 @@ of its own. A check that still runs out of time reports `ok=None` with
 import re
 from pathlib import Path
 
-from .compare_data import MOVES, TECHNICAL
+from .compare_data import MOVES, PARTIAL, TECHNICAL
 from .recipe import Recipe
 from .runner import RunError, logtail
 
-__all__ = ["MOVES", "TECHNICAL", "Compare", "check", "quality"]
+__all__ = ["MOVES", "PARTIAL", "TECHNICAL", "Compare", "check", "quality"]
 
 BIG = 1_000_000
 CHUNK = 60
@@ -190,14 +191,16 @@ class Compare:
                 continue
             line = f"{m} {a[m]} to {b[m]}"
             sources = into.get(m, [])
-            if sources and b[m] >= a[m] + sum(gone[s] for s in sources):
+            if sources and b[m] >= a[m] + sum(gone[s] for s in sources if s not in PARTIAL):
                 explained.append(f"{line} (from {', '.join(sources)})")
             else:
                 bad.append(line)
         # A destination new in the target: it holds at least what was moved into it.
         for dest in sorted(set(into) & (work - ref)):
-            moved = sum(gone[s] for s in into[dest])
+            moved = sum(gone[s] for s in into[dest] if s not in PARTIAL)
             line = f"{dest} {moved} to {b.get(dest, 0)} (from {', '.join(into[dest])})"
+            if all(s in PARTIAL for s in into[dest]):
+                line = f"{dest} {b.get(dest, 0)} (part of {', '.join(into[dest])})"
             (explained if b.get(dest, 0) >= moved else bad).append(line)
         detail = f"{len(ref & work)} models counted"
         if bad:

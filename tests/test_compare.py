@@ -302,3 +302,10 @@ def test_check7_reads_a_log_in_one_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(type(log), "read_text", lambda *a, **k: pytest.fail("read whole"))
     result = Compare.log([log])
     assert result["detail"].startswith("5 error lines, 2 warnings in 1 hop logs")
+
+
+def test_check1_a_partial_move_is_not_counted(tmp_path):
+    ref = {"res.partner": 1, "stock.valuation.layer": 5}
+    r = runner_for(ref, {"res.partner": 1, "product.value": 1})
+    result = Compare(r, tmp_path).records()
+    assert result["ok"] and "product.value 1 (part of stock.valuation.layer)" in result["detail"]
