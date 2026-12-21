@@ -6,23 +6,32 @@ jobs: another person's job is `no_job`, the same as one that is not there.
 
 Errors are JSON `{"reason": "<fixed word>", "detail": "<sentence>"}` with a
 4xx status.
+
+The handlers that read a body are async for the body only: every pipeline
+call runs in the thread pool, so a slow AI answer or a large upload never
+holds up another request. The backup is written to the job's folder while
+it arrives (`upload.py`).
 """
 
 import contextlib
+import functools
 import json
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
 from ..job import NoJob
-from ..pipeline import Pipeline, PipelineError
+from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
+from ..sources import MAX_BYTES as CODE_MAX_BYTES
 from . import gate
 from .identity import OIDC
 from .mcp import create_mcp
+from .upload import SLACK, content_length, receive_file
 
 WEB = Path(__file__).parent / "web"
 
@@ -31,7 +40,15 @@ def error(status: int, reason: str, detail: str) -> JSONResponse:
     return JSONResponse({"reason": reason, "detail": detail}, status_code=status)
 
 
-async def body_json(request: Request) -> dict:
+def code_too_big() -> PipelineError:
+    return PipelineError(
+        "too_big", "The zip is larger than 200 MB, the most we take for an app.", 413
+    )
+
+
+async def body_json(request: Request, *, empty_ok: bool = False) -> dict:
+    if empty_ok and not await request.body():
+        return {}
     try:
         data = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -73,18 +90,37 @@ def create_app(pipeline: Pipeline, oidc: OIDC | None = None) -> FastAPI:
         where = ".".join(str(x) for x in first.get("loc", ()))
         return error(422, "bad_request", f"{where}: {first.get('msg', 'invalid')}")
 
+    def door(request: Request) -> str:
+        """Who said yes, for the approvals: a bearer token is the API, else the screens."""
+        return "api" if request.headers.get("authorization") else "screen"
+
     @app.get("/api/health")
     def health():
-        return {"ok": True, "version": __version__}
+        return {
+            "ok": True,
+            "version": __version__,
+            "docker": pipeline.docker_ok(),
+            "ai": pipeline.agent is not None,
+        }
 
     @app.post("/api/jobs", status_code=201)
     async def upload(request: Request):
-        form = await request.form()
-        file = form.get("file")
-        if file is None or not hasattr(file, "file"):
-            raise PipelineError("no_file", "send the backup as the multipart field file", 422)
-        job = pipeline.upload(file.filename or "backup.zip", file.file, gate.who(request).sub)
-        return pipeline.view(job.id)
+        owner = gate.who(request).sub
+        length = content_length(request)
+        if length is not None and length > MAX_BACKUP_BYTES + SLACK:
+            raise too_big()
+        # the multipart frame adds a little to the length: the cap is checked on the file itself
+        hint = None if length is None else min(length, MAX_BACKUP_BYTES)
+        job_id, path = await run_in_threadpool(pipeline.begin_upload, hint)
+        try:
+            name = await receive_file(request, path, MAX_BACKUP_BYTES, too_big(), "the backup")
+        except BaseException:
+            await run_in_threadpool(pipeline.drop_upload, job_id)
+            raise
+        job = await run_in_threadpool(
+            functools.partial(pipeline.finish_upload, job_id, name, owner, check_disk=True)
+        )
+        return await run_in_threadpool(pipeline.view, job.id)
 
     @app.get("/api/jobs")
     def jobs(request: Request):
@@ -96,38 +132,63 @@ def create_app(pipeline: Pipeline, oidc: OIDC | None = None) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/target")
     async def target(job_id: str, request: Request):
-        mine(request, job_id)
+        await run_in_threadpool(mine, request, job_id)
         data = await body_json(request)
         if not data.get("target"):
             raise PipelineError("no_target", "say the target version, for example 19.0", 422)
-        pipeline.set_target(job_id, str(data["target"]), data.get("edition"))
-        return pipeline.view(job_id)
+        await run_in_threadpool(
+            pipeline.set_target, job_id, str(data["target"]), data.get("edition")
+        )
+        return await run_in_threadpool(pipeline.view, job_id)
 
     @app.post("/api/jobs/{job_id}/apps/{module}")
     async def add_code(job_id: str, module: str, request: Request):
-        mine(request, job_id)
+        await run_in_threadpool(mine, request, job_id)
         kind = request.headers.get("content-type", "")
         if kind.startswith("multipart/"):
-            form = await request.form()
-            file = form.get("file")
-            if file is None or not hasattr(file, "read"):
-                raise PipelineError("no_file", "send the zip as the multipart field file", 422)
-            pipeline.add_code(job_id, module, zip_data=await file.read())
+            length = content_length(request)
+            if length is not None and length > CODE_MAX_BYTES + SLACK:
+                raise code_too_big()
+            path = await run_in_threadpool(pipeline.scratch, job_id)
+            try:
+                await receive_file(request, path, CODE_MAX_BYTES, code_too_big(), "the zip")
+                await run_in_threadpool(add_zip, job_id, module, path)
+            finally:
+                await run_in_threadpool(path.unlink, missing_ok=True)
         else:
             data = await body_json(request)
-            pipeline.add_code(
-                job_id, module, github=data.get("github"), leave_out=bool(data.get("leave_out"))
+            await run_in_threadpool(
+                functools.partial(
+                    pipeline.add_code,
+                    job_id,
+                    module,
+                    github=data.get("github"),
+                    leave_out=bool(data.get("leave_out")),
+                )
             )
-        return pipeline.view(job_id)
+        return await run_in_threadpool(pipeline.view, job_id)
+
+    def add_zip(job_id: str, module: str, path: Path) -> None:
+        with path.open("rb") as fh:
+            pipeline.add_code(job_id, module, zip_data=fh)
 
     @app.post("/api/jobs/{job_id}/start")
-    def start(job_id: str, request: Request):
-        pipeline.start(mine(request, job_id))
+    async def start(job_id: str, request: Request):
+        await run_in_threadpool(mine, request, job_id)
+        data = await body_json(request, empty_ok=True)
+        want = data.get("target")
+        await run_in_threadpool(pipeline.start, job_id, str(want) if want else None)
+        return await run_in_threadpool(pipeline.view, job_id)
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def retry(job_id: str, request: Request):
+        pipeline.retry(mine(request, job_id))
         return pipeline.view(job_id)
 
     @app.post("/api/jobs/{job_id}/fixes/{fix_id}/approve")
     def approve(job_id: str, fix_id: str, request: Request):
-        pipeline.approve(mine(request, job_id), fix_id)
+        sub = gate.who(request).sub
+        pipeline.approve(mine(request, job_id), fix_id, door=door(request), sub=sub)
         return pipeline.view(job_id)
 
     @app.post("/api/jobs/{job_id}/fixes/{fix_id}/reject")
@@ -137,17 +198,19 @@ def create_app(pipeline: Pipeline, oidc: OIDC | None = None) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/chat")
     async def chat(job_id: str, request: Request):
-        mine(request, job_id)
+        await run_in_threadpool(mine, request, job_id)
         data = await body_json(request)
-        answer = pipeline.chat(job_id, str(data.get("text", "")))
-        return {"answer": answer, "job": pipeline.view(job_id)}
+        answer = await run_in_threadpool(pipeline.chat, job_id, str(data.get("text", "")))
+        return {"answer": answer, "job": await run_in_threadpool(pipeline.view, job_id)}
 
     @app.get("/api/jobs/{job_id}/report")
     def report(job_id: str, request: Request):
-        job = pipeline.mine(job_id, gate.who(request).sub)
-        return {"job": job.id, "state": job.state, "error": pipeline.view(job_id)["error"]} | {
-            "report": job.report
-        }
+        return pipeline.report(mine(request, job_id))
+
+    @app.get("/api/jobs/{job_id}/log")
+    def log(job_id: str, request: Request, hop: str = "", lines: int = 200):
+        text = pipeline.log_text(mine(request, job_id), hop or None, lines)
+        return PlainTextResponse(text + "\n" if text else "")
 
     @app.get("/api/jobs/{job_id}/result")
     def result(job_id: str, request: Request):

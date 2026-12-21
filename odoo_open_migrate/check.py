@@ -27,10 +27,10 @@ from dataclasses import dataclass, field
 
 from .backup import ENTERPRISE, Backup
 from .coverage import Hop, load_hop
-from .stops import ENTERPRISE_NOT_YET
+from .hops import NEWEST, OLDEST
+from .stops import ENTERPRISE_NOT_YET, NO_FILESTORE
 
-TARGET = 19
-OLDEST = 16
+TARGET = NEWEST
 
 SAME_VERSION = "same_version"
 OPENUPGRADE = "openupgrade"
@@ -106,7 +106,7 @@ def check(backup: Backup, target: int = TARGET) -> Check:
         path=TOO_OLD,
     )
     if not backup.has_filestore:
-        result.stops.append(("no_filestore", "the zip has no filestore folder"))
+        result.stops.append(NO_FILESTORE)
     if backup.major > target or (backup.major == target and backup.saas):
         result.path = TOO_NEW
         return result

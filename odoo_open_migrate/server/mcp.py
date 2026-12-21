@@ -19,7 +19,6 @@ from mcp.server.transport_security import TransportSecuritySettings
 from .. import __version__
 from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError
-from ..runner.logtail import redact
 from . import fetch as fetch_mod
 from . import gate
 
@@ -28,6 +27,7 @@ LOCAL = TransportSecuritySettings(
     allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
 )
 OPEN = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+MAX_BASE64 = 64 * 1024 * 1024  # characters of data_base64; larger goes by url
 
 
 def _guard(fn):
@@ -63,14 +63,18 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
             "Upgrade an Odoo backup zip one major version at a time. Order: migrate_upload, "
             "migrate_set_target, migrate_add_code for each app that needs code, migrate_start, "
             "then poll migrate_status. On needs_fix: migrate_read_log, migrate_query, "
-            "migrate_propose_fix, and migrate_approve_fix once the person says yes."
+            "migrate_propose_fix, and migrate_approve_fix once the person says yes. "
+            "On failed with retryable true: migrate_retry."
         ),
     )
 
     @server.tool()
     @_guard
     def migrate_upload(url: str = "", data_base64: str = "", filename: str = "") -> dict:
-        """Upload an Odoo backup zip: a public https link the worker can GET, or base64."""
+        """Upload an Odoo backup zip: a public https link the worker can GET, or base64.
+
+        base64 is for small zips only (64 MiB of text); send a larger one by url.
+        """
         if bool(url) == bool(data_base64):
             raise PipelineError("one_source", "give url or data_base64, not both", 422)
         if url:
@@ -83,6 +87,12 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
                         f"The download broke off ({type(exc).__name__}: {exc})."
                     ) from None
         else:
+            if len(data_base64) > MAX_BASE64:
+                raise PipelineError(
+                    "too_big",
+                    "data_base64 is larger than 64 MiB; give a url the worker can download",
+                    413,
+                )
             try:
                 data = base64.b64decode(data_base64, validate=True)
             except (binascii.Error, ValueError):
@@ -112,25 +122,35 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
 
     @server.tool()
     @_guard
-    def migrate_start(job: str) -> dict:
-        """Start the upgrade once every app has code or is left out."""
-        pipeline.start(mine(job))
+    def migrate_start(job: str, target: str = "") -> dict:
+        """Start the upgrade once every app has code or is left out.
+
+        target: the version you expect (for example 19.0); another is target_changed.
+        """
+        pipeline.start(mine(job), target or None)
+        return pipeline.view(job)
+
+    @server.tool()
+    @_guard
+    def migrate_retry(job: str) -> dict:
+        """Try a failed job again when its failure is retryable (status says retryable)."""
+        pipeline.retry(mine(job))
         return pipeline.view(job)
 
     @server.tool()
     @_guard
     def migrate_read_log(job: str, hop: str = "", lines: int = 200) -> str:
-        """The last lines of a hop's log ("17.0 to 18.0"; default: the hop the job is at).
-
-        Quoted values are taken out line by line (customer data); names stay.
+        """The last lines (at most 2000) of a hop's log ("17.0 to 18.0"; default: the hop
+        the job is at). Quoted values are taken out line by line (customer data); names stay.
         """
-        text = pipeline.read_log(mine(job), hop or None, lines)
-        return "\n".join(redact(line) for line in text.splitlines())
+        return pipeline.log_text(mine(job), hop or None, lines)
 
     @server.tool()
     @_guard
     def migrate_query(job: str, sql: str, db: str = "work") -> list[dict]:
-        """Read-only SQL on the copy being upgraded (work) or the backup as restored (ref)."""
+        """One read-only SELECT or WITH on the copy being upgraded (work) or the backup as
+        restored (ref). At most 20 rows, each value cut at 200 characters; not while running.
+        """
         return pipeline.query(mine(job), db, sql)
 
     @server.tool()
@@ -148,15 +168,15 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
     @_guard
     def migrate_approve_fix(job: str, fix_id: str) -> dict:
         """Approve a proposed fix (only after the person said yes) and rerun its hop."""
-        pipeline.approve(mine(job), fix_id)
+        pipeline.approve(mine(job), fix_id, door="mcp", sub=_owner())
         return pipeline.view(job)
 
     @server.tool()
     @_guard
     def migrate_report(job: str) -> dict:
-        """The report: per hop its outcome and time, and the quality checks once done."""
-        data = pipeline.view(mine(job))
-        return {"job": job, "state": data["state"], "error": data["error"], **data["report"]}
+        """{job, state, error, report}: per hop its outcome and time, the quality checks
+        once done, the AI's tool calls and who approved which fix."""
+        return pipeline.report(mine(job))
 
     app = server.streamable_http_app(
         streamable_http_path="/mcp",

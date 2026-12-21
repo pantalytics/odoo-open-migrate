@@ -16,9 +16,12 @@ version before any hop runs (docs/plan.md 3.6):
 
 import json
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from .check import trace
 from .coverage import Hop, load_hop
@@ -27,6 +30,12 @@ from .job import App
 
 PYPI_URL = "https://pypi.org/pypi/{name}/json"
 PYPI_TIMEOUT = 10  # seconds
+PYPI_MAX_BYTES = 5 * 1024 * 1024  # an answer larger than this is not read
+PYPI_WORKERS = 8
+CACHE_SECONDS = 600  # what PyPI said is kept 10 minutes, in this process
+
+_cache: dict[str, tuple[float, list[str]]] = {}
+_cache_lock = threading.Lock()
 
 _SERIES = re.compile(r"^(\d+)\.0$")
 _FINAL = re.compile(r"^\d+(?:\.\d+)*$")
@@ -61,14 +70,32 @@ def _is_odoo(module: str, hops: list[Hop]) -> bool:
 
 
 def pypi_releases(module: str) -> list[str]:
-    """Release versions of `odoo-addon-<module>` on PyPI; [] when there is no such package."""
+    """Release versions of `odoo-addon-<module>` on PyPI; [] when there is no such package.
+
+    An answer is kept for CACHE_SECONDS; a failure is not kept.
+    """
+    now = time.monotonic()
+    with _cache_lock:
+        hit = _cache.get(module)
+    if hit and now - hit[0] < CACHE_SECONDS:
+        return list(hit[1])
+    releases = _ask_pypi(module)
+    with _cache_lock:
+        _cache[module] = (now, releases)
+    return list(releases)
+
+
+def _ask_pypi(module: str) -> list[str]:
     name = "odoo-addon-" + module.replace("_", "-")
     request = urllib.request.Request(
         PYPI_URL.format(name=name), headers={"Accept": "application/json"}
     )
     try:
         with urllib.request.urlopen(request, timeout=PYPI_TIMEOUT) as response:
-            data = json.loads(response.read())
+            raw = response.read(PYPI_MAX_BYTES + 1)
+        if len(raw) > PYPI_MAX_BYTES:
+            raise Unreachable("pypi_unreachable", f"PyPI's answer for {name} is too large")
+        data = json.loads(raw)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             return []
@@ -100,15 +127,17 @@ def sort_apps(
 
     `modules` is the backup manifest's {name: version}; `source` and `target`
     are series like "16.0" and "19.0". Raises `hops.NoWay` when there is no
-    way between them and `Unreachable` when PyPI does not answer.
+    way between them and `Unreachable` when PyPI does not answer. PyPI is
+    asked about several apps at a time.
     """
     ask = pypi or pypi_releases
     hops = _hops(source, target)
+    candidates = [m for m in sorted(modules) if not _is_odoo(m, hops)]
+    with ThreadPoolExecutor(max_workers=PYPI_WORKERS) as pool:
+        releases = list(pool.map(ask, candidates))
     apps = []
-    for module in sorted(modules):
-        if _is_odoo(module, hops):
-            continue
-        version = oca_release(ask(module), target)
+    for module, found in zip(candidates, releases, strict=True):
+        version = oca_release(found, target)
         if version:
             apps.append(App(module, "oca", state="found", source="oca", version=version))
         else:

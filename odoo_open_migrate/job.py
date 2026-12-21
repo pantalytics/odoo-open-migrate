@@ -8,6 +8,7 @@ The job is a folder on the worker's disk and nothing else:
     <jobs>/<id>/code/<module>  new code the customer pointed to, per app
     <jobs>/<id>/logs/<hop>.log each hop's log
     <jobs>/<id>/result.zip     the upgraded backup, once done
+    <jobs>/<id>/.upload-*.zip  an app's zip on its way in, removed once read
 
 States, in the order a job moves through them (the tool shows one screen per
 state; see docs/plan.md 3.4):

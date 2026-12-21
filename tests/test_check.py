@@ -3,6 +3,7 @@ import json
 from odoo_open_migrate.__main__ import main
 from odoo_open_migrate.backup import read
 from odoo_open_migrate.check import as_dict, check
+from odoo_open_migrate.stops import NO_FILESTORE
 
 
 def run(make_zip, name, **kwargs):
@@ -79,7 +80,7 @@ def test_saas_between_majors(make_zip, manifest):
 def test_no_filestore_stops_a_ready_path(make_zip):
     result = run(make_zip, "community_16_covered.json", filestore=False)
     assert result.path == "openupgrade"
-    assert result.stops == [("no_filestore", "the zip has no filestore folder")]
+    assert result.stops == [NO_FILESTORE]
     assert not result.ready
 
 
@@ -91,3 +92,17 @@ def test_cli_exit_codes_and_json(make_zip, capsys):
     assert "l10n_nl: not analysed on 16.0 to 17.0" in out
     assert main(["check", str(make_zip(dump=False)), "--json"]) == 2
     assert json.loads(capsys.readouterr().out)["refused"] == "no_dump"
+
+
+def test_the_versions_come_from_the_hop_plan():
+    from odoo_open_migrate import check as check_mod
+    from odoo_open_migrate import hops
+
+    assert (check_mod.TARGET, check_mod.OLDEST) == (hops.NEWEST, hops.OLDEST)
+
+
+def test_no_filestore_has_one_sentence_for_the_check_and_the_upload(make_zip):
+    from odoo_open_migrate.stops import refusal
+
+    backup = read(make_zip("community_16_covered.json", filestore=False))
+    assert check(backup).stops == [refusal(backup)]

@@ -148,12 +148,12 @@ def test_opus_after_two_failed_fixes():
         "SELECT * FROM res_partner",
         "SELECT * FROM res_partner LIMIT 500",
         "SELECT 1 LIMIT 1; DROP TABLE x",
-        "WITH d AS (DELETE FROM x RETURNING *) SELECT * FROM d LIMIT 1",
-        "SELECT * INTO copy_x FROM x LIMIT 1",
-        "SELECT * FROM x FOR UPDATE LIMIT 1",
+        "/* SELECT */ DELETE FROM x LIMIT 1",
     ],
 )
 def test_sql_guard_refuses(sql):
+    """The shared rule (runner.readonly.check) plus the LIMIT. A data-modifying CTE,
+    SELECT INTO and FOR UPDATE fail in the runner's read-only transaction instead."""
     with pytest.raises(ValueError):
         check_sql(sql)
 
@@ -253,7 +253,8 @@ def test_answer_explains_without_propose_fix():
     )
     j = job(chat=[{"role": "ai", "text": "Earlier."}])
     agent = Agent(client)
-    out = agent.answer(j, "What went wrong?", FakeTools())
+    out, fix = agent.answer(j, "What went wrong?", FakeTools())
+    assert fix is None
     assert out == "The sale module stopped on an old column."
     assert {t["name"] for t in client.requests[0]["tools"]} == {"read_log", "query"}
     sent = client.requests[0]["messages"]
@@ -263,16 +264,17 @@ def test_answer_explains_without_propose_fix():
         {"role": "person", "text": "What went wrong?"},
         {"role": "ai", "text": out},
     ]
-    assert agent.last_fix is None
+    assert not hasattr(agent, "last_fix")
+    assert [c["tool"] for c in j.report["agent"]["calls"]] == ["read_log"]
 
 
 def test_answer_may_propose_when_asked_for_a_change():
     client = FakeClient(reply(use("propose_fix", 1, **FIX_ARGS)))
     agent = Agent(client)
     j = job()
-    out = agent.answer(j, "Can you uninstall that report instead?", FakeTools())
+    out, fix = agent.answer(j, "Can you uninstall that report instead?", FakeTools())
     assert "propose_fix" in {t["name"] for t in client.requests[0]["tools"]}
-    assert agent.last_fix.body == "sale_old_report"
+    assert fix.body == "sale_old_report"
     assert out == FIX_ARGS["why"] + " Shall I?"
     assert j.chat[-1] == {"role": "ai", "text": out}
 
@@ -366,3 +368,61 @@ def test_the_prompt_says_query_rows_go_to_the_provider():
     client = FakeClient(reply(text("Nothing."), stop="end_turn"))
     Agent(client).propose(job(), FakeTools())
     assert "sent to you, the model provider" in client.requests[0]["system"]
+
+
+def test_every_tool_call_is_logged_on_the_job_without_rows():
+    client = FakeClient(
+        reply(use("read_log", 1, hop=HOP, lines=10)),
+        reply(use("query", 2, db="work", sql="SELECT id FROM res_partner LIMIT 5")),
+        reply(use("query", 3, db="work", sql="DELETE FROM res_partner")),
+        reply(use("propose_fix", 4, **FIX_ARGS)),
+    )
+    j = job()
+    Agent(client).propose(j, FakeTools())
+    assert j.report["agent"]["calls"] == [
+        {"tool": "read_log", "hop": HOP, "is_error": False},
+        {"tool": "query", "sql": "SELECT id FROM res_partner LIMIT 5", "is_error": False},
+        {"tool": "query", "sql": "DELETE FROM res_partner", "is_error": True},
+        {"tool": "propose_fix", "hop": HOP, "is_error": False},
+    ]
+
+
+def test_the_client_waits_120_seconds_and_retries_twice(monkeypatch):
+    import odoo_open_migrate.agent as agent_mod
+
+    made = {}
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(agent_mod.anthropic, "Anthropic", lambda **kw: made.update(kw) or "c")
+    assert Agent().client == "c"
+    assert made == {"timeout": 120, "max_retries": 2}
+
+
+def _api_errors():
+    import anthropic
+    import httpx
+
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+
+    def status(kind, code):
+        return kind("x", response=httpx.Response(code, request=request), body=None)
+
+    return [
+        (status(anthropic.AuthenticationError, 401), "ai_key_refused"),
+        (status(anthropic.NotFoundError, 404), "ai_model_unknown"),
+        (status(anthropic.BadRequestError, 400), "ai_bad_request"),
+        (status(anthropic.RateLimitError, 429), "ai_busy"),
+        (anthropic.APIConnectionError(request=request), "ai_unreachable"),
+        (anthropic.APITimeoutError(request=request), "ai_unreachable"),
+        (status(anthropic.InternalServerError, 500), "ai_unreachable"),
+    ]
+
+
+@pytest.mark.parametrize(("error", "reason"), _api_errors())
+def test_api_errors_are_fixed_words(error, reason):
+    class Raises(FakeClient):
+        def create(self, **kwargs):
+            raise error
+
+    with pytest.raises(AgentError) as exc:
+        Agent(Raises()).propose(job(), FakeTools())
+    assert exc.value.reason == reason

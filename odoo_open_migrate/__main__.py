@@ -47,7 +47,7 @@ def render(result: dict) -> str:
 
 def cmd_check(args: argparse.Namespace) -> int:
     try:
-        backup = read(Path(args.zip))
+        backup = read(Path(args.zip), Path(args.zip).name)
     except Refused as exc:
         if args.json:
             print(json.dumps({"refused": exc.reason, "detail": exc.detail}))
@@ -60,7 +60,11 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    """The tool at /, the API at /api, MCP at /mcp. No OIDC: localhost only."""
+    """The tool at /, the API at /api, MCP at /mcp. No OIDC: localhost only.
+
+    Without `--fake`, Docker must answer first (`docker_missing`, exit 2). One
+    line says when the AI is off, and why.
+    """
     from .server.identity import OIDC, IdentityError, Settings, loopback
 
     try:
@@ -89,12 +93,21 @@ def cmd_serve(args: argparse.Namespace) -> int:
         agent = None if args.no_ai else FakeAgent()
     else:
         from .agent import Agent
+        from .runner import RunError
         from .runner.docker import DockerRunner
 
         runner = DockerRunner()
+        try:
+            runner.check_docker()
+        except RunError as exc:
+            print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
+            return 2
         agent = (
             None if args.no_ai or not os.environ.get("ANTHROPIC_API_KEY") else Agent(cap_eur=25.0)
         )
+    if agent is None:
+        why = "--no-ai was given" if args.no_ai else "ANTHROPIC_API_KEY is not set"
+        print(f"The AI is off: {why}. A failed hop shows its error, and no fix is proposed.")
     app = create_app(Pipeline(JobStore(Path(args.jobs)), runner, agent), oidc)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0

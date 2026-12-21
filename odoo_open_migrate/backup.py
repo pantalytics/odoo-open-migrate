@@ -25,6 +25,10 @@ COMMUNITY = "community"
 ENTERPRISE = "enterprise"
 
 _MAJOR = re.compile(r"^(saas~)?(\d+)\.(\d+)")
+# Odoo's module names: lower-case letters, digits and underscores. A name is
+# a folder name later (the job's code folder), so nothing else is taken.
+_MODULE = re.compile(r"^[a-z0-9_]{1,100}$")
+MAX_MODULES = 5000
 
 
 class Refused(Exception):
@@ -83,6 +87,14 @@ def read_manifest(names: list[str], raw: bytes) -> Backup:
     modules = manifest.get("modules")
     if not isinstance(modules, dict) or not modules:
         raise Refused("no_modules", "manifest.json lists no installed modules")
+    if len(modules) > MAX_MODULES:
+        raise Refused("too_many_modules", f"manifest.json lists more than {MAX_MODULES} modules")
+    bad = sorted(k for k in modules if not isinstance(k, str) or not _MODULE.match(k))
+    if bad:
+        raise Refused(
+            "bad_module_name",
+            f"manifest.json lists {len(bad)} module name(s) that are not Odoo module names",
+        )
     modules = {str(k): str(v) for k, v in modules.items()}
     major, minor, saas = parse_version(manifest)
     return Backup(
@@ -102,14 +114,19 @@ def read_manifest(names: list[str], raw: bytes) -> Backup:
 _ZIP_ERRORS = (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, zlib.error)
 
 
-def read(path: Path) -> Backup:
-    """Read a backup zip. Raises `Refused` with a fixed reason when it is not one."""
+def read(path: Path, name: str | None = None) -> Backup:
+    """Read a backup zip. Raises `Refused` with a fixed reason when it is not one.
+
+    `name` is what the person calls the file (the uploaded file's name); the
+    refusals say "the file" without one, never the name it has on the worker.
+    """
+    called = name or "the file"
     if not zipfile.is_zipfile(path):
-        raise Refused("not_a_zip", f"{path.name} is not a zip file")
+        raise Refused("not_a_zip", f"{called} is not a zip file")
     try:
         zf = zipfile.ZipFile(path)
     except _ZIP_ERRORS as exc:
-        raise Refused("not_a_zip", f"{path.name} cannot be opened as a zip ({exc})") from None
+        raise Refused("not_a_zip", f"{called} cannot be opened as a zip ({exc})") from None
     with zf:
         names = zf.namelist()
         if "manifest.json" not in names:
