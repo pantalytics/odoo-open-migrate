@@ -118,10 +118,16 @@ class FakeRunner:
 
 
 class FakeAgent:
-    """Proposes one fixed SQL fix and answers in one sentence. For `serve --fake`."""
+    """Proposes one fixed SQL fix and answers in one sentence. For `serve --fake`.
+
+    Like `agent.Agent`, it writes its turns into the job it is given.
+    """
+
+    last_fix: Fix | None = None
 
     def propose(self, job, tools) -> Fix | None:
         tools.read_log(job.hop, 40)
+        job.chat.append({"role": "ai", "text": "An old custom field is missing. Shall I?"})
         return Fix(
             hop=job.hop,
             when="pre",
@@ -131,7 +137,9 @@ class FakeAgent:
         )
 
     def answer(self, job, text, tools) -> str:
-        return (
+        reply = (
             "The upgrade script reads x_old_ref, a field your old Odoo had. "
             "Adding the empty column lets it continue; no data changes."
         )
+        job.chat += [{"role": "person", "text": text}, {"role": "ai", "text": reply}]
+        return reply

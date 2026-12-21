@@ -36,7 +36,9 @@ def render(result: dict) -> str:
             source=result["source"], target=result["target"], n=len(result["not_covered"])
         )
     ]
-    lines += [f"Stops the move: {s['detail']} ({s['reason']})." for s in result["stops"]]
+    lines += [
+        f"Stops the move: {s['detail'].rstrip('.')} ({s['reason']})." for s in result["stops"]
+    ]
     for gap in result["not_covered"]:
         note = f", {gap['note']}" if gap["note"] else ""
         lines.append(f"  {gap['module']}: {gap['status']} on {gap['hop']}{note}")

@@ -1,4 +1,5 @@
 import json
+import zipfile
 
 import pytest
 
@@ -62,3 +63,48 @@ def test_not_a_zip(tmp_path):
 
 def test_no_filestore_is_read_not_refused(make_zip):
     assert read(make_zip(filestore=False)).has_filestore is False
+
+
+def _zip_with_manifest(path, **info):
+    """A backup zip whose manifest.json entry carries the given ZipInfo fields."""
+    with zipfile.ZipFile(path, "w") as zf:
+        entry = zipfile.ZipInfo("manifest.json")
+        zf.writestr(entry, json.dumps({"version": "16.0", "modules": {"base": "1"}}))
+        zf.writestr("dump.sql", "-- demo\n")
+    raw = bytearray(path.read_bytes())
+    if "flag_bits" in info:  # the general purpose flag, in the local and central header
+        for sig, at in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+            i = raw.index(sig)
+            raw[i + at] |= info["flag_bits"]
+    if "compress_type" in info:
+        for sig, at in ((b"PK\x03\x04", 8), (b"PK\x01\x02", 10)):
+            i = raw.index(sig)
+            raw[i + at : i + at + 2] = info["compress_type"].to_bytes(2, "little")
+    if info.get("bad_crc"):
+        i = raw.index(b'"version"')
+        raw[i + 1] ^= 0x20
+    path.write_bytes(bytes(raw))
+    return path
+
+
+@pytest.mark.parametrize(
+    "info",
+    [{"flag_bits": 0x1}, {"compress_type": 99}, {"bad_crc": True}],
+    ids=["encrypted", "unknown_compression", "bad_crc"],
+)
+def test_a_damaged_or_encrypted_manifest_is_refused_with_a_reason(tmp_path, info):
+    path = _zip_with_manifest(tmp_path / "backup.zip", **info)
+    with pytest.raises(Refused) as exc:
+        read(path)
+    assert exc.value.reason == "manifest_unreadable"
+
+
+def test_a_zip_with_a_broken_directory_is_not_a_zip(tmp_path):
+    path = _zip_with_manifest(tmp_path / "backup.zip")
+    raw = bytearray(path.read_bytes())
+    i = raw.index(b"PK\x01\x02")
+    raw[i : i + 4] = b"XX\x01\x02"  # the central directory no longer says what is in it
+    path.write_bytes(bytes(raw))
+    with pytest.raises(Refused) as exc:
+        read(path)
+    assert exc.value.reason == "not_a_zip"

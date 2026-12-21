@@ -19,23 +19,18 @@ from typing import BinaryIO
 
 from . import backup as backup_mod
 from . import hops as hops_mod
-from .job import MAX_FIXES_PER_HOP, Error, Job, JobStore
-from .recipe import BadFix, Fix, Recipe
+from .agentsteps import AgentSteps
+from .job import MAX_FIXES_PER_HOP, Error, Job, JobStore, PipelineError
+from .recipe import BadFix, Fix
 from .runner import RunError, Runner
 from .stops import hop_words, odoo, refusal, summary
 
 READ_ONLY = re.compile(r"^\s*(select|with|explain)\b", re.IGNORECASE)
 LOG_LINES = 40
-
-
-class PipelineError(Exception):
-    """A call the job cannot take. `reason` is a fixed word, `status` an HTTP code."""
-
-    def __init__(self, reason: str, detail: str, status: int = 409):
-        super().__init__(f"{reason}: {detail}")
-        self.reason = reason
-        self.detail = detail
-        self.status = status
+MAX_BACKUP_BYTES = 20 * 1024**3  # plan section 4: a zip up to 20 GiB, for both doors
+CHUNK = 1 << 20
+RESTARTED = "The worker restarted during the run. Start again."
+TOO_BIG = "The backup is larger than 20 GiB, the most we take."
 
 
 def _dep(name: str):
@@ -43,24 +38,7 @@ def _dep(name: str):
     return importlib.import_module(f"odoo_open_migrate.{name}")
 
 
-class JobTools:
-    """What the agent may do on one job (agent.AgentTools): read, never write."""
-
-    def __init__(self, pipeline: "Pipeline", job_id: str):
-        self.pipeline = pipeline
-        self.job_id = job_id
-
-    def read_log(self, hop: str, lines: int = 200) -> str:
-        return self.pipeline.read_log(self.job_id, hop, lines)
-
-    def query(self, db: str, sql: str) -> list[dict]:
-        return self.pipeline.query(self.job_id, db, sql)
-
-    def recipe(self) -> Recipe:
-        return self.pipeline.store.recipe(self.job_id)
-
-
-class Pipeline:
+class Pipeline(AgentSteps):
     def __init__(self, store: JobStore, runner: Runner, agent=None):
         self.store = store
         self.runner = runner
@@ -69,6 +47,25 @@ class Pipeline:
         self._locks_guard = threading.Lock()
         self._run_lock = threading.Lock()  # one run per worker
         self._threads: dict[str, threading.Thread] = {}
+        self._recover()
+
+    def _recover(self) -> None:
+        """A run's thread dies with the process: what it left running has failed."""
+        for job in self.store.all():
+            agent = job.report.get("agent")
+            stale = isinstance(agent, dict) and agent.get("busy")
+            if job.state != "running" and not stale:
+                continue
+            if job.state == "running":
+                job.state = "failed"
+                job.error = Error("worker_restarted", RESTARTED, job.hop)
+            if stale:
+                job.report["agent"] = {
+                    "busy": False,
+                    "reason": "worker_restarted",
+                    "detail": "The worker restarted while the AI was looking. Ask it again.",
+                }
+            self.store.save(job)
 
     # -- helpers ---------------------------------------------------------
 
@@ -105,20 +102,15 @@ class Pipeline:
     # -- 1. upload ---------------------------------------------------------
 
     def upload(self, filename: str, data: bytes | BinaryIO) -> Job:
+        """Keep the zip and read it. A refused zip leaves no job folder behind."""
         job_id = self.store.new_id()
         folder = self.job_dir(job_id)
         folder.mkdir(parents=True)
-        zip_path = folder / "backup.zip"
-        with zip_path.open("wb") as out:
-            if isinstance(data, bytes | bytearray):
-                out.write(data)
-            else:
-                shutil.copyfileobj(data, out, 1 << 20)
         try:
-            b = backup_mod.read(zip_path)
-        except backup_mod.Refused as exc:
-            shutil.rmtree(folder)
-            raise PipelineError(exc.reason, exc.detail, 422) from None
+            b = self._keep_zip(folder / "backup.zip", data)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         name = Path(filename or "backup.zip").name
         job = Job(
             id=job_id, filename=name, source=b.series, edition=b.edition, modules=len(b.modules)
@@ -128,6 +120,26 @@ class Pipeline:
             job.state = "failed"
             job.error = Error(*stop)
         return self.store.save(job)
+
+    @staticmethod
+    def _keep_zip(zip_path: Path, data: bytes | BinaryIO) -> "backup_mod.Backup":
+        too_big = PipelineError("too_big", TOO_BIG, 413)
+        if isinstance(data, bytes | bytearray):
+            if len(data) > MAX_BACKUP_BYTES:
+                raise too_big
+            zip_path.write_bytes(data)
+        else:
+            written = 0
+            with zip_path.open("wb") as out:
+                while chunk := data.read(CHUNK):
+                    written += len(chunk)
+                    if written > MAX_BACKUP_BYTES:
+                        raise too_big
+                    out.write(chunk)
+        try:
+            return backup_mod.read(zip_path)
+        except backup_mod.Refused as exc:
+            raise PipelineError(exc.reason, exc.detail, 422) from None
 
     # -- 2. target -----------------------------------------------------------
 
@@ -152,13 +164,18 @@ class Pipeline:
                     422,
                 )
             job.target = f"{want}.0"
-            job.hops = [hops_mod.label(h) for h in hops_mod.plan(major, want)]
-            modules = backup_mod.read(self.job_dir(job_id) / "backup.zip").modules
             sorter = _dep("modules")
-            job.apps = sorter.sort_apps(modules, job.source, job.target)
-            job.report["not_analysed"] = sorter.odoo_modules_not_analysed(
-                modules, job.source, job.target
-            )
+            try:
+                job.hops = [hops_mod.label(h) for h in hops_mod.plan(major, want)]
+                modules = backup_mod.read(self.job_dir(job_id) / "backup.zip").modules
+                job.apps = sorter.sort_apps(modules, job.source, job.target)
+                job.report["not_analysed"] = sorter.odoo_modules_not_analysed(
+                    modules, job.source, job.target
+                )
+            except hops_mod.NoWay as exc:
+                raise PipelineError(exc.reason, exc.detail, 422) from None
+            except sorter.Unreachable as exc:
+                raise PipelineError(exc.reason, exc.detail, 503) from None
             self._code_state(job)
             return self.store.save(job)
 
@@ -271,14 +288,39 @@ class Pipeline:
                 self._set(job_id, state="failed", error=Error("worker_error", detail))
 
     def _addons(self, job: Job) -> list[Path]:
+        """The code folder of every app that has its code. A found app without one stops."""
         code = self.job_dir(job.id) / "code"
-        return [
-            code / a.module for a in job.apps if a.state == "found" and (code / a.module).exists()
-        ]
+        paths = []
+        for app in job.apps:
+            if app.state != "found":
+                continue
+            if not (code / app.module / app.module).is_dir():
+                raise RunError(
+                    "code_missing",
+                    f"The code of {app.module} is not on the worker. Add it again.",
+                )
+            paths.append(code / app.module)
+        return paths
+
+    def _fetch_oca(self, job_id: str) -> None:
+        """Fetch each OCA app's release from PyPI before the restore (oca.py).
+
+        On the first run only: a rerun from a snapshot keeps the code it had.
+        """
+        job = self.store.get(job_id)
+        oca = _dep("oca")
+        for app in job.apps:
+            if app.kind != "oca" or app.state != "found":
+                continue
+            try:
+                oca.fetch(self.job_dir(job_id), app, job.target)
+            except oca.FetchFailed as exc:
+                raise RunError(exc.reason, exc.detail) from None
 
     def _run_hops(self, job_id: str, start_at: int, restore: bool) -> None:
         job_dir = self.job_dir(job_id)
         if restore:
+            self._fetch_oca(job_id)
             self.runner.restore(job_dir, job_dir / "backup.zip")
         else:
             self.runner.rollback(job_dir, start_at)
@@ -338,28 +380,6 @@ class Pipeline:
         if self.agent is not None:
             self._propose(job_id)
 
-    def _propose(self, job_id: str) -> None:
-        outcome: dict = {"busy": False}
-        try:
-            fix = self.agent.propose(self.store.get(job_id), JobTools(self, job_id))
-            if fix is not None:
-                with self.lock(job_id):
-                    job = self.store.get(job_id)
-                    fix.hop = job.hop
-                    fix.by = "agent"
-                    recipe = self.store.recipe(job_id)
-                    recipe.propose(fix)
-                    self.store.save_recipe(job_id, recipe)
-        except BadFix as exc:
-            outcome |= {"reason": exc.reason, "detail": exc.detail}
-        except Exception as exc:  # the agent failing leaves the job paused, not broken
-            reason = getattr(exc, "reason", "agent_error")
-            outcome |= {"reason": reason, "detail": getattr(exc, "detail", type(exc).__name__)}
-        with self.lock(job_id):
-            job = self.store.get(job_id)
-            job.report["agent"] = outcome
-            self.store.save(job)
-
     def _finish(self, job_id: str) -> None:
         job = self._set(job_id, hop="")
         job_dir = self.job_dir(job_id)
@@ -415,23 +435,6 @@ class Pipeline:
                 raise PipelineError(exc.reason, exc.detail, 404) from None
             self.store.save_recipe(job_id, recipe)
             return job
-
-    def chat(self, job_id: str, text: str) -> str:
-        if self.agent is None:
-            raise PipelineError("no_ai_key", "This worker has no AI key, so the AI cannot answer.")
-        if not text.strip():
-            raise PipelineError("empty_message", "Write a question first.", 422)
-        job = self._set(
-            job_id, chat=[*self.store.get(job_id).chat, {"role": "person", "text": text}]
-        )
-        try:
-            answer = self.agent.answer(job, text, JobTools(self, job_id))
-        except Exception as exc:
-            if not hasattr(exc, "reason"):
-                raise
-            raise PipelineError(exc.reason, getattr(exc, "detail", str(exc))) from None
-        self._set(job_id, chat=[*self.store.get(job_id).chat, {"role": "ai", "text": answer}])
-        return answer
 
     # -- reading -----------------------------------------------------------------
 

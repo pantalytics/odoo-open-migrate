@@ -1,3 +1,4 @@
+from itertools import pairwise
 from types import SimpleNamespace as NS
 
 import pytest
@@ -279,3 +280,89 @@ def test_answer_may_propose_when_asked_for_a_change():
 def test_asks_for_change():
     assert asks_for_change("Please try something else")
     assert not asks_for_change("Why did it stop?")
+
+
+def test_answer_sends_the_person_once_and_never_two_user_turns_in_a_row():
+    client = FakeClient(reply(text("Because of an old column."), stop="end_turn"))
+    # a chat that starts with the person (no proposal text) and has two of theirs
+    chat = [
+        {"role": "person", "text": "Hello?"},
+        {"role": "person", "text": "Anyone?"},
+        {"role": "ai", "text": "Here."},
+    ]
+    j = job(chat=list(chat))
+    Agent(client).answer(j, "Why did it stop?", FakeTools())
+    sent = client.requests[0]["messages"]
+    roles = [m["role"] for m in sent]
+    assert all(a != b for a, b in pairwise(roles)), roles
+    assert roles[0] == "user" and roles[-1] == "user"
+    assert sum(m["content"].count("Why did it stop?") for m in sent) == 1
+    assert "Hello?" in sent[0]["content"] and "Anyone?" in sent[0]["content"]
+    assert j.chat[len(chat) :] == [
+        {"role": "person", "text": "Why did it stop?"},
+        {"role": "ai", "text": "Because of an old column."},
+    ]
+
+
+class Refusal(Exception):
+    def __init__(self, reason, detail):
+        super().__init__(f"{reason}: {detail}")
+        self.reason, self.detail = reason, detail
+
+
+def test_a_tool_that_refuses_goes_back_to_the_model_as_an_error():
+    class Refusing(FakeTools):
+        def query(self, db, sql):
+            raise Refusal("query_failed", "relation x does not exist")
+
+        def read_log(self, hop, lines):
+            raise Refusal("no_log", "the log of 17.0 to 18.0 is gone")
+
+    client = FakeClient(
+        reply(use("query", 1, db="work", sql="SELECT id FROM x LIMIT 5")),
+        reply(use("read_log", 2, hop=HOP, lines=20)),
+        reply(text("I cannot read it."), stop="end_turn"),
+    )
+    assert Agent(client).propose(job(), Refusing()) is None
+    first = client.requests[1]["messages"][-1]["content"][0]
+    second = client.requests[2]["messages"][-1]["content"][0]
+    assert (first["is_error"], first["content"]) == (
+        True,
+        "query_failed: relation x does not exist",
+    )
+    assert second["is_error"] is True and second["content"].startswith("no_log: ")
+
+
+def test_a_tool_bug_is_not_hidden_from_the_caller():
+    class Broken(FakeTools):
+        def query(self, db, sql):
+            raise KeyError("bug")
+
+    client = FakeClient(reply(use("query", 1, db="work", sql="SELECT 1 LIMIT 1")))
+    with pytest.raises(KeyError):
+        Agent(client).propose(job(), Broken())
+
+
+def test_the_log_the_model_reads_is_redacted():
+    class Quoting(FakeTools):
+        def read_log(self, hop, lines):
+            return (
+                "ERROR odoo.sql_db: duplicate key value violates unique constraint\n"
+                "DETAIL: Key (vat)=(NL123456789B01) already exists.\n"
+                "ERROR: value 'Jan Jansen, Dorpsstraat 1' is too long for 'res_partner'"
+            )
+
+    client = FakeClient(
+        reply(use("read_log", 1, hop=HOP, lines=20)),
+        reply(text("Done."), stop="end_turn"),
+    )
+    Agent(client).propose(job(), Quoting())
+    content = client.requests[1]["messages"][-1]["content"][0]["content"]
+    assert "NL123456789B01" not in content and "Jansen" not in content
+    assert "'res_partner'" in content and "(vat)=(?)" in content
+
+
+def test_the_prompt_says_query_rows_go_to_the_provider():
+    client = FakeClient(reply(text("Nothing."), stop="end_turn"))
+    Agent(client).propose(job(), FakeTools())
+    assert "sent to you, the model provider" in client.requests[0]["system"]

@@ -141,8 +141,12 @@ The chat in screen 5 is an agent inside the factory, not a separate product.
   old Odoo; a fix takes effect only on the next run, on a copy.
 - **Guardrails:** read-only SQL, a cost cap per job (section 4), every tool
   call logged on the job. Prompts carry the error, the log around it and the
-  few rows involved, never a whole table. Model provider with no training on
-  our data; the job deletes its chat with the rest.
+  few rows involved, never a whole table. Log text is redacted line by line
+  before it leaves the job (quoted values out, names kept). Query rows are
+  not redacted: the rows a query returns (at most 20, each value cut at 200
+  characters) are sent to the model provider, by design, and the agent's
+  system prompt says so. Model provider with no training on our data; the
+  job deletes its chat with the rest.
 
 ### 3.6 Edition and modules not from Odoo
 
@@ -156,7 +160,7 @@ version, and we verify where it is:
 
 | Kind | Where the new code comes from | What the tool does |
 |---|---|---|
-| OCA | OCA, on PyPI and GitHub | fetches the target branch itself, asks nothing |
+| OCA | OCA, on PyPI and GitHub | fetches the target release from PyPI itself when the run starts (the wheel of the version found, checked against PyPI's SHA-256), asks nothing |
 | Apps store (a vendor's app) | the vendor | asks: Upload zip, Link GitHub repository, or Leave out this app |
 | Own code (written for this customer) | whoever wrote it | asks the same |
 

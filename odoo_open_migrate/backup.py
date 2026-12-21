@@ -14,6 +14,7 @@ refused with its own reason, never guessed at.
 import json
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,14 +96,30 @@ def read_manifest(names: list[str], raw: bytes) -> Backup:
     )
 
 
+# What a damaged, encrypted or unusual zip raises when it is opened or read:
+# a bad header or CRC, a password (RuntimeError), a compression Python does
+# not have (NotImplementedError), a cut-off file (EOFError, OSError).
+_ZIP_ERRORS = (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, zlib.error)
+
+
 def read(path: Path) -> Backup:
     """Read a backup zip. Raises `Refused` with a fixed reason when it is not one."""
     if not zipfile.is_zipfile(path):
         raise Refused("not_a_zip", f"{path.name} is not a zip file")
-    with zipfile.ZipFile(path) as zf:
+    try:
+        zf = zipfile.ZipFile(path)
+    except _ZIP_ERRORS as exc:
+        raise Refused("not_a_zip", f"{path.name} cannot be opened as a zip ({exc})") from None
+    with zf:
         names = zf.namelist()
         if "manifest.json" not in names:
             raise Refused("no_manifest", "the zip has no manifest.json at its top")
         if "dump.sql" not in names:
             raise Refused("no_dump", "the zip has no dump.sql at its top")
-        return read_manifest(names, zf.read("manifest.json"))
+        try:
+            raw = zf.read("manifest.json")
+        except _ZIP_ERRORS as exc:
+            raise Refused(
+                "manifest_unreadable", f"manifest.json cannot be read from the zip ({exc})"
+            ) from None
+        return read_manifest(names, raw)

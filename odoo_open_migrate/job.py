@@ -100,6 +100,16 @@ class Job:
         return cls(**data)
 
 
+class PipelineError(Exception):
+    """A call the job cannot take. `reason` is a fixed word, `status` an HTTP code."""
+
+    def __init__(self, reason: str, detail: str, status: int = 409):
+        super().__init__(f"{reason}: {detail}")
+        self.reason = reason
+        self.detail = detail
+        self.status = status
+
+
 class NoJob(KeyError):
     pass
 
