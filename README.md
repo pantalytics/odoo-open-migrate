@@ -12,3 +12,18 @@ pip install -e .
 python -m odoo_open_migrate check <backup.zip>
 python -m odoo_open_migrate serve --fake   # the tool's screens, with a pretend runner
 ```
+
+## Uploads through a bucket (optional)
+
+Backups are uploaded to the server as multipart by default. To send them straight from the browser to an S3 bucket instead, in parts, with the server only signing each request, set the five required `OOM_UPLOAD_S3_*` variables below. The drop zone and the signing come from [odoo-open-file-upload](https://github.com/pantalytics/odoo-open-file-upload). Once a file is in the bucket, the server copies it into the job's folder with the same size and disk checks as the multipart upload, then deletes it from the bucket.
+
+| Variable | Needed | Secret | Example |
+|---|---|---|---|
+| `OOM_UPLOAD_S3_ENDPOINT` | yes | no | `https://s3.example.com` |
+| `OOM_UPLOAD_S3_REGION` | yes | no | `eu-1` |
+| `OOM_UPLOAD_S3_BUCKET` | yes | no | `migrate-uploads` |
+| `OOM_UPLOAD_S3_ACCESS_KEY` | yes | yes | from your secret store |
+| `OOM_UPLOAD_S3_SECRET_KEY` | yes | yes | from your secret store |
+| `OOM_UPLOAD_S3_PATH_STYLE` | no | no | `true` (default) or `false` for `https://<bucket>.<host>/` |
+
+With none of them set, `serve` says on start-up that uploads come in as multipart, and works as before. With only some set, it stops with `misconfigured` and names what is missing. The upload tokens are signed with a key derived from `OOM_SESSION_SECRET` (a random one per process in local mode), so there is nothing else to set. The bucket's CORS and lifecycle rules are in [docs/deploy.md](docs/deploy.md).
