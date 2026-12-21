@@ -135,7 +135,11 @@ def test_a_refusal_names_the_file_as_the_person_calls_it(tmp_path):
 @pytest.mark.parametrize(
     ("change", "detail"),
     [
-        ({"manifest": None}, "The file notes.zip has no manifest.json at its top"),
+        (
+            {"manifest": None},
+            "The file notes.zip has no manifest.json at its top,"
+            " and its dump.sql has no module table",
+        ),
         ({"dump": False}, "The file notes.zip has no dump.sql at its top"),
     ],
 )

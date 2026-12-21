@@ -44,6 +44,7 @@ write down what ran and what came out, on demo data.
 | Path | What |
 |---|---|
 | `odoo_open_migrate/backup.py` | Reads a backup zip's `manifest.json`: version, edition, installed modules; refuses a zip that is not Odoo's with a fixed reason |
+| `odoo_open_migrate/backup_dump.py` | No manifest.json (Cloudpepper's download): the installed modules streamed out of `dump.sql`'s `ir_module_module` COPY block |
 | `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and loads the shipped tables |
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `odoo_upgrade_service`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
 | `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other |
