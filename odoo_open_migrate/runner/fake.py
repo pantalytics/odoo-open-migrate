@@ -123,8 +123,6 @@ class FakeAgent:
     Like `agent.Agent`, it writes its turns into the job it is given.
     """
 
-    last_fix: Fix | None = None
-
     def propose(self, job, tools) -> Fix | None:
         tools.read_log(job.hop, 40)
         job.chat.append({"role": "ai", "text": "An old custom field is missing. Shall I?"})
@@ -136,10 +134,10 @@ class FakeAgent:
             why="An old custom field is missing. Add the column back so the upgrade can read it.",
         )
 
-    def answer(self, job, text, tools) -> str:
+    def answer(self, job, text, tools) -> tuple[str, Fix | None]:
         reply = (
             "The upgrade script reads x_old_ref, a field your old Odoo had. "
             "Adding the empty column lets it continue; no data changes."
         )
         job.chat += [{"role": "person", "text": text}, {"role": "ai", "text": reply}]
-        return reply
+        return reply, None

@@ -231,7 +231,9 @@ function screenFix(j) {
   } else {
     const why = !j.ai ? null : AI_REASON[agent.reason] || (agent.reason ? sentence(agent.detail) : "The AI has no fix for this.");
     if (why) out.push(h("p", { class: "muted" }, why));
-    out.push(h("div", { class: "row-actions" }, logLink(j), btn("another", "Upload another backup", newBackup, { kind: "outline" })));
+    const ask = j.ai && !ui.chat ? btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" }) : null;
+    out.push(h("div", { class: "row-actions" }, logLink(j), ask, btn("another", "Upload another backup", newBackup, { kind: "outline" })));
+    if (j.ai && ui.chat) out.push(chat(j));
   }
   out.push(logFold(j));
   return out;
