@@ -410,7 +410,7 @@ def _api_errors():
         (status(anthropic.AuthenticationError, 401), "ai_key_refused"),
         (status(anthropic.NotFoundError, 404), "ai_model_unknown"),
         (status(anthropic.BadRequestError, 400), "ai_bad_request"),
-        (status(anthropic.RateLimitError, 429), "ai_busy"),
+        (status(anthropic.RateLimitError, 429), "ai_rate_limited"),
         (anthropic.APIConnectionError(request=request), "ai_unreachable"),
         (anthropic.APITimeoutError(request=request), "ai_unreachable"),
         (status(anthropic.InternalServerError, 500), "ai_unreachable"),
