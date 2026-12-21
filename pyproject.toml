@@ -32,3 +32,4 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["docker: runs Odoo in Docker for real (needs OOM_DOCKER=1 and a Docker daemon)"]

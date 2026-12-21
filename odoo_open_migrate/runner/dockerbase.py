@@ -1,0 +1,296 @@
+"""The Docker plumbing under `DockerRunner`: names, images, PostgreSQL, checkouts.
+
+Per job (job id = the job folder's name) everything carries the label
+`oom.job=<id>` and a name starting with `oom-<id>`:
+
+- network `oom-<id>-net`;
+- container `oom-<id>-db`, PostgreSQL, its data on volume `oom-<id>-pg`, and
+  the Odoo data volume `oom-<id>-data` mounted at `/var/lib/odoo`, so file
+  copies (filestore snapshots) run inside it with `docker exec`;
+- container `oom-<id>-odoo`, the Odoo of one step (a hop, an uninstall, the
+  demo database), removed when the step ends.
+"""
+
+import json
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from . import RunError
+from .streams import last_line
+
+MIRROR = "mirror.gcr.io/library"
+OPENUPGRADE_GIT = "https://github.com/OCA/OpenUpgrade.git"
+OPENUPGRADELIB_GIT = "https://github.com/OCA/openupgradelib.git"
+# openupgradelib master as measured in the spike (docs/spikes/l10n_nl.md).
+OPENUPGRADELIB_COMMIT = "3d0e6e0435ba1cca74a4003b15c3f16c382c122b"
+CORE_ADDONS = "/usr/lib/python3/dist-packages/odoo/addons"
+DATA = "/var/lib/odoo"
+FILESTORE = f"{DATA}/filestore"
+READER = "oom_reader"
+HOP_TIMEOUT = 8 * 3600
+DATA_DIR = Path(__file__).parent.parent / "data"
+_JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
+_SERIES = re.compile(r"^(\d+)\.0$")
+_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+
+
+class DockerBase:
+    def __init__(
+        self,
+        cache_dir: Path | None = None,
+        image_prefix: str = MIRROR,
+        postgres: str = "16",
+        openupgradelib_commit: str = OPENUPGRADELIB_COMMIT,
+        hop_timeout: int = HOP_TIMEOUT,
+    ):
+        self.cache = Path(cache_dir or Path.home() / ".cache" / "odoo-open-migrate")
+        self.prefix = image_prefix.rstrip("/")
+        self.postgres = postgres
+        self.oulib_commit = openupgradelib_commit
+        self.hop_timeout = hop_timeout
+        self._docker_ok = False
+
+    # -- docker -------------------------------------------------------------
+
+    def docker(
+        self,
+        *args: str,
+        input: str | None = None,
+        stdout=subprocess.PIPE,
+        timeout: float | None = None,
+        check: bool = True,
+        reason: str = "docker_failed",
+    ) -> subprocess.CompletedProcess:
+        """`docker <args>`. Output to `stdout` (a log file) or captured."""
+        captured = stdout is subprocess.PIPE
+        try:
+            proc = subprocess.run(
+                ["docker", *args],
+                input=input,
+                stdout=stdout,
+                stderr=subprocess.PIPE if captured else subprocess.STDOUT,
+                text=True,
+                timeout=timeout,
+            )
+        except FileNotFoundError:
+            raise RunError("docker_missing", "the docker command is not installed") from None
+        if check and proc.returncode != 0:
+            raise RunError(reason, last_line(proc.stderr or proc.stdout or ""))
+        return proc
+
+    def check_docker(self) -> None:
+        if not self._docker_ok:
+            if self.docker("info", "--format", "{{.ServerVersion}}", check=False).returncode:
+                raise RunError("docker_missing", "the Docker daemon does not answer")
+            self._docker_ok = True
+
+    def image(self, name: str) -> str:
+        """`<prefix>/<name>`, pulled when it is not here yet."""
+        ref = f"{self.prefix}/{name}"
+        self.check_docker()
+        if self.docker("image", "inspect", ref, check=False).returncode != 0:
+            self.docker("pull", "-q", ref, reason="image_pull_failed", timeout=3600)
+        return ref
+
+    @staticmethod
+    def names(job_dir: Path) -> dict[str, str]:
+        job_id = Path(job_dir).name
+        if not _JOB_ID.match(job_id):
+            raise ValueError(f"{job_id!r} cannot name a Docker container")
+        base = f"oom-{job_id}"
+        return {
+            "net": f"{base}-net",
+            "db": f"{base}-db",
+            "pg": f"{base}-pg",
+            "data": f"{base}-data",
+            "odoo": f"{base}-odoo",
+            "label": f"oom.job={job_id}",
+        }
+
+    def exec(
+        self,
+        job_dir: Path,
+        *cmd: str,
+        input: str | None = None,
+        env: dict[str, str] | None = None,
+        check: bool = True,
+        reason: str = "docker_failed",
+    ) -> subprocess.CompletedProcess:
+        """A command in the job's PostgreSQL container."""
+        envs = [a for k, v in (env or {}).items() for a in ("-e", f"{k}={v}")]
+        db = self.names(job_dir)["db"]
+        return self.docker("exec", "-i", *envs, db, *cmd, input=input, check=check, reason=reason)
+
+    def psql(self, job_dir: Path, db: str, sql: str, *, reason: str, single: bool = True) -> str:
+        """SQL as the owner, stopping at the first error; one transaction unless `single=False`."""
+        args = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", "odoo", "-d", db]
+        if single:
+            args.append("--single-transaction")
+        return self.exec(job_dir, *args, input=sql, reason=reason).stdout
+
+    def sh(self, job_dir: Path, script: str, *, reason: str) -> None:
+        self.exec(job_dir, "sh", "-ec", script, reason=reason)
+
+    def start(self, job_dir: Path) -> None:
+        """The job's network, volumes and PostgreSQL, started once."""
+        n = self.names(job_dir)
+        self.check_docker()
+        state = self.docker("inspect", "-f", "{{.State.Running}}", n["db"], check=False)
+        if state.returncode == 0 and state.stdout.strip() == "true":
+            return
+        image = self.image(f"postgres:{self.postgres}")
+        if self.docker("network", "inspect", n["net"], check=False).returncode != 0:
+            self.docker(
+                "network", "create", "--label", n["label"], n["net"], reason="restore_failed"
+            )
+        for vol in (n["pg"], n["data"]):
+            self.docker("volume", "create", "--label", n["label"], vol, reason="restore_failed")
+        self.docker("rm", "-f", n["db"], check=False)
+        self.docker(
+            *("run", "-d", "--name", n["db"], "--network", n["net"], "--label", n["label"]),
+            *("-e", "POSTGRES_USER=odoo", "-e", "POSTGRES_PASSWORD=odoo"),
+            *("-v", f"{n['pg']}:/var/lib/postgresql/data", "-v", f"{n['data']}:{DATA}"),
+            image,
+            reason="restore_failed",
+        )
+        # On its first start the image runs a server on the socket only; TCP is the real one.
+        for _ in range(120):
+            ready = self.exec(job_dir, "pg_isready", "-h", "127.0.0.1", "-U", "odoo", check=False)
+            if ready.returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise RunError("restore_failed", "PostgreSQL did not start within two minutes")
+        role = (
+            f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{READER}') THEN "
+            f"CREATE ROLE {READER} LOGIN NOSUPERUSER IN ROLE pg_read_all_data; END IF; END $$;"
+        )
+        self.psql(job_dir, "postgres", role, reason="restore_failed")
+        self.sh(job_dir, f"mkdir -p {FILESTORE}", reason="restore_failed")
+
+    def databases(self, job_dir: Path) -> set[str]:
+        out = self.psql(
+            job_dir, "postgres", "SELECT datname FROM pg_database", reason="snapshot_failed"
+        )
+        return set(out.split())
+
+    def copy_db(self, job_dir: Path, source: str, target: str, *, reason: str) -> None:
+        """`target` becomes a copy of `source`, database and filestore."""
+        for sql in (
+            f'DROP DATABASE IF EXISTS "{target}" WITH (FORCE)',
+            f'CREATE DATABASE "{target}" TEMPLATE "{source}"',
+        ):
+            self.psql(job_dir, "postgres", sql, reason=reason, single=False)
+        fs = FILESTORE
+        script = f"rm -rf {fs}/{target}; mkdir -p {fs}/{source}; cp -a {fs}/{source} {fs}/{target}"
+        self.sh(job_dir, script, reason=reason)
+
+    def odoo(
+        self,
+        job_dir: Path,
+        image: str,
+        args: list[str],
+        fh,
+        *,
+        mounts: tuple[str, ...] = (),
+        addons: tuple[Path, ...] = (),
+        input: str = "",
+    ) -> int:
+        """`odoo <args>` in `image` on the job's network, output to the log; the exit code."""
+        n = self.names(job_dir)
+        # The images do not agree on the odoo user's uid (101 on 16 and 17, 100 on 18 and 19).
+        self.docker(
+            *("run", "--rm", "--label", n["label"], "-v", f"{n['data']}:{DATA}"),
+            *("--user", "root", "--entrypoint", "chown", image, "-R", "odoo:odoo", DATA),
+            check=False,
+        )
+        self.docker("rm", "-f", n["odoo"], check=False)
+        extra = [
+            a
+            for i, p in enumerate(addons)
+            for a in ("-v", f"{Path(p).resolve()}:/mnt/addons/{i}:ro")
+        ]
+        cmd = [
+            *(
+                "run",
+                "--rm",
+                "-i",
+                "--name",
+                n["odoo"],
+                "--label",
+                n["label"],
+                "--network",
+                n["net"],
+            ),
+            *("-v", f"{n['data']}:{DATA}", *mounts, *extra),
+            *("--entrypoint", "/usr/bin/odoo", image, *args),
+        ]
+        fh.flush()
+        try:
+            proc = self.docker(*cmd, input=input, stdout=fh, check=False, timeout=self.hop_timeout)
+        except subprocess.TimeoutExpired:
+            self.docker("rm", "-f", n["odoo"], check=False)
+            fh.write(f"ERROR oom: stopped after {self.hop_timeout} s\n")
+            return -1
+        return proc.returncode
+
+    def db_args(self, job_dir: Path) -> list[str]:
+        db = self.names(job_dir)["db"]
+        return [
+            f"--db_host={db}",
+            "--db_user=odoo",
+            "--db_password=odoo",
+            "-d",
+            "work",
+            f"--data-dir={DATA}",
+        ]
+
+    # -- OpenUpgrade checkouts ------------------------------------------------
+
+    def openupgrade(self, source: str, target: str) -> Path:
+        """OpenUpgrade's target branch, at the commit this hop's coverage table was read from."""
+        a, b = _SERIES.match(source), _SERIES.match(target)
+        table = DATA_DIR / f"{a.group(1)}-{b.group(1)}.json" if a and b else None
+        if table is None or not table.exists():
+            raise RunError(
+                "openupgrade_fetch_failed",
+                f"no OpenUpgrade commit is pinned for {source} to {target}",
+            )
+        commit = json.loads(table.read_text()).get("commit", "")
+        if not _COMMIT.match(commit):
+            raise RunError("openupgrade_fetch_failed", f"{table.name} pins no commit")
+        return self.checkout(OPENUPGRADE_GIT, "OpenUpgrade", commit)
+
+    def openupgradelib(self) -> Path:
+        return self.checkout(OPENUPGRADELIB_GIT, "openupgradelib", self.oulib_commit)
+
+    def checkout(self, url: str, name: str, commit: str) -> Path:
+        """`url` at `commit` in the cache, fetched once (the commit alone, no history)."""
+        if not _COMMIT.match(commit):
+            raise RunError("openupgrade_fetch_failed", f"{name}: {commit!r} is not a commit")
+        dest = self.cache / f"{name}-{commit}"
+        if dest.is_dir():
+            return dest
+        tmp = self.cache / f".{name}-{commit}.tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        for args in (
+            ["init", "-q"],
+            ["fetch", "-q", "--depth", "1", url, commit],
+            ["checkout", "-q", "--detach", "FETCH_HEAD"],
+        ):
+            try:
+                proc = subprocess.run(
+                    ["git", "-C", str(tmp), *args], capture_output=True, text=True, timeout=900
+                )
+            except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise RunError("openupgrade_fetch_failed", f"{name}: {exc}") from None
+            if proc.returncode != 0:
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise RunError("openupgrade_fetch_failed", f"{name}: {last_line(proc.stderr)}")
+        tmp.rename(dest)
+        return dest
