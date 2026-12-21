@@ -83,15 +83,34 @@ def from_zip(job_dir, app, data, target):
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         if f"{app.module}/__manifest__.py" not in zf.namelist():
             raise CodeRefused("module_missing", f"the zip has no {app.module} folder")
-        zf.extractall(job_dir / "code")
+        zf.extractall(job_dir / "code" / app.module)  # <code>/<module>/<module>, as sources
     return replace(app, state="found", source="zip", version=target, detail="")
 
 
 def from_github(job_dir, app, url, target):
     if not url.startswith("https://github.com/"):
         raise CodeRefused("not_github", "the link is not a GitHub repository")
-    (job_dir / "code" / app.module).mkdir(parents=True, exist_ok=True)
+    (job_dir / "code" / app.module / app.module).mkdir(parents=True, exist_ok=True)
     return replace(app, state="found", source=url, version=target, detail="")
+
+
+class FetchFailed(Exception):
+    def __init__(self, detail):
+        super().__init__(f"oca_fetch_failed: {detail}")
+        self.reason = "oca_fetch_failed"
+        self.detail = detail
+
+
+FETCHED: list[str] = []
+
+
+def fetch(job_dir, app, target):
+    """Like oca.fetch: the module's folder where the hops find it."""
+    if app.module.startswith("broken_"):
+        raise FetchFailed(f"PyPI has no wheel for {app.module}")
+    (job_dir / "code" / app.module / app.module).mkdir(parents=True, exist_ok=True)
+    FETCHED.append(app.module)
+    return app
 
 
 def leave_out(app):
@@ -171,6 +190,7 @@ def install(monkeypatch):
             "CodeRefused": CodeRefused,
         },
         "compare": {"quality": quality},
+        "oca": {"fetch": fetch, "FetchFailed": FetchFailed},
     }.items():
         module = types.ModuleType(f"odoo_open_migrate.{name}")
         module.__dict__.update(attrs)

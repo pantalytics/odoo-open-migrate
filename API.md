@@ -135,7 +135,11 @@ fix can help; `error.reason` says which) or `gave_up` (5 fixes on one hop
 did not help; a person takes over). A job left `running` when the worker
 process restarted is `failed` with `worker_restarted` once it is back (the
 run's thread died with it; start again with a new upload), and a stale
-`report.agent.busy` is cleared with the same reason.
+`report.agent.busy` is cleared with the same reason. A run that cannot get an
+app's code ends `failed` before the restore: `oca_fetch_failed` (the OCA
+release on PyPI could not be fetched or checked; the code is fetched when
+the run starts, not when the target is picked) or `code_missing` (an app
+marked found has no code folder on the worker).
 
 Backups v1 does not upgrade end `failed` at upload, with the sentence in
 `error.detail`: `enterprise_not_yet`, `saas_series`, `too_old`, `too_new`,

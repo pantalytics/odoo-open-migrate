@@ -289,14 +289,39 @@ class Pipeline(AgentSteps):
                 self._set(job_id, state="failed", error=Error("worker_error", detail))
 
     def _addons(self, job: Job) -> list[Path]:
+        """The code folder of every app that has its code. A found app without one stops."""
         code = self.job_dir(job.id) / "code"
-        return [
-            code / a.module for a in job.apps if a.state == "found" and (code / a.module).exists()
-        ]
+        paths = []
+        for app in job.apps:
+            if app.state != "found":
+                continue
+            if not (code / app.module / app.module).is_dir():
+                raise RunError(
+                    "code_missing",
+                    f"The code of {app.module} is not on the worker. Add it again.",
+                )
+            paths.append(code / app.module)
+        return paths
+
+    def _fetch_oca(self, job_id: str) -> None:
+        """Fetch each OCA app's release from PyPI before the restore (oca.py).
+
+        On the first run only: a rerun from a snapshot keeps the code it had.
+        """
+        job = self.store.get(job_id)
+        oca = _dep("oca")
+        for app in job.apps:
+            if app.kind != "oca" or app.state != "found":
+                continue
+            try:
+                oca.fetch(self.job_dir(job_id), app, job.target)
+            except oca.FetchFailed as exc:
+                raise RunError(exc.reason, exc.detail) from None
 
     def _run_hops(self, job_id: str, start_at: int, restore: bool) -> None:
         job_dir = self.job_dir(job_id)
         if restore:
+            self._fetch_oca(job_id)
             self.runner.restore(job_dir, job_dir / "backup.zip")
         else:
             self.runner.rollback(job_dir, start_at)

@@ -1,5 +1,6 @@
 import io
 import json
+import shutil
 import sys
 import zipfile
 
@@ -310,3 +311,38 @@ def test_a_restart_fails_running_jobs_and_clears_a_busy_agent(make):
     assert job.state == "needs_fix"
     assert job.report["agent"]["busy"] is False
     assert job.report["agent"]["reason"] == "worker_restarted"
+
+
+def test_the_run_fetches_oca_apps_before_the_restore(make):
+    p = make()
+    job = ready_job(p)
+    p.start(job.id)
+    assert p.wait(job.id).state == "done"
+    assert (p.job_dir(job.id) / "code" / "web_responsive" / "web_responsive").is_dir()
+    assert p.runner.calls[0] == ("restore",)
+
+
+def test_an_oca_app_that_cannot_be_fetched_fails_the_run_with_its_reason(make, monkeypatch):
+    oca = sys.modules["odoo_open_migrate.oca"]
+
+    def fails(job_dir, app, target):
+        raise oca.FetchFailed(f"PyPI has no wheel for {app.module}")
+
+    monkeypatch.setattr(oca, "fetch", fails)
+    p = make()
+    job = ready_job(p)
+    p.start(job.id)
+    job = p.wait(job.id)
+    assert (job.state, job.error.reason) == ("failed", "oca_fetch_failed")
+    assert "web_responsive" in job.error.detail
+    assert ("restore",) not in p.runner.calls
+
+
+def test_a_found_app_without_its_code_folder_stops_the_run(make):
+    p = make()
+    job = ready_job(p)
+    shutil.rmtree(p.job_dir(job.id) / "code" / "x_custom_quote")
+    p.start(job.id)
+    job = p.wait(job.id)
+    assert (job.state, job.error.reason) == ("failed", "code_missing")
+    assert "x_custom_quote" in job.error.detail

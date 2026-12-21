@@ -160,7 +160,7 @@ version, and we verify where it is:
 
 | Kind | Where the new code comes from | What the tool does |
 |---|---|---|
-| OCA | OCA, on PyPI and GitHub | fetches the target branch itself, asks nothing |
+| OCA | OCA, on PyPI and GitHub | fetches the target release from PyPI itself when the run starts (the wheel of the version found, checked against PyPI's SHA-256), asks nothing |
 | Apps store (a vendor's app) | the vendor | asks: Upload zip, Link GitHub repository, or Leave out this app |
 | Own code (written for this customer) | whoever wrote it | asks the same |
 
