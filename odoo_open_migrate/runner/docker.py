@@ -199,7 +199,10 @@ class DockerRunner(DockerBase):
             if "statement timeout" in message:
                 raise RunError("query_timeout", message)
             raise RunError("query_failed", message)
-        return json.loads(proc.stdout)
+        try:
+            return json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            raise RunError("query_failed", "the query's answer was not one JSON value") from None
 
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         job_dir, out_zip = Path(job_dir), Path(out_zip)

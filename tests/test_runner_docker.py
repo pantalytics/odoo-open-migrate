@@ -392,3 +392,17 @@ def test_query_timeout_is_named(docker, runner, job):
     assert err.value.reason == "query_timeout"
     call = [c for c in docker.calls if "oom_reader" in c["cmd"]][-1]
     assert any(a.endswith("statement_timeout=1800000") for a in call["cmd"])
+
+
+def test_the_reader_role_is_read_only_by_itself(docker, runner, job):
+    docker.on(has("inspect", "-f"), stdout="false\n")  # not running yet: start it
+    runner.start(job)
+    role = [s for s in docker.psql_inputs() if s and "oom_reader" in s]
+    assert role and "ALTER ROLE oom_reader SET default_transaction_read_only = on" in role[-1]
+
+
+def test_query_output_that_is_not_json_is_query_failed(docker, runner, job):
+    docker.on(has("psql", "oom_reader"), stdout="SET\nnot json\n")
+    with pytest.raises(RunError) as err:
+        runner.query(job, "work", "SELECT 1")
+    assert err.value.reason == "query_failed"

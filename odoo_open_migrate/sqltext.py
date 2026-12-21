@@ -33,8 +33,9 @@ def split(sql: str) -> list[tuple[str, str]]:
         end = -1
         kind = ""
         if sql.startswith("--", i):
-            nl = sql.find("\n", i)
-            end, kind = (n if nl < 0 else nl), COMMENT
+            # PostgreSQL ends a line comment at a newline or a carriage return.
+            ends = [e for e in (sql.find("\n", i), sql.find("\r", i)) if e >= 0]
+            end, kind = (min(ends) if ends else n), COMMENT
         elif sql.startswith("/*", i):
             depth, j = 1, i + 2
             while j < n and depth:
@@ -48,7 +49,7 @@ def split(sql: str) -> list[tuple[str, str]]:
                 raise Unclosed("a comment is not closed")
             end, kind = j, COMMENT
         elif c in "'\"":
-            escapes = c == "'" and i > 0 and sql[i - 1] in "eE"
+            escapes = c == "'" and _escape_prefix(sql, i)
             j = i + 1
             while True:
                 if j >= n:
@@ -79,9 +80,24 @@ def split(sql: str) -> list[tuple[str, str]]:
     return parts
 
 
+def _escape_prefix(sql: str, i: int) -> bool:
+    """The quote at `i` opens an E'' string: an `e` before it that is a word of its own.
+
+    `name'..'`, `date'..'` and `type'..'` are typed literals, standard strings
+    where a backslash is an ordinary character; only a lone `E` is the prefix.
+    """
+    if i < 1 or sql[i - 1] not in "eE":
+        return False
+    return i < 2 or not _name_char(sql[i - 2])
+
+
+def _name_char(c: str) -> bool:
+    return c.isalnum() or c in "_$"
+
+
 def _in_name(sql: str, i: int) -> bool:
     """The `$` at `i` is part of a name (`a$b$`), so it opens no dollar body."""
-    return i > 0 and (sql[i - 1].isalnum() or sql[i - 1] in "_$")
+    return i > 0 and _name_char(sql[i - 1])
 
 
 def code(parts: list[tuple[str, str]], literal: str = "''") -> str:

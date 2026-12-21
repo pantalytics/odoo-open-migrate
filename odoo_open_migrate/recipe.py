@@ -14,7 +14,7 @@ Kinds:
 name that is not one, and in an `sql` body a psql meta-command (a backslash
 outside a literal), server programs and files (`COPY ... PROGRAM`, `COPY` to
 or from a file, `lo_import`/`lo_export`, `pg_read_file` and its kin),
-`ALTER SYSTEM`, `CREATE EXTENSION` and `dblink`, each `bad_sql`. The body
+`ALTER SYSTEM`, `CREATE EXTENSION`, `dblink` and a lone carriage return, each `bad_sql`. The body
 runs as the database's owner, so this is a text check in front of the real
 wall, which is the person who reads the fix and says yes. Words inside
 string literals count too: a DO block can EXECUTE them.
@@ -61,6 +61,9 @@ def module_name(name: str) -> str:
 
 def sql_problem(body: str) -> str:
     """Why an `sql` body is refused, or "" when it may be shown to a person."""
+    if "\r" in body.replace("\r\n", "\n"):
+        # PostgreSQL ends a line comment at a lone carriage return; a screen does not.
+        return "a carriage return without a newline hides a line from the person who reads it"
     try:
         parts = sqltext.split(body)
     except sqltext.Unclosed as exc:

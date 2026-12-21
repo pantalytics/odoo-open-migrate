@@ -240,7 +240,9 @@ class DockerBase:
             raise RunError("restore_failed", "PostgreSQL did not start within two minutes")
         role = (
             f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{READER}') THEN "
-            f"CREATE ROLE {READER} LOGIN NOSUPERUSER IN ROLE pg_read_all_data; END IF; END $$;"
+            f"CREATE ROLE {READER} LOGIN NOSUPERUSER IN ROLE pg_read_all_data; END IF; END $$; "
+            # The role reads only, whatever its connection asks for at the start.
+            f"ALTER ROLE {READER} SET default_transaction_read_only = on;"
         )
         self.psql(job_dir, "postgres", role, reason="restore_failed")
         self.sh(job_dir, f"mkdir -p {FILESTORE}", reason="restore_failed")

@@ -129,6 +129,9 @@ def _sql_fix(body):
         "SELECT * FROM dblink('host=x', 'SELECT 1') AS t(a int)",
         "DO $$ BEGIN EXECUTE 'COPY x TO ''/tmp/f'''; END $$",
         "UPDATE a SET b = 'unclosed",
+        "UPDATE res_users SET login = login; --\rCOPY (SELECT 1) TO PROGRAM 'x'",
+        "UPDATE res_users SET login = login;\rSELECT 1",
+        "UPDATE x SET y = name'\\'; COPY (SELECT 1) TO PROGRAM 'x' --'",
     ],
 )
 def test_sql_fix_bodies_refused(body):
@@ -141,6 +144,7 @@ def test_sql_fix_bodies_refused(body):
     "body",
     [
         "UPDATE res_partner SET comment = E'line\\nnext' WHERE id = 1",
+        "UPDATE res_partner SET a = 1;\r\nUPDATE res_partner SET b = 2",
         "UPDATE res_partner SET name = '\\! not a command'",
         "DELETE FROM ir_ui_view WHERE key = 'website.copy_to_program_page'",
         "UPDATE x SET y = 1 -- copy to the right column",
