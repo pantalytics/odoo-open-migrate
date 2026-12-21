@@ -1,4 +1,7 @@
-"""Command line: `python -m odoo_open_migrate check <backup.zip> [--json]`.
+"""Command line: `check` a backup zip, or `serve` the tool, the API and MCP.
+
+    python -m odoo_open_migrate check <backup.zip> [--json]
+    python -m odoo_open_migrate serve [--jobs DIR] [--host H] [--port N] [--fake] [--no-ai]
 
 `check` reads the zip's manifest and says which path the database takes to
 the target version and, for Community, which installed modules OpenUpgrade
@@ -7,7 +10,9 @@ stop says why), 2 the zip was refused (the reason is a fixed word).
 """
 
 import argparse
+import ipaddress
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -53,6 +58,45 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if result["ready"] else 1
 
 
+def _loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    """The tool at /, the API at /api, MCP at /mcp. No token: localhost only."""
+    if not os.environ.get("MIGRATE_TOKEN") and not _loopback(args.host):
+        print(
+            "Refused (no_token): set MIGRATE_TOKEN to listen beyond localhost.",
+            file=sys.stderr,
+        )
+        return 2
+    import uvicorn
+
+    from .job import JobStore
+    from .pipeline import Pipeline
+    from .server.api import create_app
+
+    if args.fake:
+        from .runner.fake import FakeAgent, FakeRunner
+
+        runner = FakeRunner(delay=1.5, fail_hop=args.fake_fail or None)
+        agent = None if args.no_ai else FakeAgent()
+    else:
+        from .agent import Agent
+        from .runner.docker import DockerRunner
+
+        runner = DockerRunner()
+        agent = (
+            None if args.no_ai or not os.environ.get("ANTHROPIC_API_KEY") else Agent(cap_eur=25.0)
+        )
+    app = create_app(Pipeline(JobStore(Path(args.jobs)), runner, agent))
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="odoo_open_migrate")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -60,6 +104,19 @@ def main(argv: list[str] | None = None) -> int:
     p_check.add_argument("zip", help="an Odoo backup zip (dump.sql, filestore/, manifest.json)")
     p_check.add_argument("--json", action="store_true", help="answer as JSON")
     p_check.set_defaults(func=cmd_check)
+    p_serve = sub.add_parser("serve", help="serve the tool, the HTTP API and MCP")
+    p_serve.add_argument("--jobs", default="jobs", help="the folder that holds the jobs")
+    p_serve.add_argument("--host", default="127.0.0.1", help="the address to listen on")
+    p_serve.add_argument("--port", type=int, default=8070, help="the port to listen on")
+    p_serve.add_argument("--fake", action="store_true", help="pretend: no Docker, a fixed AI")
+    p_serve.add_argument(
+        "--fake-fail",
+        default="17.0 to 18.0",
+        metavar="HOP",
+        help='with --fake, the hop that fails until a fix is approved ("" for none)',
+    )
+    p_serve.add_argument("--no-ai", action="store_true", help="run without the AI")
+    p_serve.set_defaults(func=cmd_serve)
     args = parser.parse_args(argv)
     return args.func(args)
 

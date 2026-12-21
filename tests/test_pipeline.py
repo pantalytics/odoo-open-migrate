@@ -1,0 +1,207 @@
+import json
+import zipfile
+
+import pytest
+from engine_fakes import Agent, backup_zip, install, module_zip
+
+from odoo_open_migrate.job import MAX_FIXES_PER_HOP, JobStore
+from odoo_open_migrate.pipeline import Pipeline, PipelineError
+from odoo_open_migrate.runner.fake import FakeRunner
+from odoo_open_migrate.stops import summary
+
+
+@pytest.fixture
+def make(tmp_path, monkeypatch):
+    install(monkeypatch)
+
+    def build(fail_hop=None, agent=None):
+        return Pipeline(JobStore(tmp_path / "jobs"), FakeRunner(fail_hop=fail_hop), agent)
+
+    return build
+
+
+def ready_job(p, target="19.0"):
+    job = p.upload("acme.zip", backup_zip())
+    job = p.set_target(job.id, target)
+    p.add_code(job.id, "x_custom_quote", github="https://github.com/acme/quote@19.0")
+    return p.add_code(job.id, "x_theme", leave_out=True)
+
+
+def test_upload_reads_the_backup(make):
+    job = make().upload("acme.zip", backup_zip())
+    assert (job.state, job.source, job.edition, job.modules) == ("uploaded", "16.0", "community", 7)
+
+
+def test_upload_refuses_what_is_not_a_backup(make, tmp_path):
+    with pytest.raises(PipelineError) as exc:
+        make().upload("x.zip", b"not a zip")
+    assert exc.value.reason == "not_a_zip"
+    assert not list((tmp_path / "jobs").iterdir())
+
+
+@pytest.mark.parametrize(
+    ("manifest", "reason"),
+    [
+        ({"version": "18.0+e"}, "enterprise_not_yet"),
+        ({"version": "17.2", "major_version": "saas~17.2"}, "saas_series"),
+        ({"version": "15.0", "major_version": "15.0"}, "too_old"),
+        ({"version": "19.0", "major_version": "19.0"}, "too_new"),
+    ],
+)
+def test_backups_v1_does_not_take_end_failed(make, manifest, reason):
+    job = make().upload("acme.zip", backup_zip(**manifest))
+    assert job.state == "failed"
+    assert job.error.reason == reason
+    assert job.error.detail.endswith(".")
+
+
+def test_target_plans_one_hop_per_version_and_sorts_apps(make):
+    p = make()
+    job = p.upload("acme.zip", backup_zip())
+    job = p.set_target(job.id, "19.0")
+    assert job.hops == ["16.0 to 17.0", "17.0 to 18.0", "18.0 to 19.0"]
+    assert job.state == "needs_code"
+    assert {a.module: a.state for a in job.apps} == {
+        "web_responsive": "found",
+        "x_custom_quote": "needs_code",
+        "x_theme": "needs_code",
+    }
+    assert job.report["not_analysed"][0]["module"] == "l10n_nl"
+
+
+def test_target_must_be_one_we_run(make):
+    p = make()
+    job = p.upload("acme.zip", backup_zip())
+    with pytest.raises(PipelineError) as exc:
+        p.set_target(job.id, "20.0")
+    assert exc.value.reason == "target_unsupported"
+    with pytest.raises(PipelineError) as exc:
+        p.set_target(job.id, "19.0", "enterprise")
+    assert exc.value.reason == "edition_change_not_yet"
+    assert p.set_target(job.id, "17.0", "community").hops == ["16.0 to 17.0"]
+
+
+def test_add_code_moves_to_ready_and_refusals_are_named(make):
+    p = make()
+    job = p.set_target(p.upload("acme.zip", backup_zip()).id, "19.0")
+    with pytest.raises(PipelineError) as exc:
+        p.add_code(job.id, "x_theme", github="http://example.org/x")
+    assert exc.value.reason == "not_github"
+    assert p.store.get(job.id).apps[2].detail
+    with pytest.raises(PipelineError) as exc:
+        p.add_code(job.id, "x_theme", leave_out=True, github="https://github.com/a/b")
+    assert exc.value.reason == "one_source"
+    with pytest.raises(PipelineError) as exc:
+        p.add_code(job.id, "nope", leave_out=True)
+    assert exc.value.reason == "no_such_app"
+    assert p.add_code(job.id, "x_theme", zip_data=module_zip("x_theme")).state == "needs_code"
+    assert p.add_code(job.id, "x_custom_quote", leave_out=True).state == "ready"
+    with pytest.raises(PipelineError) as exc:
+        p.start(p.upload("b.zip", backup_zip()).id)
+    assert exc.value.reason == "wrong_state"
+
+
+def test_a_clean_run_is_done_with_checks_and_a_19_zip(make):
+    p = make()
+    job = ready_job(p)
+    p.start(job.id)
+    job = p.wait(job.id)
+    assert job.state == "done", job.error
+    assert job.done_hops == job.hops
+    assert [c["n"] for c in job.report["checks"]] == [7, 8, 12]
+    with zipfile.ZipFile(p.result(job.id)) as zf:
+        assert json.loads(zf.read("manifest.json"))["major_version"] == "19.0"
+        assert "dump.sql" in zf.namelist()
+    # the left-out app is uninstalled before the first hop, as the person's fix
+    fix = p.store.recipe(job.id).fixes[0]
+    assert (fix.kind, fix.body, fix.by, fix.approved) == ("uninstall", "x_theme", "person", True)
+    assert p.runner.calls[-1] == ("cleanup",)
+
+
+def test_a_failed_hop_pauses_the_agent_proposes_a_yes_reruns_from_its_snapshot(make):
+    agent = Agent()
+    p = make(fail_hop="17.0 to 18.0", agent=agent)
+    job = ready_job(p)
+    p.start(job.id)
+    job = p.wait(job.id)
+    assert job.state == "needs_fix"
+    assert job.hop == "17.0 to 18.0"
+    assert job.error.reason == "hop_failed"
+    assert job.error.detail == 'column "x_old_ref" of relation "res_partner" does not exist'
+    assert agent.seen and "x_old_ref" in agent.seen[0]
+    view = p.view(job.id)
+    assert view["proposal"]["why"] == "Add the missing column back."
+    assert view["report"]["agent"] == {"busy": False}
+
+    p.approve(job.id, view["proposal"]["id"])
+    job = p.wait(job.id)
+    assert job.state == "done", job.error
+    assert job.tries == {"17.0 to 18.0": 1}
+    assert ("rollback", 1) in p.runner.calls
+    # the rerun starts from hop 1's snapshot; only hop 2 is snapshotted again
+    after = p.runner.calls[p.runner.calls.index(("rollback", 1)) :]
+    assert [c for c in after if c[0] == "snapshot"] == [("snapshot", 2)]
+
+
+def test_without_an_ai_key_it_pauses_without_a_proposal(make):
+    p = make(fail_hop="16.0 to 17.0")
+    job = ready_job(p)
+    p.start(job.id)
+    job = p.wait(job.id)
+    assert job.state == "needs_fix"
+    assert "x_old_ref" in job.error.log_tail
+    view = p.view(job.id)
+    assert (view["proposal"], view["ai"]) == (None, False)
+    with pytest.raises(PipelineError) as exc:
+        p.chat(job.id, "why?")
+    assert exc.value.reason == "no_ai_key"
+
+
+def test_reject_drops_the_proposal_and_stays_paused(make):
+    p = make(fail_hop="16.0 to 17.0", agent=Agent())
+    job = ready_job(p)
+    p.start(job.id)
+    p.wait(job.id)
+    fix = p.view(job.id)["proposal"]
+    assert p.reject(job.id, fix["id"]).state == "needs_fix"
+    assert p.view(job.id)["proposal"] is None
+    with pytest.raises(PipelineError) as exc:
+        p.approve(job.id, fix["id"])
+    assert exc.value.reason == "no_such_fix"
+
+
+def test_it_gives_up_after_the_tries_per_hop(make):
+    p = make(fail_hop="16.0 to 17.0", agent=Agent())
+    job = ready_job(p)
+    p.start(job.id)
+    p.wait(job.id)
+    p.runner.stubborn = True
+    for _ in range(MAX_FIXES_PER_HOP):
+        fix = p.propose_fix(job.id, when="pre", kind="sql", body="SELECT 1", why="Try.")
+        assert p.wait(job.id).state == "needs_fix"
+        p.approve(job.id, fix.id)
+        job = p.wait(job.id)
+    assert job.state == "gave_up"
+    assert job.error.reason == "gave_up"
+
+
+def test_chat_and_agent_tools(make):
+    p = make(fail_hop="16.0 to 17.0", agent=Agent())
+    job = ready_job(p)
+    p.start(job.id)
+    p.wait(job.id)
+    assert p.chat(job.id, "Why?") == "I looked at 1 row(s). Why?"
+    assert [m["role"] for m in p.store.get(job.id).chat] == ["person", "ai"]
+    assert "16.0 to 17.0" in p.read_log(job.id)
+    with pytest.raises(PipelineError) as exc:
+        p.query(job.id, "work", "DELETE FROM res_partner")
+    assert exc.value.reason == "not_read_only"
+    with pytest.raises(PipelineError) as exc:
+        p.query(job.id, "work", "SELECT 1; DROP TABLE x")
+    assert exc.value.reason == "not_read_only"
+
+
+def test_summary_takes_the_last_error_line():
+    tail = "INFO a\nERROR odoo.sql_db: bad thing\nINFO b\n"
+    assert summary(tail) == "bad thing"
+    assert summary("") == ""
