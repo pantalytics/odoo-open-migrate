@@ -142,9 +142,10 @@ fallback between the two modes:
 | `OOM_OIDC_CLIENT_ID`, `OOM_OIDC_CLIENT_SECRET` | This app's client: the code swap and token introspection, both with HTTP Basic |
 | `OOM_SESSION_SECRET` | At least 32 characters; signs the session and login cookies (`weak_session_secret`) |
 | `OOM_BASE_URL` | Where people reach the tool, for example `https://migrate.example.com`; https unless it is loopback (`not_https`) |
-| `OOM_OIDC_AUDIENCE` | Optional: a value the introspected token's `aud` must hold |
+| `OOM_OIDC_AUDIENCE` | A value the introspected token's `aud` must hold; for Zitadel, the project's id. Required with OIDC: without it a token the issuer made for any of its apps would do |
+| `OOM_OIDC_ALLOWED_ORGS` | Optional: comma-separated organisation ids. Only people whose organisation is listed get in, `403 not_allowed` otherwise; unset, everyone the issuer signs in may in. Read from `urn:zitadel:iam:user:resourceowner:id` in the ID token (the login asks for scope `urn:zitadel:iam:user:resourceowner`), else userinfo (discovery must then name a `userinfo_endpoint`), and in every introspection answer |
 
-`OOM_OIDC_ISSUER` without the other four is `oidc_incomplete` (exit 2),
+`OOM_OIDC_ISSUER` without the other five is `oidc_incomplete` (exit 2),
 never local mode.
 
 *Browser.* Without a session, a page request is sent to
@@ -158,7 +159,9 @@ Then it sets `oom_session`: a signed cookie with `sub`, `email` and `name`,
 HttpOnly, Secure (unless the base URL is loopback), SameSite=Lax, eight
 hours, and goes back to `next` (a path on this site only). A refused sign-in
 is a page with the reason: `login_expired`, `idp_refused`, `bad_state`,
-`no_code`, `token_exchange_failed`, `bad_id_token`. `POST /auth/logout`
+`no_code`, `token_exchange_failed`, `bad_id_token`, and `not_allowed`
+(403, the person's organisation is not in `OOM_OIDC_ALLOWED_ORGS`; a session
+from before the list changed counts as signed out). `POST /auth/logout`
 clears the session and goes to the issuer's `end_session_endpoint` (when it
 has one) with `post_logout_redirect_uri=<base>/`. A cookie-signed request
 that changes something and carries an `Origin` other than the base URL's is
@@ -166,8 +169,9 @@ that changes something and carries an `Origin` other than the base URL's is
 
 *API and MCP.* `Authorization: Bearer <access token>` from the same issuer,
 checked by token introspection (RFC 7662) with the client's credentials:
-`active` must be `true`, and `iss`, `exp` and (with `OOM_OIDC_AUDIENCE`)
-`aud` must fit. The answer is kept 60 seconds (never past the token's
+`active` must be `true`, and `iss`, `exp` and `aud` (holding
+`OOM_OIDC_AUDIENCE`) must fit; with `OOM_OIDC_ALLOWED_ORGS` the
+organisation too (`403 not_allowed`). The answer is kept 60 seconds (never past the token's
 `exp`). No or a dead token is `401 unauthorized` with
 `WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource"`;
 an issuer that does not answer is `503 idp_unreachable`.
@@ -175,7 +179,10 @@ an issuer that does not answer is `503 idp_unreachable`.
 *Whose job.* A job belongs to the `sub` that uploaded it (`owner` on the
 job). Every job route and every `migrate_*` tool sees only the caller's own
 jobs; another person's job is `404 no_job`, the same answer as for a job
-that is not there. `GET /api/me` says who is signed in.
+that is not there. `GET /api/me` says who is signed in. A person has at
+most 3 jobs that are not `done` or `failed` (uploads still coming in
+count); a fourth upload is `409 too_many_jobs` until one finishes or is
+removed (`DELETE /api/jobs/{id}`).
 
 *Register at the issuer (the platform's step).* One OIDC web application,
 confidential (client secret, Basic), Authorization Code with PKCE, its
@@ -192,7 +199,9 @@ takes the call; a query while the job is `running` too) / `no_ai_key` /
 is stale) / `fix_not_pending` (the fix was already approved) / `other_hop`
 (the fix is for another hop than the one the job stopped at) / `ai_busy`
 (approve while the AI is still looking, `report.agent.busy`) /
-`not_retryable` (retry on a failure a retry cannot cure), 422 for a body
+`not_retryable` (retry on a failure a retry cannot cure) / `too_many_jobs`
+/ `busy` (`migrate_upload` by link while two downloads run), 403
+`not_allowed`, 422 for a body
 that does not fit (`bad_request`, also a multipart body that is broken, has
 a part header past 8 headers or 4096 bytes, or broke off before its
 closing delimiter: no job is left; `bad_json`, `no_file`, `empty_file` (a
@@ -253,6 +262,7 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
 | `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job. Written to the job's folder while it arrives |
 | `GET /api/jobs/{id}` | | the job (below) |
+| `DELETE /api/jobs/{id}` | | `{"job": "<id>", "deleted": true}`: the job's containers and volumes and its folder (backup, copies, logs, result) are gone. Not while `running` or while the AI looks or chats (`409 wrong_state`) |
 | `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them |
 | `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
 | `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed` |
@@ -310,7 +320,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `migrate_upload` | `url` (a public https link the worker can GET) or `data_base64` (at most 64 MiB of text, else `too_big`: send a url); `filename` | `POST /api/jobs`. The link's host must resolve to public addresses only (no private, loopback, link-local or reserved address), checked again on each redirect (at most 3), else `bad_url`; any other failure to download is `fetch_failed`; over 20 GiB is `too_big` |
+| `migrate_upload` | `url` (a public https link the worker can GET) or `data_base64` (at most 64 MiB of text, else `too_big`: send a url); `filename` | `POST /api/jobs`. The link's host must resolve to public addresses only (no private, loopback, link-local or reserved address), checked again on each redirect (at most 3), else `bad_url`; any other failure to download is `fetch_failed`; over 20 GiB is `too_big`. At most 2 downloads by link at a time on a worker, a third is `busy` (try again in a few minutes); `too_many_jobs` as for the route |
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
@@ -321,6 +331,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
 | `migrate_approve_fix` | `job`, `fix_id` | `.../fixes/{fix}/approve`, only after the person said yes; recorded with `door: mcp` |
 | `migrate_report` | `job` | `.../report`, the same `{job, state, error, report}` |
+| `migrate_delete` | `job` | `DELETE /api/jobs/{id}`, the same answer and refusals |
 
 ## Worker HTTP API for the platform (planned)
 

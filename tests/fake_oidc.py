@@ -23,6 +23,7 @@ from starlette.testclient import TestClient
 ISSUER = "https://id.example.com"
 CLIENT_ID = "migrate-test-client"
 CLIENT_SECRET = "client-secret-for-tests"
+AUDIENCE = "migrate-project"
 BASIC = "Basic " + base64.b64encode(f"{CLIENT_ID}:{CLIENT_SECRET}".encode()).decode()
 
 
@@ -35,6 +36,8 @@ class FakeIdP:
         self.tokens: dict[str, dict] = {}  # access token -> introspection answer
         self.introspections = 0
         self.id_token_changes: dict = {}  # claims to override in the next ID token
+        self.userinfo_extra: dict = {}  # claims userinfo adds to self.user
+        self.scopes: list[str] = []  # the scope of each authorize request
         self.app = Starlette(
             routes=[
                 Route("/.well-known/openid-configuration", self.discovery),
@@ -42,6 +45,7 @@ class FakeIdP:
                 Route("/authorize", self.authorize),
                 Route("/token", self.token, methods=["POST"]),
                 Route("/introspect", self.introspect, methods=["POST"]),
+                Route("/userinfo", self.userinfo),
             ]
         )
 
@@ -68,6 +72,7 @@ class FakeIdP:
             "sub": sub,
             "email": email,
             "iss": ISSUER,
+            "aud": [AUDIENCE, CLIENT_ID],
             "exp": int(time.time()) + 3600,
         } | extra
         return token
@@ -80,6 +85,7 @@ class FakeIdP:
                 "token_endpoint": f"{ISSUER}/token",
                 "jwks_uri": f"{ISSUER}/keys",
                 "introspection_endpoint": f"{ISSUER}/introspect",
+                "userinfo_endpoint": f"{ISSUER}/userinfo",
                 "end_session_endpoint": f"{ISSUER}/end_session",
             }
         )
@@ -93,6 +99,7 @@ class FakeIdP:
         q = request.query_params
         assert q["response_type"] == "code" and q["client_id"] == CLIENT_ID
         assert q["code_challenge_method"] == "S256"
+        self.scopes.append(q["scope"])
         code = secrets.token_urlsafe(16)
         self.codes[code] = {
             "challenge": q["code_challenge"],
@@ -139,3 +146,9 @@ class FakeIdP:
             return JSONResponse({"error": "invalid_client"}, status_code=401)
         form = await request.form()
         return JSONResponse(self.tokens.get(form["token"], {"active": False}))
+
+    async def userinfo(self, request: Request):
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if not self.tokens.get(token, {}).get("active"):
+            return JSONResponse({"error": "invalid_token"}, status_code=401)
+        return JSONResponse(self.user | self.userinfo_extra)

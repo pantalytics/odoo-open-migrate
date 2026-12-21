@@ -73,7 +73,8 @@ come from your secret store, never from the image.
 | `OOM_OIDC_CLIENT_SECRET` | yes | Its secret |
 | `OOM_SESSION_SECRET` | yes | At least 32 characters; signs the session cookies |
 | `OOM_BASE_URL` | yes | The public URL, `https://migrate.example.com`. Sign-in redirects, the `Secure` cookie and the MCP resource are built from it, never from a request header |
-| `OOM_OIDC_AUDIENCE` | no | A value the bearer tokens' `aud` must hold |
+| `OOM_OIDC_AUDIENCE` | yes | A value the bearer tokens' `aud` must hold; for Zitadel, the project's id |
+| `OOM_OIDC_ALLOWED_ORGS` | no | Comma-separated Zitadel organisation ids whose people may in (`not_allowed` for the rest). Unset: everyone the issuer signs in |
 | `ANTHROPIC_API_KEY` | no | Turns the AI on; without it a failed hop shows its error and no fix |
 | `OOM_AI_CAP_EUR` | no | The most the AI may spend per job, in euros, above 0. Default 25 |
 | `OOM_TRUSTED_PROXIES` | no | Comma-separated addresses or networks of the reverse proxy; only their `X-Forwarded-For` and `X-Forwarded-Proto` count. Default none: the headers are ignored. `*` is refused |

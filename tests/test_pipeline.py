@@ -9,6 +9,7 @@ from engine_fakes import Agent, backup_zip, install, module_zip
 import odoo_open_migrate.hops as hops_mod
 import odoo_open_migrate.pipeline as pipeline_mod
 import odoo_open_migrate.runsteps as runsteps_mod
+import odoo_open_migrate.uploadsteps as uploadsteps_mod
 from odoo_open_migrate.job import MAX_FIXES_PER_HOP, JobStore
 from odoo_open_migrate.pipeline import Pipeline, PipelineError
 from odoo_open_migrate.runner.fake import FakeRunner
@@ -260,8 +261,8 @@ def test_a_damaged_zip_is_refused_and_leaves_no_job_folder(make, tmp_path):
 
 
 def test_a_backup_over_the_size_cap_is_refused_while_it_streams(make, tmp_path, monkeypatch):
-    monkeypatch.setattr(pipeline_mod, "MAX_BACKUP_BYTES", 1000)
-    monkeypatch.setattr(pipeline_mod, "CHUNK", 100)
+    monkeypatch.setattr(uploadsteps_mod, "MAX_BACKUP_BYTES", 1000)
+    monkeypatch.setattr(uploadsteps_mod, "CHUNK", 100)
     for data in (b"x" * 1001, io.BytesIO(b"x" * 5000)):
         with pytest.raises(PipelineError) as exc:
             make().upload("big.zip", data)

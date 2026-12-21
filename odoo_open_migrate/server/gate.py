@@ -137,7 +137,7 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
                 f"<p>Sign-in did not finish ({html.escape(exc.reason)}): "
                 f"{html.escape(exc.detail)}.</p><p><a href=/auth/login>Try again</a></p>"
             )
-            return HTMLResponse(page, status_code=400)
+            return HTMLResponse(page, status_code=403 if exc.status == 403 else 400)
         response = RedirectResponse(back, status_code=302)
         cookie(response, SESSION_COOKIE, oidc.session_cookie(person), SESSION_SECONDS)
         response.delete_cookie(LOGIN_COOKIE, path="/auth")

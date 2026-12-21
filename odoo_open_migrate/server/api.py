@@ -120,7 +120,7 @@ def create_app(
             raise too_big()
         # the multipart frame adds a little to the length: the cap is checked on the file itself
         hint = None if length is None else min(length, MAX_BACKUP_BYTES)
-        job_id, path = await run_in_threadpool(pipeline.begin_upload, hint)
+        job_id, path = await run_in_threadpool(pipeline.begin_upload, hint, owner)
         try:
             name = await receive_file(request, path, MAX_BACKUP_BYTES, too_big(), "the backup")
         except BaseException:
@@ -138,6 +138,11 @@ def create_app(
     @app.get("/api/jobs/{job_id}")
     def status(job_id: str, request: Request):
         return pipeline.view(mine(request, job_id))
+
+    @app.delete("/api/jobs/{job_id}")
+    def delete(job_id: str, request: Request):
+        pipeline.delete(mine(request, job_id))
+        return {"job": job_id, "deleted": True}
 
     @app.post("/api/jobs/{job_id}/target")
     async def target(job_id: str, request: Request):

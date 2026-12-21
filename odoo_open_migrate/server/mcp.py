@@ -11,6 +11,7 @@ a tool error `<reason>: <sentence>`. A tool sees only the caller's own jobs
 import base64
 import binascii
 import functools
+import threading
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -28,6 +29,8 @@ LOCAL = TransportSecuritySettings(
 )
 OPEN = TransportSecuritySettings(enable_dns_rebinding_protection=False)
 MAX_BASE64 = 64 * 1024 * 1024  # characters of data_base64; larger goes by url
+MAX_DOWNLOADS = 2  # url uploads at a time, on one worker, for everyone
+BUSY = "The worker is already downloading two backups. Try again in a few minutes."
 
 
 def _guard(fn):
@@ -56,6 +59,8 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
         pipeline.mine(job, _owner())
         return job
 
+    downloads = threading.BoundedSemaphore(MAX_DOWNLOADS)
+
     server = MCPServer(
         "odoo-open-migrate",
         version=__version__,
@@ -78,14 +83,19 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
         if bool(url) == bool(data_base64):
             raise PipelineError("one_source", "give url or data_base64, not both", 422)
         if url:
-            name, stream = fetch_mod.fetch(url, MAX_BACKUP_BYTES)
-            with stream:
-                try:
-                    job = pipeline.upload(filename or name, stream, _owner())
-                except fetch_mod.ERRORS as exc:
-                    raise fetch_mod.failed(
-                        f"The download broke off ({type(exc).__name__}: {exc})."
-                    ) from None
+            if not downloads.acquire(blocking=False):
+                raise PipelineError("busy", BUSY, 409)
+            try:
+                name, stream = fetch_mod.fetch(url, MAX_BACKUP_BYTES)
+                with stream:
+                    try:
+                        job = pipeline.upload(filename or name, stream, _owner())
+                    except fetch_mod.ERRORS as exc:
+                        raise fetch_mod.failed(
+                            f"The download broke off ({type(exc).__name__}: {exc})."
+                        ) from None
+            finally:
+                downloads.release()
         else:
             if len(data_base64) > MAX_BASE64:
                 raise PipelineError(
@@ -170,6 +180,13 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
         """Approve a proposed fix (only after the person said yes) and rerun its hop."""
         pipeline.approve(mine(job), fix_id, door="mcp", sub=_owner())
         return pipeline.view(job)
+
+    @server.tool()
+    @_guard
+    def migrate_delete(job: str) -> dict:
+        """Remove a job that is not running: its backup, copies, logs and result. For good."""
+        pipeline.delete(mine(job))
+        return {"job": job, "deleted": True}
 
     @server.tool()
     @_guard

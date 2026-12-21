@@ -9,7 +9,7 @@ import pytest
 from engine_fakes import Agent, backup_zip, install, module_zip
 from fastapi.testclient import TestClient
 
-from odoo_open_migrate.job import JobStore
+from odoo_open_migrate.job import JobStore, PipelineError
 from odoo_open_migrate.pipeline import Pipeline
 from odoo_open_migrate.runner.fake import FakeRunner
 from odoo_open_migrate.server.api import create_app
@@ -121,6 +121,7 @@ def test_mcp_lists_the_tools(pipeline):
         "migrate_approve_fix",
         "migrate_report",
         "migrate_retry",
+        "migrate_delete",
     }
 
 
@@ -162,3 +163,48 @@ def test_serve_refuses_to_listen_wide_in_local_mode(monkeypatch, capsys):
     monkeypatch.delenv("OOM_OIDC_ISSUER", raising=False)
     assert main(["serve", "--fake", "--host", "0.0.0.0"]) == 2
     assert "no_token" in capsys.readouterr().err
+
+
+def test_a_person_has_at_most_three_open_jobs(client, pipeline):
+    files = {"file": ("acme.zip", backup_zip(), "application/zip")}
+    ids = [client.post("/api/jobs", files=files).json()["id"] for _ in range(3)]
+    r = client.post("/api/jobs", files=files)
+    assert (r.status_code, r.json()["reason"]) == (409, "too_many_jobs")
+    assert "Remove one" in r.json()["detail"]
+    assert len(list(pipeline.store.root.iterdir())) == 3
+    job = pipeline.store.get(ids[0])
+    job.state = "failed"  # a failed or done job does not count
+    pipeline.store.save(job)
+    assert client.post("/api/jobs", files=files).status_code == 201
+
+
+def test_uploads_still_coming_in_count_too(pipeline):
+    for _ in range(3):
+        pipeline.begin_upload(10, "bob")
+    with pytest.raises(PipelineError) as exc:
+        pipeline.begin_upload(10, "bob")
+    assert exc.value.reason == "too_many_jobs"
+    job_id, _path = pipeline.begin_upload(10, "carol")  # another person is not held up
+    pipeline.drop_upload(job_id)
+
+
+def test_delete_removes_the_job_and_its_containers(client, pipeline):
+    job = client.post("/api/jobs", files={"file": ("acme.zip", backup_zip(), "application/zip")})
+    jid = job.json()["id"]
+    r = client.delete(f"/api/jobs/{jid}")
+    assert r.json() == {"job": jid, "deleted": True}
+    assert ("cleanup",) in pipeline.runner.calls
+    assert not pipeline.job_dir(jid).exists()
+    assert client.get(f"/api/jobs/{jid}").json()["reason"] == "no_job"
+    assert client.delete(f"/api/jobs/{jid}").json()["reason"] == "no_job"
+
+
+def test_a_running_job_cannot_be_deleted(client, pipeline):
+    r = client.post("/api/jobs", files={"file": ("acme.zip", backup_zip(), "application/zip")})
+    jid = r.json()["id"]
+    job = pipeline.store.get(jid)
+    job.state = "running"
+    pipeline.store.save(job)
+    r = client.delete(f"/api/jobs/{jid}")
+    assert (r.status_code, r.json()["reason"]) == (409, "wrong_state")
+    assert pipeline.job_dir(jid).exists()

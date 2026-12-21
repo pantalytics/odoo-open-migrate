@@ -11,7 +11,12 @@ accounts are the same as Odoo MCP Pro's; a self-hoster points it at theirs.
   eight hours.
 - **API and MCP**: a bearer token, checked with the issuer's token
   introspection (RFC 7662) using this app's client credentials, `active`
-  required, the answer kept 60 seconds.
+  required, `aud` holding `OOM_OIDC_AUDIENCE`, the answer kept 60 seconds.
+- **Organisations**: with `OOM_OIDC_ALLOWED_ORGS` only people whose
+  organisation is on the list get in, checked at login (the ID token, else
+  userinfo) and on every bearer token (introspection): Zitadel's
+  `urn:zitadel:iam:user:resourceowner:id`. Unset, everyone the issuer signs
+  in may in.
 
 Settings come from the environment (`OOM_OIDC_ISSUER` and the rest, see
 `Settings.from_env`). Without `OOM_OIDC_ISSUER` there is no sign-in: local
@@ -50,6 +55,9 @@ ENV = {
     "base_url": "OOM_BASE_URL",
 }
 AUDIENCE_ENV = "OOM_OIDC_AUDIENCE"
+ORGS_ENV = "OOM_OIDC_ALLOWED_ORGS"
+ORG_CLAIM = "urn:zitadel:iam:user:resourceowner:id"
+ORG_SCOPE = "urn:zitadel:iam:user:resourceowner"
 
 
 class IdentityError(Exception):
@@ -69,6 +77,7 @@ class Principal:
     sub: str
     email: str = ""
     name: str = ""
+    org: str = ""
 
 
 LOCAL = Principal("local")
@@ -89,6 +98,7 @@ class Settings:
     session_secret: str
     base_url: str
     audience: str = ""
+    allowed_orgs: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, env=None) -> "Settings | None":
@@ -97,10 +107,15 @@ class Settings:
         values = {key: (env.get(name) or "").strip() for key, name in ENV.items()}
         if not values["issuer"]:
             return None
+        audience = (env.get(AUDIENCE_ENV) or "").strip()
         missing = [ENV[k] for k, v in values.items() if not v]
+        if not audience:
+            # Without it any token the issuer made for any of its apps would do.
+            missing.append(AUDIENCE_ENV)
         if missing:
             raise IdentityError("oidc_incomplete", f"set {', '.join(missing)} as well", 500)
-        settings = cls(**values, audience=(env.get(AUDIENCE_ENV) or "").strip())
+        orgs = tuple(o.strip() for o in (env.get(ORGS_ENV) or "").split(",") if o.strip())
+        settings = cls(**values, audience=audience, allowed_orgs=orgs)
         settings.check()
         return settings
 
@@ -115,6 +130,14 @@ class Settings:
             raise IdentityError(
                 "weak_session_secret", "OOM_SESSION_SECRET wants 32 characters or more", 500
             )
+
+    def allow(self, who: "Principal") -> "Principal":
+        """`who`, or IdentityError `not_allowed` when their organisation is not on the list."""
+        if self.allowed_orgs and who.org not in self.allowed_orgs:
+            raise IdentityError(
+                "not_allowed", "your organisation does not have access to Migrate", 403
+            )
+        return who
 
     @property
     def base(self) -> str:
@@ -218,6 +241,8 @@ class OIDC:
                 "oidc_discovery_failed", f"the provider calls itself {config.get('issuer')!r}", 503
             )
         need = ("authorization_endpoint", "token_endpoint", "jwks_uri", "introspection_endpoint")
+        if self.settings.allowed_orgs:
+            need += ("userinfo_endpoint",)
         missing = [k for k in need if not config.get(k)]
         if missing:
             raise IdentityError(
@@ -237,7 +262,7 @@ class OIDC:
             "response_type": "code",
             "client_id": self.settings.client_id,
             "redirect_uri": self.settings.base + CALLBACK,
-            "scope": SCOPES,
+            "scope": f"{SCOPES} {ORG_SCOPE}" if self.settings.allowed_orgs else SCOPES,
             "state": state,
             "nonce": nonce,
             "code_challenge": challenge,
@@ -275,14 +300,37 @@ class OIDC:
                 auth=(self.settings.client_id, self.settings.client_secret),
             )
             r.raise_for_status()
-            id_token = r.json()["id_token"]
+            answer = r.json()
+            id_token = answer["id_token"]
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise IdentityError(
                 "token_exchange_failed", f"the code swap failed ({_why(exc)})"
             ) from None
         claims = self.verify_id_token(id_token, login["nonce"])
-        principal = Principal(claims["sub"], claims.get("email", ""), claims.get("name", ""))
-        return principal, login["next"]
+        org = str(claims.get(ORG_CLAIM) or "")
+        if self.settings.allowed_orgs and not org:
+            org = self._userinfo_org(answer.get("access_token"), claims["sub"])
+        principal = Principal(claims["sub"], claims.get("email", ""), claims.get("name", ""), org)
+        return self.settings.allow(principal), login["next"]
+
+    def _userinfo_org(self, access_token, sub: str) -> str:
+        """The person's organisation from userinfo, when the ID token did not carry it."""
+        if not isinstance(access_token, str) or not access_token:
+            return ""
+        try:
+            r = self.http.get(
+                self.config["userinfo_endpoint"],
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            r.raise_for_status()
+            data = r.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise IdentityError(
+                "idp_unreachable", f"userinfo did not answer ({_why(exc)})", 503
+            ) from None
+        if not isinstance(data, dict) or data.get("sub") != sub:
+            return ""
+        return str(data.get(ORG_CLAIM) or "")
 
     def _key(self, kid: str | None):
         for refresh in (False, True):
@@ -332,14 +380,23 @@ class OIDC:
 
     def session_cookie(self, who: Principal) -> str:
         return self.sessions.dumps(
-            {"sub": who.sub, "email": who.email, "name": who.name}, SESSION_SECONDS
+            {"sub": who.sub, "email": who.email, "name": who.name, "org": who.org},
+            SESSION_SECONDS,
         )
 
     def session(self, cookie: str | None) -> Principal | None:
         data = self.sessions.loads(cookie)
         if not data or not data.get("sub"):
             return None
-        return Principal(data["sub"], data.get("email", ""), data.get("name", ""))
+        who = Principal(
+            data["sub"], data.get("email", ""), data.get("name", ""), data.get("org", "")
+        )
+        # A list made shorter since the login counts at once: sign in again, then refused.
+        return (
+            None
+            if self.settings.allowed_orgs and who.org not in self.settings.allowed_orgs
+            else who
+        )
 
     # -- bearer tokens -------------------------------------------------------------
 
@@ -350,7 +407,7 @@ class OIDC:
         with self._lock:
             hit = self._cache.get(key)
             if hit and hit[0] > now:
-                return hit[1]
+                return hit[1] and self.settings.allow(hit[1])
         try:
             r = self.http.post(
                 self.config["introspection_endpoint"],
@@ -373,7 +430,7 @@ class OIDC:
                 if len(self._cache) >= CACHE_MAX:
                     self._cache.clear()
             self._cache[key] = (until, who)
-        return who
+        return who and self.settings.allow(who)
 
     def _active(self, data: dict) -> Principal | None:
         if data.get("active") is not True or not data.get("sub"):
@@ -382,8 +439,8 @@ class OIDC:
             return None
         if isinstance(data.get("exp"), int | float) and data["exp"] <= time.time():
             return None
-        if self.settings.audience:
-            aud = data.get("aud", [])
-            if self.settings.audience not in (aud if isinstance(aud, list) else [aud]):
-                return None
-        return Principal(data["sub"], data.get("email", ""), data.get("name", ""))
+        aud = data.get("aud", [])
+        if self.settings.audience not in (aud if isinstance(aud, list) else [aud]):
+            return None
+        org = str(data.get(ORG_CLAIM) or "")
+        return Principal(data["sub"], data.get("email", ""), data.get("name", ""), org)

@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from engine_fakes import Agent, backup_zip, install
-from fake_oidc import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeIdP
+from fake_oidc import AUDIENCE, CLIENT_ID, CLIENT_SECRET, ISSUER, FakeIdP
 from fastapi.testclient import TestClient
 
 from odoo_open_migrate.job import JobStore
@@ -22,6 +22,7 @@ ENV = {
     "OOM_OIDC_CLIENT_SECRET": CLIENT_SECRET,
     "OOM_SESSION_SECRET": "x" * 40,
     "OOM_BASE_URL": BASE,
+    "OOM_OIDC_AUDIENCE": AUDIENCE,
 }
 MCP_HEADERS = {
     "Accept": "application/json, text/event-stream",
@@ -322,3 +323,65 @@ def test_a_provider_that_does_not_answer_is_a_named_503(client, oidc, idp):
     oidc.config = oidc.config | {"introspection_endpoint": f"{ISSUER}/gone"}
     r = client.get("/api/me", headers={"Authorization": "Bearer whatever"})
     assert (r.status_code, r.json()["reason"]) == (503, "idp_unreachable")
+
+
+# -- audience and organisations ----------------------------------------------------------
+
+ORG = "urn:zitadel:iam:user:resourceowner:id"
+
+
+def test_the_audience_is_required_with_oidc():
+    env = {k: v for k, v in ENV.items() if k != "OOM_OIDC_AUDIENCE"}
+    with pytest.raises(IdentityError) as exc:
+        Settings.from_env(env)
+    assert exc.value.reason == "oidc_incomplete" and "OOM_OIDC_AUDIENCE" in exc.value.detail
+
+
+def test_a_token_without_the_audience_is_not_active(oidc, idp):
+    assert oidc.introspect(idp.grant("a", "a@example.com", aud=[CLIENT_ID])) is None
+    assert oidc.introspect(idp.grant("a", "a@example.com", aud=AUDIENCE)).sub == "a"
+
+
+@pytest.fixture
+def org_client(pipeline, idp):
+    oidc = OIDC(Settings.from_env(ENV | {"OOM_OIDC_ALLOWED_ORGS": "org-1, org-2"}), idp.client())
+    with TestClient(create_app(pipeline, oidc.discover()), base_url=BASE) as c:
+        yield c
+
+
+def test_a_bearer_from_another_organisation_is_not_allowed(org_client, idp):
+    for extra, status in (({ORG: "org-2"}, 200), ({ORG: "org-9"}, 403), ({}, 403)):
+        auth = {"Authorization": f"Bearer {idp.grant('bob-sub', 'b@example.com', **extra)}"}
+        for _ in range(2):  # the cached answer is checked too
+            r = org_client.get("/api/me", headers=auth)
+            assert r.status_code == status, extra
+        if status == 403:
+            assert r.json()["reason"] == "not_allowed"
+        r = org_client.post(
+            "/mcp", json=rpc("migrate_status", job="abc"), headers=MCP_HEADERS | auth
+        )
+        assert r.status_code in ((200,) if status == 200 else (403,))
+
+
+def test_login_checks_the_organisation_in_the_id_token_or_userinfo(org_client, idp):
+    idp.id_token_changes = {ORG: "org-1"}
+    assert sign_in(org_client, idp).status_code == 302
+    assert org_client.get("/api/me").status_code == 200
+    assert "urn:zitadel:iam:user:resourceowner" in idp.scopes[-1].split()
+
+    org_client.cookies.clear()
+    idp.id_token_changes, idp.userinfo_extra = {}, {ORG: "org-2"}
+    assert sign_in(org_client, idp).status_code == 302
+
+    org_client.cookies.clear()
+    idp.userinfo_extra = {ORG: "org-7"}
+    r = sign_in(org_client, idp)
+    assert r.status_code == 403 and "not_allowed" in r.text
+    assert org_client.get("/api/me").status_code == 401
+
+
+def test_without_the_list_everyone_at_the_issuer_may_in(client, idp):
+    auth = {"Authorization": f"Bearer {idp.grant('bob-sub', 'b@example.com', **{ORG: 'x'})}"}
+    assert client.get("/api/me", headers=auth).status_code == 200
+    r = client.get("/auth/login", follow_redirects=False)
+    assert "resourceowner" not in r.headers["location"]

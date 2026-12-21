@@ -8,10 +8,10 @@ with a named reason.
 The run itself (restore, then per hop a snapshot and the hop with the
 recipe's approved fixes) happens in a background thread (`runsteps.py`).
 One run at a time per worker; every change to a job happens under that
-job's lock. The agent's steps are in `agentsteps.py`.
+job's lock. The agent's steps are in `agentsteps.py`, the upload's in
+`uploadsteps.py`.
 """
 
-import io
 import re
 import secrets
 import shutil
@@ -30,20 +30,16 @@ from .recipe import BadFix, Fix
 from .runner import RunError, Runner, readonly
 from .runner.logtail import redact
 from .runsteps import RETRYABLE, RunSteps, wall_clock
-from .stops import odoo, refusal
+from .stops import odoo
+from .uploadsteps import (  # noqa: F401 (MAX_BACKUP_BYTES and too_big for the doors)
+    DISK_FACTOR,
+    MAX_BACKUP_BYTES,
+    UploadSteps,
+    too_big,
+)
 
-MAX_BACKUP_BYTES = 20 * 1024**3  # plan section 4: a zip up to 20 GiB, for both doors
 MAX_LOG_LINES = 2000
-CHUNK = 1 << 20
 RESTARTED = "The worker restarted during the run. Start again."
-TOO_BIG = "The backup is larger than 20 GiB, the most we take."
-NO_DISK = "The worker has too little free disk for this backup. Try again later."
-# The disk a run needs, as a multiple of the zip: the zip, ref, work and a snapshot per hop.
-DISK_FACTOR = 3
-
-
-def too_big() -> PipelineError:
-    return PipelineError("too_big", TOO_BIG, 413)
 
 
 def _series(target: str) -> str:
@@ -53,7 +49,7 @@ def _series(target: str) -> str:
         return str(target)
 
 
-class Pipeline(RunSteps, AgentSteps):
+class Pipeline(UploadSteps, RunSteps, AgentSteps):
     def __init__(self, store: JobStore, runner: Runner, agent=None, *, clock=wall_clock):
         self.store = store
         self.runner = runner
@@ -63,10 +59,8 @@ class Pipeline(RunSteps, AgentSteps):
         self._locks_guard = threading.Lock()
         self._run_lock = threading.Lock()  # one run per worker
         self._threads: dict[str, threading.Thread] = {}
+        self._uploading: dict[str, str] = {}  # job id -> owner, while the zip comes in
         self._recover()
-
-    def disk_free(self) -> int:
-        return shutil.disk_usage(self.store.root).free
 
     def _recover(self) -> None:
         """A run's thread dies with the process: what it left running has failed.
@@ -126,10 +120,6 @@ class Pipeline(RunSteps, AgentSteps):
             return False
         return True
 
-    def _disk(self, need: int) -> None:
-        if self.disk_free() < need:
-            raise PipelineError("no_disk", NO_DISK, 507)
-
     def view(self, job_id: str) -> dict:
         """The job as the screens and tools see it: its state plus the open proposal."""
         job = self.store.get(job_id)
@@ -153,77 +143,6 @@ class Pipeline(RunSteps, AgentSteps):
         return {"job": data["id"], "state": data["state"], "error": data["error"]} | {
             "report": data["report"]
         }
-
-    # -- 1. upload ---------------------------------------------------------
-
-    def upload(self, filename: str, data: bytes | BinaryIO, owner: str = "local") -> Job:
-        """Keep the zip and read it. A refused zip leaves no job folder behind."""
-        size = None
-        if isinstance(data, bytes | bytearray):
-            size = len(data)
-            if size > MAX_BACKUP_BYTES:
-                raise too_big()
-            data = io.BytesIO(data)
-        job_id, zip_path = self.begin_upload(size)
-        try:
-            written = 0
-            with zip_path.open("wb") as out:
-                while chunk := data.read(CHUNK):
-                    written += len(chunk)
-                    if written > MAX_BACKUP_BYTES:
-                        raise too_big()
-                    out.write(chunk)
-        except BaseException:
-            self.drop_upload(job_id)
-            raise
-        return self.finish_upload(job_id, filename, owner, check_disk=size is None)
-
-    def begin_upload(self, size: int | None = None) -> tuple[str, Path]:
-        """A new job folder and where its zip goes. `size`, when known, is checked first."""
-        if size is not None:
-            if size > MAX_BACKUP_BYTES:
-                raise too_big()
-            self._disk(size * (DISK_FACTOR + hops_mod.NEWEST - hops_mod.OLDEST))
-        job_id = self.store.new_id()
-        folder = self.job_dir(job_id)
-        folder.mkdir(parents=True)
-        return job_id, folder / "backup.zip"
-
-    def drop_upload(self, job_id: str) -> None:
-        shutil.rmtree(self.job_dir(job_id), ignore_errors=True)
-
-    def finish_upload(
-        self, job_id: str, filename: str, owner: str = "local", *, check_disk: bool = False
-    ) -> Job:
-        """Read the zip written by `begin_upload`'s caller; refused, the folder goes."""
-        zip_path = self.job_dir(job_id) / "backup.zip"
-        name = Path(filename or "").name
-        try:
-            size = zip_path.stat().st_size
-            if size == 0:
-                raise PipelineError("empty_file", "The file is empty.", 422)
-            if check_disk:
-                self._disk(size * (DISK_FACTOR - 1 + hops_mod.NEWEST - hops_mod.OLDEST))
-            try:
-                b = backup_mod.read(zip_path, name or None)
-            except backup_mod.Refused as exc:
-                raise PipelineError(exc.reason, exc.detail, 422) from None
-        except BaseException:
-            self.drop_upload(job_id)
-            raise
-        job = Job(
-            id=job_id,
-            filename=name or "backup.zip",
-            source=b.series,
-            edition=b.edition,
-            modules=len(b.modules),
-            owner=owner,
-        )
-        stop = refusal(b)
-        if stop:
-            job.state = "failed"
-            job.error = Error(*stop)
-        return self.store.save(job)
 
     # -- 2. target -----------------------------------------------------------
 

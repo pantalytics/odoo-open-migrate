@@ -24,7 +24,7 @@ from pathlib import PurePosixPath
 from urllib.parse import unquote, urljoin, urlparse
 
 from ..job import PipelineError
-from ..pipeline import TOO_BIG
+from ..uploadsteps import TOO_BIG
 
 TIMEOUT = 60  # seconds per connect and per read
 DEADLINE = 2 * 3600  # seconds for the whole download, redirects included

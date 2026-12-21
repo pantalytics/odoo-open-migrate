@@ -1,8 +1,10 @@
 import asyncio
+import contextlib
 import http.client
 import io
 import json
 import socket
+import threading
 
 import pytest
 from engine_fakes import Agent, backup_zip, install
@@ -253,3 +255,37 @@ def test_a_download_past_the_deadline_is_fetch_failed(monkeypatch):
     with pytest.raises(PipelineError) as exc:
         stream.read(1)
     assert exc.value.reason == "fetch_failed" and "2 hours" in str(exc.value)
+
+
+def test_mcp_url_downloads_two_at_a_time(server, monkeypatch):
+    server, _pipeline = server
+    gate_open, inside = threading.Event(), threading.Semaphore(0)
+    answers = []
+
+    def upload():
+        with contextlib.suppress(ToolError):  # the empty zip is refused once it is in
+            answers.append(call(server, "migrate_upload", url="https://x/a"))
+
+    class Slow(Response):
+        def read(self, n=-1):
+            inside.release()
+            gate_open.wait(10)
+            return b""
+
+    monkeypatch.setattr(fetch_mod, "fetch", lambda url, max_bytes: ("a.zip", Slow(200, b"")))
+    threads = [threading.Thread(target=upload) for _ in range(2)]
+    for t in threads:
+        t.start()
+    assert inside.acquire(timeout=5) and inside.acquire(timeout=5)
+    with pytest.raises(ToolError, match="busy: "):
+        call(server, "migrate_upload", url="https://x/c")
+    gate_open.set()
+    for t in threads:
+        t.join(10)
+
+
+def test_mcp_delete(server):
+    server, pipeline = server
+    job = pipeline.upload("acme.zip", backup_zip())
+    assert json.loads(text_of(call(server, "migrate_delete", job=job.id)))["deleted"] is True
+    assert not pipeline.job_dir(job.id).exists()
