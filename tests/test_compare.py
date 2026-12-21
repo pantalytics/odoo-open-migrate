@@ -1,7 +1,11 @@
 import json
 
+import pytest
+
+from odoo_open_migrate import compare
 from odoo_open_migrate.compare import MOVES, TECHNICAL, Compare, quality
 from odoo_open_migrate.recipe import Fix, Recipe
+from odoo_open_migrate.runner import RunError
 
 
 class FakeRunner:
@@ -10,9 +14,11 @@ class FakeRunner:
     def __init__(self, answers):
         self.answers = answers
         self.seen = []
+        self.timeouts = []
 
-    def query(self, job_dir, db, sql, limit=50):
+    def query(self, job_dir, db, sql, limit=50, timeout_ms=60_000):
         self.seen.append((db, sql))
+        self.timeouts.append(timeout_ms)
         for (side, words), rows in self.answers.items():
             if side in (db, "*") and all(w in sql for w in words):
                 return rows(sql) if callable(rows) else rows
@@ -181,7 +187,7 @@ def test_check7_reads_the_logs(tmp_path):
     assert not Compare.log([])["ok"]
 
 
-def test_check8_modules(tmp_path):
+def test_check8_apps(tmp_path):
     recipe = Recipe()
     for kind, body in (("uninstall", "dropped"), ("rename", "old_name new_name")):
         recipe.propose(Fix(hop="18.0 to 19.0", when="pre", kind=kind, body=body, why="test"))
@@ -216,3 +222,90 @@ def test_quality_returns_ten_checks(tmp_path):
     assert checks[8]["ok"] is None and checks[8]["detail"] == "not run in v1"
     assert checks[9]["ok"] is None
     json.dumps(checks)
+
+
+def test_check1_move_into_a_model_new_in_the_target(tmp_path):
+    assert MOVES["mail.channel"] == "discuss.channel"
+    ref = {"res.partner": 1, "mail.channel": 5}
+    lost = Compare(runner_for(ref, {"res.partner": 1, "discuss.channel": 3}), tmp_path).records()
+    assert not lost["ok"] and "discuss.channel 5 to 3 (from mail.channel)" in lost["detail"]
+    kept = Compare(runner_for(ref, {"res.partner": 1, "discuss.channel": 5}), tmp_path).records()
+    assert kept["ok"] and "moved by the hop: discuss.channel 5 to 5" in kept["detail"]
+
+
+def test_checks_run_with_their_own_timeout(tmp_path):
+    r = runner_for({"res.partner": 1}, {"res.partner": 1})
+    Compare(r, tmp_path).records()
+    assert r.timeouts and set(r.timeouts) == {compare.CHECK_TIMEOUT_MS}
+    assert compare.CHECK_TIMEOUT_MS >= 30 * 60 * 1000
+
+
+def test_check1_big_tables_are_counted_alone(tmp_path):
+    models = {"res.partner": 1, "mail.message": 2, "sale.order": 3}
+    r = runner_for(models, models)
+    sizes = {"res_partner": 10, "mail_message": 5e7, "sale_order": 20}
+    for db in ("ref", "work"):
+        r.answers[(db, ("pg_class",))] = [{"t": t, "r": n} for t, n in sizes.items()]
+    assert Compare(r, tmp_path).records()["ok"]
+    counts_sql = [s for db, s in r.seen if db == "ref" and "count(*) AS n" in s]
+    assert len(counts_sql) == 2
+    alone = [s for s in counts_sql if "'mail.message' AS model" in s]
+    assert len(alone) == 1 and "UNION ALL" not in alone[0]
+
+
+class TimingOut(FakeRunner):
+    def query(self, job_dir, db, sql, limit=50, timeout_ms=60_000):
+        if "FROM res_users" in sql:
+            raise RunError("query_timeout", "canceling statement due to statement timeout")
+        return super().query(job_dir, db, sql, limit, timeout_ms)
+
+
+def test_a_check_that_times_out_is_not_a_failure(tmp_path):
+    log = tmp_path / "18.0-19.0.log"
+    log.write_text("")
+    checks = quality(TimingOut({}), tmp_path, [log])
+    assert checks[5] == {
+        "n": 6, "name": "Users, groups and companies", "ok": None, "detail": "check_timeout"
+    }  # fmt: skip
+    assert checks[7]["name"] == "Apps installed"
+
+
+def test_other_runner_errors_still_raise(tmp_path):
+    class Broken(FakeRunner):
+        def query(self, *a, **k):
+            raise RunError("query_failed", "boom")
+
+    with pytest.raises(RunError):
+        quality(Broken({}), tmp_path, [])
+
+
+def test_check5_drills_down_by_range_and_caps_it(tmp_path):
+    n = compare.MAX_BUCKETS + 3
+    extra = {
+        ("ref", ("md5(string_agg",)): [{"b": i, "n": 1, "h": "x"} for i in range(n)],
+        ("work", ("md5(string_agg",)): [{"b": i, "n": 1, "h": "y"} for i in range(n)],
+        ("*", ("AS c FROM ir_attachment",)): [],
+        ("*", ("pg_class",)): [{"t": "ir_attachment"}],
+    }
+    r = FakeRunner(extra)
+    result = Compare(r, tmp_path).attachments()
+    drills = [s for db, s in r.seen if db == "ref" and "AS c FROM ir_attachment" in s]
+    assert len(drills) == compare.MAX_BUCKETS
+    assert f"t.id >= {compare.BUCKET} AND t.id < {2 * compare.BUCKET}" in drills[1]
+    assert "id / " not in drills[1]
+    assert result["ok"] is None and "3 more ranges" in result["detail"]
+
+
+def test_check7_reads_a_log_in_one_pass(tmp_path, monkeypatch):
+    log = tmp_path / "18.0-19.0.log"
+    log.write_text("x 1 ERROR db a\n" * 5 + "x 1 WARNING db b\n" * 2)
+    monkeypatch.setattr(type(log), "read_text", lambda *a, **k: pytest.fail("read whole"))
+    result = Compare.log([log])
+    assert result["detail"].startswith("5 error lines, 2 warnings in 1 hop logs")
+
+
+def test_check1_a_partial_move_is_not_counted(tmp_path):
+    ref = {"res.partner": 1, "stock.valuation.layer": 5}
+    r = runner_for(ref, {"res.partner": 1, "product.value": 1})
+    result = Compare(r, tmp_path).records()
+    assert result["ok"] and "product.value 1 (part of stock.valuation.layer)" in result["detail"]

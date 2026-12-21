@@ -3,7 +3,11 @@
 Databases `ref`, `work` and `snap_<n>` live in the job's PostgreSQL, each
 with its filestore in `/var/lib/odoo/filestore/<db>` (the names and
 containers are in dockerbase.py). A snapshot is `CREATE DATABASE ...
-TEMPLATE` plus `cp -a` of the filestore.
+TEMPLATE ... STRATEGY FILE_COPY` plus `cp -al` of the filestore (hard
+links, `DockerBase.copy_db` says why that is safe). Snapshot 0, taken right
+after the restore, would be a third copy of `ref`: it is skipped while
+`work` is still `ref` (a marker file in the job folder says so), and
+`rollback(0)` then copies `ref` back instead.
 
 A hop, every step written to `<job_dir>/logs/<from>-<to>.log`:
 
@@ -21,7 +25,12 @@ first error. Images, checkouts and the database server are not steps: when
 they fail the runner raises `RunError`, since no fix in the recipe can help.
 
 `query` runs as `oom_reader` (member of `pg_read_all_data`, no superuser) in
-a READ ONLY transaction, after readonly.py let the text through.
+a READ ONLY transaction, after readonly.py let the text through, with
+`psql -c` as the container's `postgres` user (not root).
+
+Every step has a deadline. A fix's SQL has `statement_timeout`
+(`FIX_TIMEOUT_MS`) and the call around it a little longer; past either the
+hop fails with an `ERROR oom:` line in its log, like any failed step.
 """
 
 import json
@@ -33,9 +42,13 @@ from pathlib import Path
 from .. import backup
 from ..recipe import Fix
 from . import HopResult, RunError, fixes, logtail, readonly, streams
-from .dockerbase import CORE_ADDONS, FILESTORE, READER, DockerBase
+from .dockerbase import CORE_ADDONS, FILESTORE, READER, DockerBase, DockerTimeout
 
-QUERY_TIMEOUT_MS = 60_000
+QUERY_TIMEOUT_MS = 60_000  # the agent's and the MCP's queries
+FIX_TIMEOUT_MS = 2 * 3600 * 1000  # one SQL fix, or neutralizing
+RESTORE_TIMEOUT = 8 * 3600  # dump.sql into psql, the filestore in
+DUMP_TIMEOUT = 8 * 3600  # pg_dump into the zip, the filestore out
+WORK_IS_REF = ".oom-work-is-ref"  # in the job folder: `work` is a plain copy of `ref`
 
 
 class DockerRunner(DockerBase):
@@ -51,19 +64,28 @@ class DockerRunner(DockerBase):
         self.psql(job_dir, "postgres", "CREATE DATABASE ref", reason="restore_failed", single=False)
         self.sh(job_dir, f"mkdir -p {FILESTORE}/ref", reason="restore_failed")
         log = _log(job_dir, "restore.log")
+        started = time.monotonic()
         with zipfile.ZipFile(backup_zip) as zf, log.open("w") as fh:
             psql = ["docker", "exec", "-i", db, "psql", "-X", "-q", "-o", "/dev/null"]
-            psql += ["-v", "ON_ERROR_STOP=1"]
-            with zf.open("dump.sql") as dump:
-                streams.pipe_in([*psql, "-U", "odoo", "-d", "ref"], dump, fh, log, "restore_failed")
+            psql += ["-v", "ON_ERROR_STOP=1", "-U", "odoo", "-d", "ref"]
+            try:
+                with zf.open("dump.sql") as dump:
+                    streams.pipe_in(psql, dump, fh, log, "restore_failed", RESTORE_TIMEOUT)
+            except streams.STREAM_ERRORS as exc:
+                raise RunError(
+                    "restore_failed", f"dump.sql broke off ({type(exc).__name__})"
+                ) from None
             cp = streams.popen(
                 ["docker", "cp", "-", f"{db}:{FILESTORE}/ref"], stdin=subprocess.PIPE, stdout=fh
             )
-            try:
-                streams.tar_filestore(zf, cp.stdin)
-            finally:
-                cp.stdin.close()
-            if cp.wait() != 0:
+            left = max(60.0, RESTORE_TIMEOUT - (time.monotonic() - started))
+            with streams.bounded(cp, left, "restore_failed", "the filestore"):
+                try:
+                    streams.tar_filestore(zf, cp.stdin)
+                finally:
+                    cp.stdin.close()
+                rc = streams.wait(cp, left)
+            if rc != 0:
                 raise RunError("restore_failed", "the filestore could not be copied in")
         installed = self.psql(
             job_dir,
@@ -74,15 +96,24 @@ class DockerRunner(DockerBase):
         if int(installed.strip() or 0) == 0:
             raise RunError("restore_failed", "the restored database has no installed module")
         self.copy_db(job_dir, "ref", "work", reason="restore_failed")
+        _work_is_ref(job_dir, True)
 
     def snapshot(self, job_dir: Path, n: int) -> None:
+        if int(n) == 0 and _work_is_ref(job_dir):
+            return  # rollback(0) copies ref
         self.copy_db(job_dir, "work", f"snap_{int(n)}", reason="snapshot_failed")
 
     def rollback(self, job_dir: Path, n: int) -> None:
         snap = f"snap_{int(n)}"
-        if snap not in self.databases(job_dir):
+        databases = self.databases(job_dir)
+        if snap in databases:
+            self.copy_db(job_dir, snap, "work", reason="snapshot_failed")
+            _work_is_ref(job_dir, False)
+        elif int(n) == 0 and "ref" in databases:
+            self.copy_db(job_dir, "ref", "work", reason="snapshot_failed")
+            _work_is_ref(job_dir, True)
+        else:
             raise RunError("snapshot_failed", f"there is no snapshot {int(n)}")
-        self.copy_db(job_dir, snap, "work", reason="snapshot_failed")
 
     def hop(
         self,
@@ -99,6 +130,7 @@ class DockerRunner(DockerBase):
         new = self.image(f"odoo:{target}")
         old = self.image(f"odoo:{source}") if any(f.kind == "uninstall" for f in fixes_pre) else ""
         self.start(job_dir)
+        _work_is_ref(job_dir, False)
         log = _log(job_dir, f"{source}-{target}.log")
         started = time.monotonic()
         steps = []
@@ -126,14 +158,19 @@ class DockerRunner(DockerBase):
                 if not step(fh):
                     fh.write(f"=== oom: {name} failed\n")
                     fh.flush()
-                    text = log.read_bytes()[offset:].decode(errors="replace")
-                    return HopResult(
-                        False, time.monotonic() - started, log, logtail.error_tail(text)
-                    )
+                    tail = logtail.error_tail_file(log, offset)
+                    return HopResult(False, time.monotonic() - started, log, tail)
             fh.write("=== oom: hop done\n")
         return HopResult(True, time.monotonic() - started, log)
 
-    def query(self, job_dir: Path, db: str, sql: str, limit: int = 50) -> list[dict]:
+    def query(
+        self,
+        job_dir: Path,
+        db: str,
+        sql: str,
+        limit: int = 50,
+        timeout_ms: int = QUERY_TIMEOUT_MS,
+    ) -> list[dict]:
         statement = readonly.check(sql)
         if db not in ("ref", "work"):
             raise RunError("no_such_db", "only ref and work can be queried")
@@ -141,18 +178,26 @@ class DockerRunner(DockerBase):
             "SELECT coalesce(json_agg(oom_r), '[]'::json) FROM "
             f"(SELECT * FROM ({statement}\n) AS oom_q LIMIT {max(0, int(limit))}) AS oom_r"
         )
-        opts = f"-c default_transaction_read_only=on -c statement_timeout={QUERY_TIMEOUT_MS}"
-        proc = self.exec(
-            job_dir,
-            *("psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", READER, "-d", db),
-            input=wrapped,
-            env={"PGOPTIONS": opts},
-            check=False,
-        )
+        ms = max(1, int(timeout_ms))
+        opts = f"-c default_transaction_read_only=on -c statement_timeout={ms}"
+        try:
+            proc = self.exec(
+                job_dir,
+                *("psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", READER, "-d", db),
+                *("-c", wrapped),
+                env={"PGOPTIONS": opts},
+                user="postgres",
+                timeout=ms / 1000 + 60,
+                check=False,
+            )
+        except DockerTimeout:
+            raise RunError("query_timeout", f"the query ran longer than {ms} ms") from None
         if proc.returncode != 0:
             message = logtail.redact(streams.last_line(proc.stderr or proc.stdout or ""))
             if "read-only transaction" in message:
                 raise RunError("not_read_only", message)
+            if "statement timeout" in message:
+                raise RunError("query_timeout", message)
             raise RunError("query_failed", message)
         return json.loads(proc.stdout)
 
@@ -175,16 +220,20 @@ class DockerRunner(DockerBase):
                 zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf,
                 log.open("w") as fh,
             ):
+                started = time.monotonic()
                 dump = ["docker", "exec", db, "pg_dump", "-U", "odoo", "--no-owner", "work"]
-                if streams.dump_into(dump, zf, "dump.sql", fh) != 0:
+                if streams.dump_into(dump, zf, "dump.sql", fh, DUMP_TIMEOUT) != 0:
                     raise RunError("pack_failed", "pg_dump failed, see pack.log")
                 cp = streams.popen(
                     ["docker", "cp", f"{db}:{FILESTORE}/work", "-"],
                     stdout=subprocess.PIPE,
                     stderr=fh,
                 )
-                streams.untar_filestore(cp.stdout, zf)
-                if cp.wait() != 0:
+                left = max(60.0, DUMP_TIMEOUT - (time.monotonic() - started))
+                with streams.bounded(cp, left, "pack_failed", "the filestore"):
+                    streams.untar_filestore(cp.stdout, zf)
+                    rc = streams.wait(cp, left)
+                if rc != 0:
                     raise RunError(
                         "pack_failed", "the filestore could not be copied out, see pack.log"
                     )
@@ -216,7 +265,8 @@ class DockerRunner(DockerBase):
         )
         image = self.image(f"odoo:{version}")
         out = self.docker(
-            "run", "--rm", "--entrypoint", "python3", image, "-c", script, reason="pack_failed"
+            *("run", "--rm", "--network", "none", "--entrypoint", "python3", image, "-c", script),
+            reason="pack_failed",
         )
         release = json.loads(out.stdout.strip().splitlines()[-1])
         server = int(self.psql(job_dir, "work", "SHOW server_version_num", reason="pack_failed"))
@@ -261,13 +311,21 @@ class DockerRunner(DockerBase):
     # -- the steps of a hop -------------------------------------------------------
 
     def _sql(self, job_dir: Path, sql: str, fh) -> bool:
-        proc = self.exec(
-            job_dir,
-            *("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", "odoo", "-d", "work"),
-            "--single-transaction",
-            input=sql,
-            check=False,
-        )
+        try:
+            proc = self.exec(
+                job_dir,
+                *("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", "odoo", "-d", "work"),
+                *("--single-transaction", "-c", sql),
+                env={"PGOPTIONS": f"-c statement_timeout={FIX_TIMEOUT_MS}"},
+                timeout=FIX_TIMEOUT_MS / 1000 + 300,
+                check=False,
+            )
+        except DockerTimeout:
+            fh.write(f"ERROR oom: the SQL ran longer than {FIX_TIMEOUT_MS // 1000} s, stopped\n")
+            return False
+        except RunError as exc:
+            fh.write(f"ERROR oom: the SQL could not be sent ({exc.detail})\n")
+            return False
         fh.write(proc.stdout or "")
         fh.write(proc.stderr or "")
         if proc.returncode != 0:
@@ -333,6 +391,16 @@ class DockerRunner(DockerBase):
 
 def _paths(addons: list[Path], *more: str) -> str:
     return ",".join([CORE_ADDONS, *more, *(f"/mnt/addons/{i}" for i in range(len(addons)))])
+
+
+def _work_is_ref(job_dir: Path, value: bool | None = None) -> bool:
+    """Whether `work` is still the plain copy of `ref` the restore made; set it with `value`."""
+    marker = Path(job_dir) / WORK_IS_REF
+    if value is True:
+        marker.touch()
+    elif value is False:
+        marker.unlink(missing_ok=True)
+    return marker.exists()
 
 
 def _log(job_dir: Path, name: str) -> Path:

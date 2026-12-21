@@ -1,21 +1,38 @@
 """The few log lines a person (or the agent) sees when a hop fails.
 
 A hop's full log stays on the job's disk. What leaves it (the job's error,
-the agent's prompt) is the part around the first error, with quoted values
-taken out: Odoo and PostgreSQL quote the data they choke on, and that data
-is the customer's. Quoted words that look like names (a model, a field, a
-table, a module) are kept, since the error makes no sense without them.
+the agent's prompt) is the part around the first error, with values taken
+out: Odoo and PostgreSQL quote the data they choke on, and that data is the
+customer's. A quoted word is kept only when it looks like a technical name
+(lowercase snake_case or dotted: a model, a field, a table, a module), since
+the error makes no sense without it. PostgreSQL's `Failing row contains
+(...)` becomes `(?)`, and a `DETAIL:` keeps only `Key (columns)=(?)` and the
+words after it.
+
+Logs can be gigabytes: everything here reads a file as a stream, or from
+its end backwards (`tail`), never whole.
 """
 
+import os
 import re
+from collections import deque
+from collections.abc import Iterable
+from pathlib import Path
 
 TAIL_LINES = 40
 BEFORE = 5
+BLOCK = 1 << 16
 
 _ERROR = re.compile(r"\b(ERROR|CRITICAL)\b|^Traceback ")
 _QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"")
-_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,63}$")
-_KEY_VALUE = re.compile(r"\)=\((.*?)\)")  # PostgreSQL: Key (vat)=(NL123) already exists
+_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}(?:\.[a-z0-9_]{1,63}){0,8}$")
+_FAILING_ROW = re.compile(r"Failing row contains \(.*\)")
+_DETAIL = re.compile(r"(DETAIL:\s*)(.*)$")
+_DETAIL_KEY = re.compile(
+    r"^Key \((?P<cols>.*?)\)=\(.*\)(?P<rest> (?:already exists|is not present in table"
+    r"|is still referenced from table|conflicts with existing key).*)$"
+)
+_KEY_VALUE = re.compile(r"\)=\((.*?)\)")  # Key (vat)=(NL123) outside a DETAIL
 
 
 def _keep_names(match: re.Match) -> str:
@@ -26,9 +43,44 @@ def _keep_names(match: re.Match) -> str:
     return f"{quote}?{quote}"
 
 
+def _detail(match: re.Match) -> str:
+    key = _DETAIL_KEY.match(match.group(2))
+    if key:
+        rest = _QUOTED.sub(_keep_names, key.group("rest"))
+        return f"{match.group(1)}Key ({key.group('cols')})=(?){rest}"
+    return f"{match.group(1)}?"
+
+
 def redact(line: str) -> str:
+    line = _FAILING_ROW.sub("Failing row contains (?)", line)
+    detail = _DETAIL.search(line)
+    if detail:
+        head = line[: detail.start()]
+        return _KEY_VALUE.sub(")=(?)", _QUOTED.sub(_keep_names, head)) + _detail(detail)
     line = _QUOTED.sub(_keep_names, line)
     return _KEY_VALUE.sub(")=(?)", line)
+
+
+def _window(rows: Iterable[str], lines: int) -> list[str]:
+    """The lines around the first error of `rows`, else the last `lines`; one pass."""
+    before: deque[str] = deque(maxlen=max(lines, BEFORE))
+    window: list[str] = []
+    found = False
+    for row in rows:
+        if not found:
+            if _ERROR.search(row):
+                found = True
+                window = list(before)[-BEFORE:] if BEFORE else []
+                window.append(row)
+            else:
+                before.append(row)
+        else:
+            window.append(row)
+        if found and len(window) >= lines:
+            break
+    if not found:
+        window = list(before)[-lines:]
+    return window[:lines]
 
 
 def error_tail(text: str, lines: int = TAIL_LINES) -> str:
@@ -37,20 +89,63 @@ def error_tail(text: str, lines: int = TAIL_LINES) -> str:
     Without any, the last `lines` lines: a process that died without saying
     why still left its last words.
     """
-    rows = text.splitlines()
-    first = next((i for i, row in enumerate(rows) if _ERROR.search(row)), None)
-    if first is None:
-        window = rows[-lines:]
-    else:
-        start = max(0, first - BEFORE)
-        window = rows[start : start + lines]
-    return "\n".join(redact(row) for row in window)
+    return "\n".join(redact(row) for row in _window(text.splitlines(), lines))
+
+
+def _file_rows(path: Path, offset: int = 0):
+    with Path(path).open("rb") as fh:
+        fh.seek(offset)
+        for raw in fh:
+            yield raw.decode(errors="replace").rstrip("\r\n")
+
+
+def error_tail_file(path: Path, offset: int = 0, lines: int = TAIL_LINES) -> str:
+    """`error_tail` of the file from byte `offset` on, read as a stream."""
+    return "\n".join(redact(row) for row in _window(_file_rows(path, offset), lines))
+
+
+def tail(path: Path, n: int = TAIL_LINES) -> list[str]:
+    """The last `n` lines of a file, read backwards in blocks (not redacted)."""
+    if n <= 0:
+        return []
+    with Path(path).open("rb") as fh:
+        end = fh.seek(0, os.SEEK_END)
+        data, pos = b"", end
+        while pos > 0 and data.count(b"\n") <= n:
+            step = min(BLOCK, pos)
+            pos -= step
+            fh.seek(pos)
+            data = fh.read(step) + data
+    rows = data.decode(errors="replace").splitlines()
+    return rows[-n:]
 
 
 def error_lines(text: str) -> list[str]:
     """Every ERROR or CRITICAL line of an Odoo log."""
-    return [row for row in text.splitlines() if " ERROR " in row or " CRITICAL " in row]
+    return [row for row in text.splitlines() if _is_error(row)]
 
 
 def warning_lines(text: str) -> list[str]:
-    return [row for row in text.splitlines() if " WARNING " in row]
+    return [row for row in text.splitlines() if _is_warning(row)]
+
+
+def _is_error(row: str) -> bool:
+    return " ERROR " in row or " CRITICAL " in row
+
+
+def _is_warning(row: str) -> bool:
+    return " WARNING " in row
+
+
+def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str]]:
+    """One pass over a log: (error lines, warning lines, the first `keep` error lines)."""
+    errors = warnings = 0
+    first: list[str] = []
+    for row in _file_rows(path):
+        if _is_error(row):
+            errors += 1
+            if len(first) < keep:
+                first.append(row)
+        elif _is_warning(row):
+            warnings += 1
+    return errors, warnings, first

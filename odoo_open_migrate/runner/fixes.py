@@ -32,9 +32,8 @@ Odoo's own `neutralize` command would add more per module but runs only on a
 database its image can load, which a database between two versions is not.
 """
 
-import re
-
-MODULE = re.compile(r"^[a-z0-9_]+$")
+# The names live in recipe.py, which checks them when a fix is proposed.
+from ..recipe import MODULE, BadModuleName, module_name  # noqa: F401
 
 NEUTRALIZE_SQL = """\
 UPDATE ir_mail_server SET active = false WHERE active;
@@ -49,17 +48,6 @@ INSERT INTO ir_config_parameter (key, value) VALUES ('database.is_neutralized', 
 """
 
 NEUTRALIZE_ARGS = ["--smtp=127.0.0.1", "--smtp-port=9"]
-
-
-class BadModuleName(ValueError):
-    pass
-
-
-def module_name(name: str) -> str:
-    name = name.strip()
-    if not MODULE.match(name):
-        raise BadModuleName(f"{name!r} is not a module name")
-    return name
 
 
 def rename_sql(body: str) -> str:

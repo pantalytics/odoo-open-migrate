@@ -2,7 +2,7 @@ import json
 import subprocess
 
 import pytest
-from fake_docker import FakeDocker
+from fake_docker import FakeDocker, sql_of
 
 from odoo_open_migrate.recipe import Fix
 from odoo_open_migrate.runner import RunError, fixes
@@ -15,7 +15,7 @@ def has(*words):
 
 
 def fed(text):
-    return lambda cmd, inp: bool(inp) and text in inp
+    return lambda cmd, inp: text in (sql_of(cmd, inp) or "")
 
 
 @pytest.fixture
@@ -64,11 +64,16 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
     assert inputs[4] == fixes.NEUTRALIZE_SQL
     # Every fix runs in one transaction that stops at the first error.
     for call in docker.calls:
-        if call["input"] in inputs:
+        if "psql" in call["cmd"] and sql_of(call["cmd"]) in inputs:
             assert "--single-transaction" in call["cmd"] and "ON_ERROR_STOP=1" in call["cmd"]
+            # As `psql -c`, never on stdin, where psql would read meta-commands.
+            assert call["input"] is None and "-i" not in call["cmd"]
+            assert any(a.startswith("PGOPTIONS=-c statement_timeout=") for a in call["cmd"])
     # OpenUpgrade runs between the pre and the post fixes.
     order = [
-        i for i, c in enumerate(docker.calls) if c["input"] in inputs or "/usr/bin/odoo" in c["cmd"]
+        i
+        for i, c in enumerate(docker.calls)
+        if ("psql" in c["cmd"] and sql_of(c["cmd"]) in inputs) or "/usr/bin/odoo" in c["cmd"]
     ]
     kinds = ["odoo" if "/usr/bin/odoo" in docker.calls[i]["cmd"] else "sql" for i in order]
     assert kinds == ["sql", "sql", "sql", "odoo", "sql", "sql"]
@@ -103,9 +108,12 @@ def test_hop_command_line(docker, runner, job, tmp_path):
     assert "PYTHONPATH=/oulib" in cmd and f"{addons.resolve()}:/mnt/addons/0:ro" in cmd
     assert "--network" in cmd and cmd[cmd.index("--network") + 1] == "oom-abc123-net"
     assert cmd[cmd.index("--name") + 1] == "oom-abc123-odoo"
-    # The filestore is handed to the image's odoo user first.
-    chown = [c for c in docker.calls if "chown" in c["cmd"]]
-    assert chown and chown[0]["cmd"][-3:] == ["-R", "odoo:odoo", "/var/lib/odoo"]
+    # Work's filestore (not ref's nor the snapshots') is handed to the image's odoo user first.
+    chown = [c for c in docker.calls if any("chown" in a for a in c["cmd"])]
+    script = chown[0]["cmd"][-1]
+    assert "chown -R odoo:odoo /var/lib/odoo/filestore/work " in script
+    assert "-R odoo:odoo /var/lib/odoo " not in script and "/filestore/ref" not in script
+    assert chown[0]["cmd"][chown[0]["cmd"].index("--network") + 1] == "none"
     assert docker.calls.index(chown[0]) < docker.calls.index(run)
 
 
@@ -163,7 +171,9 @@ def test_query_is_read_only(docker, runner, job):
     ]
     (call,) = [c for c in docker.calls if "oom_reader" in c["cmd"]]
     assert "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=60000" in call["cmd"]
-    assert "LIMIT 7" in call["input"] and "json_agg" in call["input"]
+    sql = sql_of(call["cmd"])
+    assert "LIMIT 7" in sql and "json_agg" in sql and call["input"] is None
+    assert call["cmd"][call["cmd"].index("--user") + 1] == "postgres"
     for sql in (
         "DELETE FROM res_partner",
         "SELECT 1; DROP TABLE x",
@@ -223,10 +233,12 @@ def test_pack_refuses_another_version(docker, runner, job, tmp_path):
 
 def test_snapshot_and_rollback(docker, runner, job):
     runner.snapshot(job, 2)
-    assert 'CREATE DATABASE "snap_2" TEMPLATE "work"' in docker.psql_inputs()
+    assert 'CREATE DATABASE "snap_2" TEMPLATE "work" STRATEGY FILE_COPY' in docker.psql_inputs()
+    (copy,) = [c for c in docker.calls if "sh" in c["cmd"] and "cp -al" in c["cmd"][-1]]
+    assert "cp -al /var/lib/odoo/filestore/work /var/lib/odoo/filestore/snap_2" in copy["cmd"][-1]
     docker.on(fed("pg_database"), stdout="postgres\nref\nwork\nsnap_2\n")
     runner.rollback(job, 2)
-    assert 'CREATE DATABASE "work" TEMPLATE "snap_2"' in docker.psql_inputs()
+    assert 'CREATE DATABASE "work" TEMPLATE "snap_2" STRATEGY FILE_COPY' in docker.psql_inputs()
     with pytest.raises(RunError) as err:
         runner.rollback(job, 5)
     assert err.value.reason == "snapshot_failed"
@@ -312,3 +324,71 @@ def test_restore_refuses_a_zip_that_is_not_odoo(docker, runner, job, tmp_path):
     with pytest.raises(RunError) as err:
         runner.restore(job, bad)
     assert err.value.reason == "restore_failed" and "not_a_zip" in err.value.detail
+
+
+def test_job_network_is_internal(docker, runner, job):
+    docker.on(has("inspect", "-f"), stdout="false\n")  # PostgreSQL is not running yet
+    docker.on(has("network", "inspect"), returncode=1)
+    docker.on(has("pg_isready"), returncode=0)
+    runner.start(job)
+    (create,) = docker.docker_calls("network", "create")
+    assert "--internal" in create["cmd"] and create["cmd"][-1] == "oom-abc123-net"
+
+
+def test_every_docker_call_has_a_deadline(monkeypatch, runner, job):
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(kw.get("timeout"))
+        if "slow" in cmd:
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    runner.docker("ps")
+    assert seen == [600]
+    with pytest.raises(RunError) as err:
+        runner.docker("slow", reason="restore_failed")
+    assert err.value.reason == "restore_failed" and "within 600 s" in err.value.detail
+
+
+def test_sql_fix_past_its_deadline_fails_the_hop(docker, runner, job, monkeypatch):
+    fake_run = subprocess.run
+
+    def run(cmd, **kw):
+        if "UPDATE slow SET x = 1" in cmd:
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        return fake_run(cmd, **kw)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    result = runner.hop(job, ("18.0", "19.0"), [fix("sql", "UPDATE slow SET x = 1")], [], [], False)
+    assert not result.ok and "ERROR oom: the SQL ran longer than" in result.error_tail
+    assert docker.odoo_runs() == []
+
+
+def test_snapshot_0_after_restore_is_skipped(docker, runner, job):
+    from odoo_open_migrate.runner import docker as docker_mod
+
+    docker_mod._work_is_ref(job, True)  # what restore leaves behind
+    runner.snapshot(job, 0)
+    assert not any("snap_0" in (s or "") for s in docker.psql_inputs())
+    docker.on(fed("pg_database"), stdout="postgres\nref\nwork\n")
+    runner.rollback(job, 0)
+    assert 'CREATE DATABASE "work" TEMPLATE "ref" STRATEGY FILE_COPY' in docker.psql_inputs()
+    # Once a hop ran on work, snapshot 0 is a real copy.
+    runner.hop(job, ("18.0", "19.0"), [], [], [], False)
+    runner.snapshot(job, 0)
+    assert 'CREATE DATABASE "snap_0" TEMPLATE "work" STRATEGY FILE_COPY' in docker.psql_inputs()
+
+
+def test_query_timeout_is_named(docker, runner, job):
+    docker.on(
+        has("oom_reader"),
+        returncode=1,
+        stdout="ERROR:  canceling statement due to statement timeout",
+    )
+    with pytest.raises(RunError) as err:
+        runner.query(job, "work", "SELECT 1", timeout_ms=1_800_000)
+    assert err.value.reason == "query_timeout"
+    call = [c for c in docker.calls if "oom_reader" in c["cmd"]][-1]
+    assert any(a.endswith("statement_timeout=1800000") for a in call["cmd"])

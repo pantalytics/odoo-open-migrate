@@ -89,7 +89,9 @@ class FakeRunner:
         tail = FAKE_ERROR if fails else ""
         return HopResult(ok=not fails, seconds=time.monotonic() - started, log=log, error_tail=tail)
 
-    def query(self, job_dir: Path, db: str, sql: str, limit: int = 50) -> list[dict]:
+    def query(
+        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
+    ) -> list[dict]:
         self.calls.append(("query", db, sql))
         return [{"db": db, "rows": 0}]
 
