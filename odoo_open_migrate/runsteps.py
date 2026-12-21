@@ -26,6 +26,7 @@ from pathlib import Path
 
 from . import compare as compare_mod
 from . import oca as oca_mod
+from .agentsteps import ai_working
 from .job import MAX_FIXES_PER_HOP, Error, Job, PipelineError
 from .runner import RunError
 from .stops import hop_words, summary
@@ -117,6 +118,8 @@ class RunSteps:
         snapshots were kept (`RESUME`), else back to `ready` for a fresh start."""
         with self.lock(job_id):
             job = self._job(job_id, "failed")
+            if ai_working(job):
+                raise PipelineError("ai_busy", "The AI is still answering. Try again in a moment.")
             reason = job.error.reason if job.error else ""
             if reason not in RETRYABLE:
                 raise PipelineError(

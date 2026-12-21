@@ -304,7 +304,8 @@ class Agent:
 
     def _call(self, job: Job, model: str, system: str, tools: list, messages: list) -> Any:
         size = len(system) + len(json.dumps(tools)) + len(json.dumps(messages, default=str))
-        if job.ai_cost_eur + most_eur(model, size) > self.cap_eur:
+        held = (job.report.get("agent") or {}).get("reserved_eur") or 0.0  # another chat's
+        if job.ai_cost_eur + held + most_eur(model, size) > self.cap_eur:
             raise AgentError(
                 "ai_cap",
                 f"the AI has used EUR {job.ai_cost_eur:.2f} of the EUR {self.cap_eur:.2f}"

@@ -292,3 +292,37 @@ def test_an_endless_part_header_is_bad_request(client, tmp_path):
     r = _raw_upload(client, b"--b\r\nX-Long: " + b"a" * 20_000 + b"\r\n\r\nx\r\n--b--\r\n")
     assert (r.status_code, r.json()["reason"]) == (422, "bad_request")
     assert not list((tmp_path / "jobs").iterdir())
+
+
+def test_a_second_chat_while_one_runs_is_ai_busy_and_the_reservation_settles(tmp_path, monkeypatch):
+    install(monkeypatch)
+    agent = SlowAgent()
+    pipeline = Pipeline(JobStore(tmp_path / "jobs"), FakeRunner(fail_hop="16.0 to 17.0"), agent)
+    with TestClient(create_app(pipeline)) as c:
+        jid = paused(c, pipeline)
+        before = pipeline.store.get(jid).ai_cost_eur
+        answers = []
+        chat = threading.Thread(
+            target=lambda: answers.append(c.post(f"/api/jobs/{jid}/chat", json={"text": "Why?"}))
+        )
+        chat.start()
+        assert agent.inside.wait(5)
+        held = pipeline.store.get(jid).report["agent"]
+        assert held["chatting"] is True and held["reserved_eur"] == agent.cap_eur - before
+        r = c.post(f"/api/jobs/{jid}/chat", json={"text": "And?"})
+        assert (r.status_code, r.json()["reason"]) == (409, "ai_busy")
+        fix = c.get(f"/api/jobs/{jid}").json()["proposal"]
+        r = c.post(f"/api/jobs/{jid}/fixes/{fix['id']}/approve")
+        assert (r.status_code, r.json()["reason"]) == (409, "ai_busy")
+        agent.go.set()
+        chat.join(10)
+        assert answers[0].status_code == 200
+        job = pipeline.store.get(jid)
+        assert "chatting" not in job.report["agent"] and "reserved_eur" not in job.report["agent"]
+        assert job.ai_cost_eur == before + Agent.COST
+
+
+def test_chat_only_when_the_job_stopped(client, pipeline):
+    jid = upload(client).json()["id"]
+    r = client.post(f"/api/jobs/{jid}/chat", json={"text": "Why?"})
+    assert (r.status_code, r.json()["reason"]) == (409, "wrong_state")

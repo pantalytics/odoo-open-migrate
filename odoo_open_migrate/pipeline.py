@@ -24,7 +24,7 @@ from . import hops as hops_mod
 from . import modules as modules_mod
 from . import sources as sources_mod
 from .agent import MAX_ROWS, capped
-from .agentsteps import AgentSteps
+from .agentsteps import AgentSteps, ai_working
 from .job import Error, Job, JobStore, NoJob, PipelineError, now
 from .recipe import BadFix, Fix
 from .runner import RunError, Runner, readonly
@@ -69,7 +69,7 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
         """
         for job in self.store.all():
             agent = job.report.get("agent")
-            stale = isinstance(agent, dict) and agent.get("busy")
+            stale = isinstance(agent, dict) and (agent.get("busy") or agent.get("chatting"))
             if job.state != "running" and not stale:
                 continue
             if job.state == "running":
@@ -328,7 +328,7 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
         """
         with self.lock(job_id):
             job = self._job(job_id, "needs_fix")
-            if (job.report.get("agent") or {}).get("busy"):
+            if ai_working(job):
                 raise PipelineError("ai_busy", "The AI is still looking. Try again in a moment.")
             recipe = self.store.recipe(job_id)
             fix = self._pending(recipe, job, fix_id)

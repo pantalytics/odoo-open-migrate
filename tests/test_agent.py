@@ -426,3 +426,12 @@ def test_api_errors_are_fixed_words(error, reason):
     with pytest.raises(AgentError) as exc:
         Agent(Raises()).propose(job(), FakeTools())
     assert exc.value.reason == reason
+
+
+def test_another_chats_reservation_counts_against_the_cap():
+    client = FakeClient()
+    j = job()
+    j.report["agent"] = {"reserved_eur": 24.99}
+    with pytest.raises(AgentError) as exc:
+        Agent(client, cap_eur=25.0).propose(j, FakeTools())
+    assert exc.value.reason == "ai_cap" and client.requests == []

@@ -198,7 +198,8 @@ takes the call; a query while the job is `running` too) / `no_ai_key` /
 `target_changed` (start named another target than the job has: the page
 is stale) / `fix_not_pending` (the fix was already approved) / `other_hop`
 (the fix is for another hop than the one the job stopped at) / `ai_busy`
-(approve while the AI is still looking, `report.agent.busy`) /
+(approve, retry or a chat while the AI is still looking, `report.agent.busy`,
+or answering another chat, `report.agent.chatting`) /
 `not_retryable` (retry on a failure a retry cannot cure) / `too_many_jobs`
 / `busy` (`migrate_upload` by link while two downloads run), 403
 `not_allowed`, 422 for a body
@@ -269,7 +270,7 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 | `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states) |
 | `POST /api/jobs/{id}/fixes/{fix}/approve` | | the job, `running`: the fix joins the recipe and the hop runs again from its snapshot |
 | `POST /api/jobs/{id}/fixes/{fix}/reject` | | the job, still `needs_fix`; the proposal is gone |
-| `POST /api/jobs/{id}/chat` | `{"text": "..."}` | `{"answer": "...", "job": {...}}`. When the person asks for a change and the AI proposes one, it is the job's `proposal`, waiting for approve or reject |
+| `POST /api/jobs/{id}/chat` | `{"text": "..."}` | `{"answer": "...", "job": {...}}`. When the person asks for a change and the AI proposes one, it is the job's `proposal`, waiting for approve or reject. Only on a job in `needs_fix`, `failed` or `gave_up` (`wrong_state`); one chat at a time (`ai_busy`) |
 | `GET /api/jobs/{id}/report` | | `{"job", "state", "error", "report"}` |
 | `GET /api/jobs/{id}/log?hop=16.0 to 17.0&lines=200` | | `text/plain`: the last lines (at most 2000) of a hop's log (default: the hop the job is at), quoted values taken out line by line; `no_log` when there is none |
 | `GET /api/jobs/{id}/result` | | the upgraded zip (`<name>-odoo19.zip`), once `done` |
@@ -305,6 +306,10 @@ at. `report.agent.busy` is true while the AI is still looking; on a failed
 look it has `reason` and `detail` (`ai_cap`, `ai_steps`, `ai_refused`,
 `ai_cut_off`, `ai_key_refused`, `ai_model_unknown`, `ai_bad_request`,
 `ai_rate_limited` (the AI API is rate limiting us), `ai_unreachable`).
+While a chat is answered `report.agent.chatting` is true and
+`report.agent.reserved_eur` holds what is left under the job's AI cap, so
+nothing else can spend it; both go once the AI answered, and `ai_cost_eur`
+keeps what it really cost.
 `report.agent.calls` logs every tool call the AI made (`tool`, the `sql`
 or `hop`, `is_error`; never the rows).
 `report.approvals` says who said yes to which fix: `door` is `screen` (a
