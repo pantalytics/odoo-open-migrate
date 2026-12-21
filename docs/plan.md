@@ -1,7 +1,8 @@
 # Plan: the migrate factory
 
-Status: design, 2026-12-17, for review. Nothing built. Evidence behind every
-choice: [research.md](research.md). Designs (backend architecture and the
+Status: v1 built (section 7), 2026-12-21; going live as one server (section
+7). Sections 3 to 6 are the design, with the v1 changes in section 7. Evidence
+behind every choice: [research.md](research.md). Designs (backend architecture and the
 tool's six screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
 private to Rutger until shared.
 
@@ -106,23 +107,31 @@ the next appears only when the last is done
 ([canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ), approved by
 Rutger 2026-12-21):
 
-1. **Drop the backup.** A title and a drop zone with Choose backup. Nothing
-   else is asked. The menu on the button offers the uploader (the open-source
-   MCP Pro upload binary) for backups too big for a browser.
+1. **Drop the backup.** A title and a drop zone with Choose backup; below it
+   the person's recent upgrades, so a closed tab is never a lost job. While
+   it uploads: progress and Cancel upload. Large backups will go through the
+   shared bucket upload (pantalytics/odoo-open-file-upload) once it is live.
 2. **Uploaded.** A notification, Backup uploaded. The file shows with what we
-   found in it (Odoo 16 Community, 84 modules), then one button: Upgrade to
+   found in it (Odoo 16 Community, 84 apps), then one button: Upgrade to
    Odoo 19. Other target versions sit in the menu on that button; the edition
    is read from the backup, not asked.
 3. **New code, only when needed.** Apps not from Odoo or OCA are listed
    (2 apps need new code). Each has Add code: upload a zip, link a GitHub
-   repository, or leave the app out. Start upgrade once each has one.
-4. **Upgrading.** One progress bar, Step 2 of 4. Silent when healthy; the
-   modules that need work are folded. We email when it is ready.
-5. **A question, only when needed.** When the AI needs a yes, the run pauses
-   and shows the problem in one line with Apply fix and Ask the AI. The chat
-   opens only on Ask the AI.
-6. **Done.** Download backup, Open Odoo 19; the 12 checks are folded. Moving
-   the live Odoo is a fresh backup through the same recipe.
+   repository (a small dialog), or leave the app out; each choice can be
+   changed. Start upgrade once each has one.
+4. **Upgrading.** One progress bar, Step n of the hops. Silent when healthy;
+   the apps that need care are folded. The page can be closed: the job is on
+   the start page.
+5. **A question, only when needed.** When the AI has a fix, the run pauses:
+   the title is the fix in one plain sentence, the fix itself is shown, with
+   Apply fix and Ask the AI; the raw error is in Show the log. Without a fix
+   or without AI: Download log and Upload another backup.
+6. **Done.** Download Odoo 19 backup; the checks are folded (8 run in v1,
+   9 and 10 later), with the apps that were left out. Moving the live Odoo is
+   a fresh backup through the same recipe.
+
+Stopped jobs (failed, gave up) say why in one line, offer Try again when the
+reason can pass on a second try, and Download log otherwise.
 
 The same steps are tools on the factory's MCP server, so a member can do all
 of it from Claude through MCP Pro as well.
@@ -265,3 +274,10 @@ PostgreSQL (the restored source as the reference, the copy that is upgraded)
 instead of two servers. The old Odoo server is only needed for the
 copy-across route, which is not in v1. Making the worker on Hetzner and the
 forwarding in MCP Pro live in the platform repository, not here.
+
+**Going live (decided by Rutger 2026-12-21):** one always-on server at
+migrate.pantalytics.com, one job at a time, behind Pantalytics' Zitadel
+(OIDC, same accounts as MCP Pro), deployed from the platform repository like
+MCP Pro (branch claude/migrate-live there, staging first, prod after
+Rutger's yes). The container is in this repository (Dockerfile,
+docs/deploy.md). The worker server per job stays the later target.

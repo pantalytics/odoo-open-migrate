@@ -65,6 +65,11 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
+| `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
+| `odoo_open_migrate/compare.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; the per-hop rename and merge tables |
+| `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
+| `odoo_open_migrate/server/upload.py` | Streams a multipart upload into the job folder with the cap enforced |
+| `docs/screens/` | Screenshots of every screen state at 1440 and 390 wide |
 | `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |
 | `docs/spikes/` | Measured answers to questions the design depends on, each with what ran |
 
