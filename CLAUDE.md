@@ -75,3 +75,6 @@ CI (`.github/workflows/ci.yml`) runs the same on Python 3.12.
   Write the spike in `docs/spikes/`, with exactly what ran and what came out.
 - Refusals are fixed words (`no_manifest`, `no_dump`, ...) the platform can
   branch on; the sentence beside them is for people.
+- **CI runs once.** Agents build and test locally on their own branch;
+  separate sessions share work by pushing branches, not by opening pull
+  requests. One session merges them into one branch and opens one PR.
