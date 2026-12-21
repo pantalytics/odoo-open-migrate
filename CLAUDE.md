@@ -46,6 +46,9 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/backup.py` | Reads a backup zip's `manifest.json`: version, edition, installed modules; refuses a zip that is not Odoo's with a fixed reason |
 | `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and loads the shipped tables |
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `odoo_upgrade_service`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
+| `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other |
+| `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
+| `odoo_open_migrate/agent.py` | The AI that proposes one fix per failed hop and answers the chat; read-only tools, cost cap per job |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |

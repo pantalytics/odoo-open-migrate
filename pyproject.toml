@@ -9,7 +9,7 @@ description = "Upgrade an Odoo backup zip to a newer Odoo version, keeping its e
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["anthropic>=2.20"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.8"]
