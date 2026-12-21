@@ -21,9 +21,23 @@ const STOP_TITLE = {
 const appsSub = (j) => `${odoo(j.source)} ${edition(j.edition)}, ${plural(j.modules, "app", "apps")}`;
 const stem = (name) => String(name || "backup").replace(/\.zip$/i, "");
 
+// The start page: a new backup, and this job under Recent upgrades.
 function newBackup() {
-  ui.job = null; ui.jobJson = null; ui.alert = null; ui.recent = null; ui.chat = false;
+  ui.job = null; ui.jobJson = null; ui.alert = null; ui.recent = null; ui.chat = false; ui.removing = null;
   setJob(null); render();
+}
+
+function helpLink() {
+  return ui.support ? h("a", { class: "btn btn-outline", href: ui.support, target: "_blank", rel: "noopener", "data-focus": "help" }, "Get help") : null;
+}
+
+// The backup card's Change menu: another version (when there is one) or another backup.
+function changeMenu(j, targets) {
+  const items = targets.length > 1
+    ? [...targets.map((t) => ({ label: `Upgrade to ${odoo(t)}`, current: t === j.target, run: () => pickTarget(t, false) })), "-"]
+    : [];
+  items.push({ label: "Choose another backup", run: newBackup });
+  return menuButton("change-target", "Change", items, { kind: "ghost", small: true, right: true });
 }
 
 function logLink(j, kind = "primary") {
@@ -48,15 +62,41 @@ function logFold(j) {
 
 // -- 1. drop the backup ---------------------------------------------------------------
 
+async function removeJob(r) {
+  ui.busy = true; render();
+  try {
+    await api("DELETE", `/jobs/${r.id}`);
+    ui.recent = ui.recent.filter((x) => x.id !== r.id);
+    ui.focusNext = "choose";
+  } catch (err) {
+    ui.alert = { kind: "bad", text: sentence(err.detail) || NO_ANSWER };
+  }
+  ui.busy = false; ui.removing = null; render();
+}
+
+// Remove asks once more on its own row: the backup and its copies go for good.
+function recentRow(r) {
+  const open = (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setJob(r.id); ui.recent = null; refresh(); };
+  const when = started(r.created_at);
+  const what = h("a", { class: "what", href: `#job=${r.id}`, "data-focus": `recent:${r.id}`, onclick: open },
+    h("b", {}, r.filename), h("span", {}, when ? `${journey(r)}, ${when}` : journey(r)));
+  const canRemove = r.state !== "running" && !(r.report.agent || {}).busy;
+  if (ui.removing === r.id) {
+    return h("li", {}, what,
+      btn(`keep:${r.id}`, "Keep", () => { ui.removing = null; ui.focusNext = `remove:${r.id}`; render(); }, { kind: "ghost", small: true }),
+      btn(`gone:${r.id}`, "Remove for good", () => removeJob(r), { kind: "outline", small: true }));
+  }
+  return h("li", {}, what, stateBadge(r),
+    canRemove ? btn(`remove:${r.id}`, "Remove", () => { ui.removing = r.id; ui.focusNext = `gone:${r.id}`; render(); }, { kind: "ghost", small: true, attrs: { "aria-label": `Remove ${r.filename}` } }) : null);
+}
+
 function recentList() {
   if (ui.recent === null) { ui.recent = []; api("GET", "/jobs").then((r) => { ui.recent = r.jobs || []; render(); }).catch(() => {}); }
   const jobs = ui.recent.slice(0, 5);
   if (!jobs.length) return null;
   return h("section", { class: "recent", "aria-labelledby": "recent-title" },
     h("h2", { id: "recent-title" }, "Recent upgrades"),
-    h("ul", { class: "rows" }, jobs.map((r) => h("li", {},
-      h("a", { class: "what", href: `#job=${r.id}`, "data-focus": `recent:${r.id}` }, h("b", {}, r.filename), h("span", {}, journey(r))),
-      stateBadge(r.state)))));
+    h("ul", { class: "rows" }, jobs.map(recentRow)));
 }
 
 function screenUpload() {
@@ -89,7 +129,7 @@ function screenUploaded(j) {
     ui.fresh ? alertBox("ok", "Backup uploaded") : null,
     h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
     h("div", { class: "stack" },
-      fileRow(j.filename, appsSub(j)),
+      fileRow(j.filename, appsSub(j), changeMenu(j, [])),
       h("div", {}, menuButton("target", `Upgrade to ${odoo(first)}`, [
         ...rest.map((t) => ({ label: `Upgrade to ${odoo(t)}`, run: () => pickTarget(t, true) })),
         ...(rest.length ? ["-"] : []),
@@ -106,17 +146,20 @@ function githubDialog(j, app) {
   const err = h("p", { class: "field-error", id: "gh-err", hidden: true });
   const say = (text) => { err.textContent = text; err.hidden = false; err.setAttribute("role", "alert"); input.setAttribute("aria-invalid", "true"); input.focus(); };
   const link = h("button", { type: "submit", class: "btn btn-primary" }, "Link repository");
+  let linking = false;
   const dlg = h("dialog", { class: "dialog", "aria-labelledby": "gh-title" },
     h("form", { class: "stack", novalidate: true, onsubmit: async (e) => {
       e.preventDefault();
+      if (linking) return;
       const url = input.value.trim();
       if (!url) return say("Paste the address of the repository.");
-      link.setAttribute("aria-busy", "true"); link.textContent = "Linking";
+      linking = true;
+      link.setAttribute("aria-busy", "true"); link.setAttribute("aria-disabled", "true"); link.textContent = "Linking";
       try { const job = await api("POST", path, { github: url }); dlg.close(); setJobData(job); }
       catch (ex) {
         if (ex.reason === "unauthorized" || ex.reason === "no_job") { dlg.close(); fail(ex); }
         else say(sentence(ex.detail) || NO_ANSWER);
-      } finally { link.removeAttribute("aria-busy"); link.textContent = "Link repository"; }
+      } finally { linking = false; link.removeAttribute("aria-busy"); link.removeAttribute("aria-disabled"); link.textContent = "Link repository"; }
     } },
       h("h2", { id: "gh-title" }, `Link GitHub repository for ${app.module}`),
       h("label", { class: "sr-only", for: "gh-url" }, "Repository address"),
@@ -151,12 +194,12 @@ function appRow(j, app) {
 function screenApps(j) {
   const apps = otherApps(j);
   const left = apps.filter((a) => a.state === "needs_code").length;
-  const change = j.targets.length > 1 ? menuButton("change-target", "Change",
-    j.targets.map((t) => ({ label: `Upgrade to ${odoo(t)}`, current: t === j.target, run: () => pickTarget(t, false) })),
-    { kind: "ghost", small: true, right: true }) : null;
+  const reset = j.report.code_reset;
+  const again = reset && apps.some((a) => a.state === "needs_code" && reset.modules.includes(a.module));
   return [
     h("h1", { tabindex: "-1" }, left ? `${plural(left, "app needs", "apps need")} new code` : `Ready to upgrade to ${odoo(j.target)}`),
-    fileRow(j.filename, `${odoo(j.source)} to ${major(j.target)}`, change),
+    fileRow(j.filename, `${odoo(j.source)} to ${major(j.target)}`, changeMenu(j, j.targets)),
+    again ? alertBox("warn", `Your app code was for ${odoo(reset.target)}; add it again for ${odoo(j.target)}.`) : null,
     h("ul", { class: "rows" }, apps.map((a) => appRow(j, a))),
     h("div", { class: "row-actions center" },
       btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" }),
@@ -231,7 +274,7 @@ function screenFix(j) {
     const why = !j.ai ? null : AI_REASON[agent.reason] || (agent.reason ? sentence(agent.detail) : "The AI has no fix for this.");
     if (why) out.push(h("p", { class: "muted" }, why));
     const ask = j.ai && !ui.chat ? btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" }) : null;
-    out.push(h("div", { class: "row-actions" }, logLink(j), ask, btn("another", "Upload another backup", newBackup, { kind: "outline" })));
+    out.push(h("div", { class: "row-actions" }, logLink(j), ask, j.ai ? null : helpLink(), btn("another", "Upload another backup", newBackup, { kind: "outline" })));
     if (j.ai && ui.chat) out.push(chat(j));
   }
   out.push(logFold(j));
@@ -275,6 +318,9 @@ function screenDone(j) {
       btn("download", ui.downloading ? "Preparing download" : label, () => download(j), { disabled: ui.downloading, attrs: { "aria-busy": ui.downloading ? "true" : null } }),
       btn("another", "Upgrade another backup", newBackup, { kind: "outline" })),
     rows.length ? fold("report", checks.length ? checksTitle(checks) : plural(leftOut.length, "app left out", "apps left out"), h("ul", { class: "rows" }, rows)) : null,
+    fold("restore", "How to restore it", h("ul", { class: "restore" },
+      h("li", {}, h("b", {}, "Odoo database manager: "), "Restore, and pick this zip."),
+      h("li", {}, h("b", {}, "Pantalytics hosting: "), "Backups, then Upload backup."))),
   ];
 }
 
@@ -293,20 +339,24 @@ function screenEnd(j) {
     h("h1", { tabindex: "-1" }, atUpload ? "This backup cannot be upgraded yet" : "Upgrade stopped"),
     fileRow(j.filename, j.target ? `${odoo(j.source)} to ${major(j.target)}` : appsSub(j)),
     alertBox("bad", title, sentence(err.detail) || null),
-    h("div", { class: "row-actions" }, main, btn("another", "Upload another backup", newBackup, { kind: main ? "outline" : "primary" })),
+    h("div", { class: "row-actions" }, main, helpLink(), btn("another", "Upload another backup", newBackup, { kind: main ? "outline" : "primary" })),
     hasLog ? logFold(j) : tail,
   ];
 }
 
-function screen(j) {
-  if (!j) return ["start", screenUpload()];
+// Which screen a job is on; the history entries are named by it.
+function screenName(j) {
+  if (!j) return "start";
   switch (j.state) {
-    case "uploaded": return ["uploaded", screenUploaded(j)];
-    case "needs_code": return ["apps", screenApps(j)];
-    case "ready": return otherApps(j).length ? ["apps", screenApps(j)] : ["uploaded", screenUploaded(j)];
-    case "running": return ["running", screenRunning(j)];
-    case "needs_fix": return ["fix", screenFix(j)];
-    case "done": return ["done", screenDone(j)];
-    default: return ["end", screenEnd(j)];
+    case "uploaded": return "uploaded";
+    case "needs_code": return "apps";
+    case "ready": return otherApps(j).length ? "apps" : "uploaded";
+    case "running": return "running";
+    case "needs_fix": return "fix";
+    case "done": return "done";
+    default: return "end";
   }
 }
+
+const SCREENS = { start: screenUpload, uploaded: screenUploaded, apps: screenApps, running: screenRunning, fix: screenFix, done: screenDone, end: screenEnd };
+function screen(j) { const name = screenName(j); return [name, SCREENS[name](j)]; }

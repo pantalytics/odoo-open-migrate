@@ -1,6 +1,8 @@
 // Migrate: one step per screen (docs/plan.md 3.4). Vanilla JS, no build step: ui.js (pieces),
 // screens.js (the screens), this file (the state, the actions, render and the poll).
 // The URL keeps the job (#job=<id>) so a reload resumes, and the tab keeps it across a sign-in.
+// Each screen a person moves to is a history entry, so Back goes to the screen before and,
+// from a job's first screen, to the start page with Recent upgrades.
 // Sign-in is the server's (a session cookie); the header shows who is signed in.
 "use strict";
 
@@ -8,15 +10,47 @@ const app = document.getElementById("app");
 let timer = null;
 let lastScreen = null;
 const STALE = new Set(["wrong_state", "fix_not_pending", "other_hop", "no_such_fix", "no_such_app"]);
+const WRONG_ZIP = new Set(["no_manifest", "no_dump", "not_a_zip", "empty_file"]);
+const MAKE_BACKUP = "In Odoo, make one with Backup, format zip (includes filestore).";
 
-// -- the URL ----------------------------------------------------------------------
+// -- the URL and the Back button ----------------------------------------------------
+
+// The job this tab shows (null: the start page). The URL follows it once the job is here.
+let wantJob = null;
+// The next screen change came from the person (an action, an upload): it gets its own
+// history entry. A change the poll brings (the run moved on) updates the entry it is on.
+let pushNext = false;
+// After Back onto an entry of the job on screen: the screen that entry was for.
+let backTo = null;
 
 function hashParams() { return new URLSearchParams(location.hash.slice(1)); }
-function setJob(id) {
-  if (id) sessionStorage.setItem("migrate-job", id); else sessionStorage.removeItem("migrate-job");
-  history.replaceState(null, "", id ? `#job=${id}` : location.pathname);
+function setJob(id) { wantJob = id || null; pushNext = true; }
+function signIn() {
+  if (wantJob) sessionStorage.setItem("migrate-resume", wantJob);
+  location.href = `/auth/login?next=${encodeURIComponent(location.pathname)}`;
 }
-function signIn() { location.href = `/auth/login?next=${encodeURIComponent(location.pathname)}`; }
+
+function syncHistory(name) {
+  const id = ui.job ? ui.job.id : null;
+  const st = history.state;
+  const push = pushNext && st !== null;
+  pushNext = false;
+  if (st && st.job === id && st.screen === name) return;
+  history[push ? "pushState" : "replaceState"]({ job: id, screen: name }, "", id ? `#job=${id}` : location.pathname);
+}
+
+// Back: an entry of the job on screen whose screen the job has left cannot be shown again
+// (the server says where the job is), so it is passed over; the start page never is.
+window.addEventListener("popstate", (e) => {
+  const st = e.state || {};
+  const id = st.job !== undefined ? st.job : hashParams().get("job");
+  const same = ui.job && id && ui.job.id === id;
+  ui.fresh = false; ui.chat = false; ui.menu = null; ui.alert = null; ui.removing = null;
+  wantJob = id || null; pushNext = false;
+  backTo = same && st.screen ? st.screen : null;
+  if (!wantJob) { ui.job = null; ui.jobJson = null; ui.recent = null; render(); return; }
+  ui.jobJson = null; refresh();
+});
 
 // -- the job and its milestones -----------------------------------------------------
 
@@ -32,8 +66,12 @@ function milestones(prev, j) {
 
 // A new answer from the API. The same answer again does no DOM work at all.
 function setJobData(j) {
+  if (backTo) {
+    const was = backTo; backTo = null;
+    if (screenName(j) !== was) { history.back(); return; }
+  }
   const json = JSON.stringify(j);
-  if (json === ui.jobJson) return poll();
+  if (json === ui.jobJson) { pushNext = false; return poll(); }
   milestones(ui.job, j);
   if (ui.job && ui.job.state !== j.state) { ui.menu = null; ui.chat = false; ui.logs = {}; }
   if (!ui.job || ui.job.id !== j.id) { ui.folds = {}; ui.rowError = {}; ui.drafts = {}; }
@@ -44,7 +82,8 @@ function setJobData(j) {
 function fail(err) {
   ui.busy = false;
   if (err && err.reason === "unauthorized") return signIn();
-  if (err && err.reason === "no_job") { ui.job = null; ui.jobJson = null; setJob(null); ui.alert = { kind: "bad", text: "This upgrade is no longer here. Upload the backup again." }; }
+  if (err && err.reason === "no_job") { ui.job = null; ui.jobJson = null; wantJob = null; ui.recent = null; ui.alert = { kind: "bad", text: "This upgrade is no longer here. Upload the backup again." }; }
+  else if (err && WRONG_ZIP.has(err.reason)) ui.alert = { kind: "bad", text: "This is not a full Odoo backup.", desc: `${sentence(err.detail)} ${MAKE_BACKUP}`, reason: err.reason };
   else ui.alert = { kind: "bad", text: sentence(err && err.detail) || NO_ANSWER };
   // The job moved on elsewhere (another tab, the run): show it as it is now.
   if (err && STALE.has(err.reason)) { ui.jobJson = null; setTimeout(refresh, 0); }
@@ -53,7 +92,7 @@ function fail(err) {
 
 async function act(method, path, body, onError) {
   ui.busy = true; ui.alert = null; render();
-  try { const j = await api(method, path, body); ui.busy = false; ui.menu = null; setJobData(j); render(); }
+  try { const j = await api(method, path, body); ui.busy = false; ui.menu = null; pushNext = true; setJobData(j); render(); }
   catch (err) { if (onError && onError(err) !== false) { ui.busy = false; render(); } else fail(err); }
 }
 
@@ -81,7 +120,7 @@ async function pickTarget(target, autoStart) {
   try {
     let next = await api("POST", `/jobs/${j.id}/target`, { target });
     if (autoStart && next.state === "ready" && !otherApps(next).length) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
-    ui.busy = false; ui.fresh = false; setJobData(next); render();
+    ui.busy = false; ui.fresh = false; pushNext = true; setJobData(next); render();
   } catch (err) { fail(err); }
 }
 
@@ -148,8 +187,9 @@ function render() {
   const sel = active && active.tagName === "INPUT" ? [active.selectionStart, active.selectionEnd] : null;
   shownAlerts = new Set();
   const [name, nodes] = screen(ui.job);
+  syncHistory(name);
   const out = nodes.filter(Boolean);
-  if (ui.alert) out.unshift(alertBox(ui.alert.kind, ui.alert.text));
+  if (ui.alert) out.unshift(alertBox(ui.alert.kind, ui.alert.text, ui.alert.desc, ui.alert.reason));
   app.replaceChildren(...out);
   seenAlerts = shownAlerts;
   const h1 = app.querySelector("h1");
@@ -172,12 +212,12 @@ function render() {
 }
 
 async function refresh() {
-  const id = hashParams().get("job");
+  const id = wantJob;
   if (!id) { ui.job = null; ui.jobJson = null; return render(); }
   if (ui.busy) return poll();
   try {
     const j = await api("GET", `/jobs/${id}`);
-    if (hashParams().get("job") !== id) return;
+    if (wantJob !== id) return;
     if (ui.alert && ui.alert.text === OFFLINE) ui.alert = null;
     setJobData(j);
   } catch (err) { fail(err); }
@@ -194,7 +234,6 @@ function poll() {
 
 document.addEventListener("click", (e) => { if (ui.menu && !e.target.closest(".menu")) { ui.menu = null; render(); } });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.menu) closeMenu(`menu:${ui.menu}`); });
-window.addEventListener("hashchange", () => { ui.fresh = false; ui.chat = false; ui.menu = null; ui.jobJson = null; ui.recent = null; refresh(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
 window.addEventListener("offline", () => { ui.alert = { kind: "bad", text: OFFLINE }; render(); });
 window.addEventListener("online", () => { if (ui.alert && ui.alert.text === OFFLINE) ui.alert = null; ui.jobJson = null; refresh(); });
@@ -212,9 +251,23 @@ async function account() {
   document.querySelector(".top").append(out);
 }
 
+// The logo is the start page, without the job (Recent upgrades has it).
+document.querySelector(".top .home").addEventListener("click", (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  if (!ui.upload) newBackup();
+});
+
 (function boot() {
-  const kept = sessionStorage.getItem("migrate-job");
-  if (!hashParams().get("job") && kept) setJob(kept);
+  // Back from the job a link or a reload opened goes to the start page, not off the tool.
+  const kept = sessionStorage.getItem("migrate-resume");
+  sessionStorage.removeItem("migrate-resume");
+  wantJob = hashParams().get("job") || kept || null;
+  if (wantJob && !(history.state && history.state.job === wantJob)) {
+    history.replaceState({ job: null, screen: "start" }, "", location.pathname);
+    pushNext = true;
+  }
+  fetch("/api/health").then((r) => r.json()).then((d) => { ui.support = d.support_url || null; if (ui.job) render(); }).catch(() => {});
   account();
   refresh();
 })();

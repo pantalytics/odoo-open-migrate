@@ -75,3 +75,67 @@ def test_the_ai_rate_limited_has_its_own_words():
     agent = {"busy": False, "reason": "ai_rate_limited", "detail": "the AI is busy"}
     shown = render(job(state="needs_fix", reason="hop_failed", ai=True, report={"agent": agent}))
     assert "The AI is busy right now, so there is no fix yet." in shown[0]["text"]
+
+
+def recent(**more) -> dict:
+    return (
+        job(state="needs_fix", reason="hop_failed", created_at="2026-12-21T10:02:00+00:00") | more
+    )
+
+
+def test_recent_upgrades_say_when_and_offer_remove_except_while_running():
+    rows = [recent(id="a"), recent(id="b", state="running"), recent(id="c", state="done")]
+    shown = render(None, ui={"recent": rows})[0]
+    assert shown["screen"] == "start"
+    assert shown["buttons"].count("Remove") == 2  # not for the running one
+    assert "21 Dec" in shown["text"] or "today" in shown["text"]
+    assert "Stopped" in shown["text"] and "Paused" not in shown["text"]  # no AI, no proposal
+    asking = render(None, ui={"recent": rows, "removing": "a"})[0]
+    assert "Remove for good" in asking["buttons"] and "Keep" in asking["buttons"]
+
+
+def test_the_backup_card_offers_another_backup():
+    for state in ("uploaded", "needs_code"):
+        apps = [
+            {
+                "module": "x_theme",
+                "kind": "other",
+                "state": "needs_code",
+                "source": "",
+                "detail": "",
+            }
+        ]
+        shown = render(job(state=state, apps=apps, targets=["19.0"]), ui={"menu": "change-target"})
+        assert "Choose another backup" in shown[0]["buttons"], state
+
+
+def test_code_reset_by_another_version_is_said_in_one_line():
+    apps = [
+        {"module": "x_quote", "kind": "other", "state": "needs_code", "source": "", "detail": ""}
+    ]
+    reset = {"code_reset": {"target": "19.0", "modules": ["x_quote"]}}
+    shown = render(job(state="needs_code", target="18.0", apps=apps, targets=[], report=reset))
+    assert "Your app code was for Odoo 19; add it again for Odoo 18." in shown[0]["text"]
+
+
+def test_get_help_only_with_a_support_link():
+    stopped = job(state="needs_fix", reason="hop_failed", runs=1)
+    assert "Get help" not in [a["text"] for a in render(stopped)[0]["links"]]
+    links = render(stopped, ui={"support": "https://help.example.com"})[0]["links"]
+    assert {"text": "Get help", "href": "https://help.example.com"} in links
+    assert links[0]["text"] == "Download log"  # still the main action
+
+
+def test_done_says_how_to_restore():
+    shown = render(job(state="done", report={"checks": []}))[0]["text"]
+    assert "How to restore it" in shown and "Upload backup" in shown
+
+
+def test_a_file_name_is_never_capitalised():
+    shown = render(
+        job(
+            reason="pack_failed",
+            **{"error": {"reason": "x", "detail": "notes.zip is odd", "hop": ""}},
+        )
+    )
+    assert "notes.zip is odd." in shown[0]["text"]

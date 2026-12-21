@@ -51,6 +51,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
 | `odoo_open_migrate/agent.py` | The AI that proposes one fix per failed hop and answers the chat; read-only tools, cost cap per job |
 | `odoo_open_migrate/agentsteps.py` | The pipeline's agent steps: its proposal and the chat, with its cost and turns copied onto the saved job |
+| `odoo_open_migrate/uploadsteps.py` | The upload (a zip in, read, a job made; at most 3 open jobs a person) and removing a job |
 | `odoo_open_migrate/pipeline.py` | The orchestration: upload, target, code per app, the run in a thread, pause on a failed hop, the agent's proposal, approve and rerun from the hop's snapshot, pack |
 | `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |

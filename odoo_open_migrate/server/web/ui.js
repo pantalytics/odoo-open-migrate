@@ -6,7 +6,7 @@
 const ui = {
   job: null, jobJson: null, busy: false, alert: null, upload: null, fresh: false,
   menu: null, menuFocus: false, focusNext: null, chat: false, dialog: false, downloading: false,
-  folds: {}, logs: {}, drafts: {}, rowError: {}, recent: null,
+  folds: {}, logs: {}, drafts: {}, rowError: {}, recent: null, removing: null, support: null,
 };
 
 // -- elements ----------------------------------------------------------------------
@@ -46,7 +46,20 @@ const odoo = (v) => `Odoo\u00a0${major(v)}`;
 const hopWords = (hop) => { const [a, b] = String(hop).split(" to "); return `Odoo\u00a0${major(a)} to\u00a0${major(b)}`; };
 const edition = (e) => (e === "enterprise" ? "Enterprise" : "Community");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const sentence = (s) => { s = String(s || "").trim(); if (!s) return s; s = s[0].toUpperCase() + s.slice(1); return /[.!?]$/.test(s) ? s : s + "."; };
+// A sentence starts with a capital, but a file or module name is kept as it is (notes.zip, x_theme).
+const sentence = (s) => {
+  s = String(s || "").trim();
+  if (!s) return s;
+  if (/^[a-z]+[\s,:;]/.test(s + " ")) s = s[0].toUpperCase() + s.slice(1);
+  return /[.!?]$/.test(s) ? s : s + ".";
+};
+// When a job was started: "today 14:02", else "21 Dec".
+function started(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  if (d.toDateString() === new Date().toDateString()) return `today ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
 const journey = (j) => (j.target ? `${odoo(j.source)} to ${major(j.target)}` : `${odoo(j.source)} ${edition(j.edition)}`);
 
 function size(bytes) {
@@ -161,12 +174,12 @@ function fold(id, title, body, onOpen) {
 // role=alert only the first time an error shows, so a render does not read it again.
 let seenAlerts = new Set();
 let shownAlerts = new Set();
-function alertBox(kind, title, desc) {
+function alertBox(kind, title, desc, reason) {
   const name = { ok: "check", warn: "pause", bad: "cross" }[kind];
   const key = `${kind}:${title}:${desc || ""}`;
   shownAlerts.add(key);
   const role = kind === "bad" && !seenAlerts.has(key) ? "alert" : null;
-  return h("div", { class: `alert alert-${kind}`, role },
+  return h("div", { class: `alert alert-${kind}`, role, "data-reason": reason || null },
     icon(name, 16, `ico-${kind}`, 2.4),
     h("div", { class: "text" }, h("span", { class: "title" }, title), desc ? h("span", { class: "desc" }, desc) : null));
 }
@@ -183,7 +196,11 @@ const STATE_BADGE = {
   uploaded: ["warn", "Pick a version"], needs_code: ["warn", "Needs code"], ready: ["warn", "Ready to start"],
   running: ["", "Upgrading"], needs_fix: ["warn", "Paused"], done: ["ok", "Done"], failed: ["bad", "Failed"], gave_up: ["bad", "Stopped"],
 };
-const stateBadge = (state) => badge(...(STATE_BADGE[state] || ["", state]));
+// A job paused with no fix to offer and no AI to ask has stopped, as far as the person is concerned.
+function stateBadge(j) {
+  if (j.state === "needs_fix" && !j.proposal && !j.ai) return badge("bad", "Stopped");
+  return badge(...(STATE_BADGE[j.state] || ["", j.state]));
+}
 
 function pickFile(accept, then) {
   const input = h("input", { type: "file", accept, hidden: true, onchange: () => input.files[0] && then(input.files[0]) });
