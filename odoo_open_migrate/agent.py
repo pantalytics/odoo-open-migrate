@@ -14,7 +14,7 @@ Refusals are `AgentError` with a fixed reason: `no_ai_key`, `ai_cap`,
 `ai_steps` (the tool calls are spent), `ai_refused` (the model declined),
 `ai_cut_off` (the answer hit its length limit), and what the API answered:
 `ai_key_refused` (the key is not accepted), `ai_model_unknown`,
-`ai_bad_request`, `ai_busy` (rate limited), `ai_unreachable` (no answer in
+`ai_bad_request`, `ai_rate_limited` (rate limited), `ai_unreachable` (no answer in
 time, or another API error).
 
 Every tool call is logged on the job it works on, in `report.agent.calls`.
@@ -223,7 +223,7 @@ API_ERRORS = (
     (anthropic.AuthenticationError, "ai_key_refused", "the AI key was not accepted"),
     (anthropic.NotFoundError, "ai_model_unknown", "the AI model is not known to the API"),
     (anthropic.BadRequestError, "ai_bad_request", "the AI API refused the request"),
-    (anthropic.RateLimitError, "ai_busy", "the AI is busy; ask again in a minute"),
+    (anthropic.RateLimitError, "ai_rate_limited", "the AI is busy; ask again in a minute"),
     (anthropic.APIConnectionError, "ai_unreachable", "the AI did not answer in time"),
 )
 

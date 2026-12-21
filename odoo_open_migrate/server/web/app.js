@@ -35,7 +35,7 @@ function setJobData(j) {
   const json = JSON.stringify(j);
   if (json === ui.jobJson) return poll();
   milestones(ui.job, j);
-  if (ui.job && ui.job.state !== j.state) { ui.menu = null; ui.chat = false; }
+  if (ui.job && ui.job.state !== j.state) { ui.menu = null; ui.chat = false; ui.logs = {}; }
   if (!ui.job || ui.job.id !== j.id) { ui.folds = {}; ui.rowError = {}; ui.drafts = {}; }
   ui.job = j; ui.jobJson = json;
   render();

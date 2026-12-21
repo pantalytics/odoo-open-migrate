@@ -4,14 +4,12 @@
 
 const otherApps = (j) => j.apps.filter((a) => a.kind !== "oca");
 const UPLOAD_STOPS = new Set(["enterprise_not_yet", "saas_series", "too_old", "too_new", "no_filestore"]);
-const RETRYABLE = new Set(["worker_restarted", "oca_fetch_failed", "pypi_unreachable", "ai_unreachable", "ai_busy", "no_disk"]);
-const retryable = (err) => (typeof err.retryable === "boolean" ? err.retryable : RETRYABLE.has(err.reason));
 
 const AI_REASON = {
   ai_key_refused: "The AI key was refused, so the AI cannot look for a fix.",
   ai_model_unknown: "The AI model is not available, so the AI cannot look for a fix.",
   ai_unreachable: "The AI did not answer, so there is no fix yet.",
-  ai_busy: "The AI is busy right now, so there is no fix yet.",
+  ai_rate_limited: "The AI is busy right now, so there is no fix yet.",
 };
 const STOP_TITLE = {
   enterprise_not_yet: "Enterprise backup", saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
@@ -29,12 +27,13 @@ function newBackup() {
 }
 
 function logLink(j, kind = "primary") {
-  return h("a", { class: `btn btn-${kind}`, href: `/api/jobs/${j.id}/log`, download: `${stem(j.filename)}-log.txt`, "data-focus": "download-log" }, "Download log");
+  return h("a", { class: `btn btn-${kind}`, href: `/api/jobs/${j.id}/log?lines=2000`, download: `${stem(j.filename)}-log.txt`, "data-focus": "download-log" }, "Download log");
 }
 
 // The log, fetched when the fold opens (GET /log), the error's last lines until then.
+// Keyed by the hop's run, so a retry or a rerun shows its own log, not the one before.
 function logFold(j) {
-  const key = `${j.id}:${j.state}:${j.hop}`;
+  const key = `${j.id}:${j.hop}:${(j.report.hops || []).length}`;
   const text = ui.logs[key];
   const load = async () => {
     if (ui.logs[key] !== undefined) return;
@@ -241,19 +240,31 @@ function screenFix(j) {
 
 // -- 6. done, and the ends that are not ---------------------------------------------
 
+// ok null: a check v1 does not run ("not run in v1"), or one that ran and did not finish.
+const NOT_IN_V1 = "not run in v1";
+const CHECK_DETAIL = { check_timeout: "Took too long to finish" };
+const notFinished = (c) => c.ok === null && c.detail !== NOT_IN_V1;
+const checkDetail = (c) => (c.ok === false || notFinished(c)) && c.detail ? CHECK_DETAIL[c.detail] || sentence(c.detail) : null;
+
 function checksTitle(checks) {
   const passed = checks.filter((c) => c.ok === true).length;
   const failed = checks.filter((c) => c.ok === false).length;
-  const notRun = checks.filter((c) => c.ok === null).length;
-  return [`${passed} of ${checks.length} checks passed`, failed ? `${failed} failed` : null, notRun ? `${notRun} not run` : null].filter(Boolean).join(", ");
+  const unfinished = checks.filter(notFinished).length;
+  const notRun = checks.filter((c) => c.ok === null && !notFinished(c)).length;
+  return [`${passed} of ${checks.length} checks passed`, failed ? `${failed} failed` : null,
+    unfinished ? `${unfinished} not finished` : null, notRun ? `${notRun} not run` : null].filter(Boolean).join(", ");
+}
+
+function checkBadge(c) {
+  if (c.ok === null) return badge("", notFinished(c) ? "Not finished" : "Not run");
+  return badge(c.ok ? "ok" : "bad", c.ok ? "Passed" : "Failed");
 }
 
 function screenDone(j) {
   const checks = j.report.checks || [];
   const leftOut = otherApps(j).filter((a) => a.state === "left_out");
   const rows = [
-    ...checks.map((c) => h("li", {}, h("span", { class: "what" }, h("b", {}, c.name), c.ok === false && c.detail ? h("span", {}, sentence(c.detail)) : null),
-      c.ok === null ? badge("", "Not run") : badge(c.ok ? "ok" : "bad", c.ok ? "Passed" : "Failed"))),
+    ...checks.map((c) => h("li", {}, h("span", { class: "what" }, h("b", {}, c.name), checkDetail(c) ? h("span", {}, checkDetail(c)) : null), checkBadge(c))),
     ...leftOut.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, "Left out of the upgrade")), badge("", "Left out"))),
   ];
   const label = `Download ${odoo(j.target)} backup`;
@@ -273,15 +284,17 @@ function screenEnd(j) {
   const hop = err.hop || j.hop;
   const tries = (j.tries || {})[hop] || 0;
   const title = j.state === "gave_up" ? `${plural(tries || 5, "fix", "fixes")} did not help` : STOP_TITLE[err.reason] || (hop ? `Stopped at ${hopWords(hop)}` : "Stopped");
-  const hasLog = !atUpload && Boolean(hop || err.log_tail || (j.report.hops || []).length);
-  const retry = j.state === "failed" && retryable(err);
+  // A log to download only once a hop ran; before that, at most the error's last lines.
+  const hasLog = !atUpload && (j.report.hops || []).length > 0;
+  const tail = !atUpload && !hasLog && err.log_tail ? fold("log", "Show the log", h("pre", {}, err.log_tail)) : null;
+  const retry = j.state === "failed" && j.retryable === true;
   const main = retry ? btn("retry", "Try again", () => act("POST", `/jobs/${j.id}/retry`)) : hasLog ? logLink(j) : null;
   return [
     h("h1", { tabindex: "-1" }, atUpload ? "This backup cannot be upgraded yet" : "Upgrade stopped"),
     fileRow(j.filename, j.target ? `${odoo(j.source)} to ${major(j.target)}` : appsSub(j)),
     alertBox("bad", title, sentence(err.detail) || null),
     h("div", { class: "row-actions" }, main, btn("another", "Upload another backup", newBackup, { kind: main ? "outline" : "primary" })),
-    hasLog ? logFold(j) : null,
+    hasLog ? logFold(j) : tail,
   ];
 }
 
