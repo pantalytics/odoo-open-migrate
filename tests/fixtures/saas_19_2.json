@@ -1,0 +1,2 @@
+{"odoo_dump": "1", "db_name": "demo", "version": "saas~19.2+e", "version_info": [19, 2, 0, "final", 0, "e"], "major_version": "saas~19.2", "pg_version": "16.0",
+ "modules": {"base": "saas~19.2.1.3", "web_enterprise": "saas~19.2.1.0"}}
