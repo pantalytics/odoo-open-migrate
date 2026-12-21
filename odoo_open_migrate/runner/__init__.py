@@ -1,0 +1,64 @@
+"""Where the hops run. The pipeline talks to a `Runner` and nothing else.
+
+`docker.py` runs Odoo's official images with OpenUpgrade in Docker on the
+worker. `fake.py` pretends, for tests and for the tool's screens.
+
+Databases: `ref` is the backup as restored, never touched again (the
+reference for the quality checks). `work` is the copy that is upgraded.
+Before each hop the runner snapshots `work` as `snap_<n>`, so a hop can be
+run again from where it started.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from ..recipe import Fix
+
+
+@dataclass
+class HopResult:
+    ok: bool
+    seconds: float
+    log: Path  # the full log, on the job's disk
+    error_tail: str = ""  # the last error lines, redacted, when not ok
+
+
+class Runner(Protocol):
+    def restore(self, job_dir: Path, backup_zip: Path) -> None:
+        """Load the zip into `ref` and `work`, the filestore beside them. Raises RunError."""
+
+    def snapshot(self, job_dir: Path, n: int) -> None:
+        """Copy `work` (database and filestore) to snapshot n."""
+
+    def rollback(self, job_dir: Path, n: int) -> None:
+        """Put snapshot n back as `work`."""
+
+    def hop(
+        self,
+        job_dir: Path,
+        hop: tuple[str, str],
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        addons: list[Path],
+        neutralize: bool,
+    ) -> HopResult:
+        """Run one hop on `work`: pre fixes, OpenUpgrade, post fixes."""
+
+    def query(self, job_dir: Path, db: str, sql: str, limit: int = 50) -> list[dict]:
+        """Read-only SQL on `ref` or `work`, at most `limit` rows."""
+
+    def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
+        """Write `work` as an Odoo backup zip for `version`."""
+
+    def cleanup(self, job_dir: Path) -> None:
+        """Drop every database and container of this job."""
+
+
+class RunError(Exception):
+    """A step of the runner failed. `reason` is a fixed word."""
+
+    def __init__(self, reason: str, detail: str):
+        super().__init__(f"{reason}: {detail}")
+        self.reason = reason
+        self.detail = detail
