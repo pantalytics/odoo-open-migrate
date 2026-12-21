@@ -25,10 +25,18 @@ result back as a new backup. Its disk goes with the server.
 ## The input: an Odoo backup zip
 
 Odoo's own format, as the Database Manager's Backup (zip, includes
-filestore) writes it, and as Cloudpepper and Odoo.sh hand it out:
-`dump.sql`, `filestore/`, `manifest.json` at the top of the zip. The
-manifest's `version` / `major_version` say the series; `modules` lists every
-installed module. Nothing else is read before the upgrade starts.
+filestore) writes it: `dump.sql`, `filestore/`, `manifest.json` at the top
+of the zip. The manifest's `version` / `major_version` say the series;
+`modules` lists every installed module. Nothing else is read before the
+upgrade starts.
+
+A zip with `dump.sql` and no `manifest.json` is read too. Cloudpepper's
+download is that shape (measured 2026-12-21 on a 19.0 Community download).
+Then the dump is streamed up to the end of its
+`COPY public.ir_module_module` block (plain SQL, columns found by name):
+the installed modules with their `latest_version`, and the series from
+`base`'s. Whether Odoo.sh's download carries a manifest is not measured;
+either shape is read. See docs/spikes/backup_formats.md.
 
 ## Command line (built)
 
@@ -91,11 +99,13 @@ sentence beside it.
 | Reason | When | Where |
 |---|---|---|
 | `not_a_zip` | The file is not a zip, or its directory cannot be read | refused (exit 2) |
-| `no_manifest` | No `manifest.json` at the top | refused |
+| `no_manifest` | No `manifest.json` at the top, and no `dump.sql` or no `ir_module_module` table in it | refused |
 | `no_dump` | No `dump.sql` at the top (a `.dump` custom-format backup is not this format) | refused |
+| `dump_custom_format` | No `manifest.json`, and `dump.sql` is in pg_dump's custom format (starts with `PGDMP`), not plain SQL | refused |
+| `dump_unreadable` | No `manifest.json`, and the module table in `dump.sql` cannot be read: damaged, not UTF-8, cut off, a row that does not fit its header, a column missing, or a line over 8 MiB | refused |
 | `manifest_unreadable` | `manifest.json` is not a JSON object, or cannot be read from the zip (encrypted, damaged, a compression we cannot unpack) | refused |
-| `no_modules` | The manifest lists no installed modules | refused |
-| `version_unknown` | The manifest names no version we can read | refused |
+| `no_modules` | The manifest (or dump.sql's module table) lists no installed modules | refused |
+| `version_unknown` | The manifest names no version we can read, or dump.sql has no installed `base` with one | refused |
 | `bad_module_name` | The manifest lists a module name that is not one of Odoo's (lower-case letters, digits and `_` only) | refused |
 | `too_many_modules` | The manifest lists more than 5000 modules | refused |
 | `no_filestore` | No `filestore/` folder: attachments and images would not come | stop (exit 1) |
