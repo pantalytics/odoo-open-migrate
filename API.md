@@ -217,7 +217,10 @@ A failure a retry can cure (`oca_fetch_failed`, `openupgrade_fetch_failed`,
 `restore_failed`) has `retryable: true` on the job, and
 `POST /api/jobs/{id}/retry` takes it: back to `ready` (start again), or,
 when a hop had passed and the worker did not restart since, `running`
-again from the last snapshot. A run that cannot get an
+again from where it broke (`report.snapshots_kept` says how: `snapshot`
+takes the snapshot that broke again, `rollback` goes back to the snapshot
+of the hop that broke, `finish` only checks and packs again when every hop
+had passed). A broken rollback keeps nothing: its retry starts afresh. A run that cannot get an
 app's code ends `failed` before the restore: `oca_fetch_failed` (the OCA
 release on PyPI could not be fetched or checked; the code is fetched when
 the run starts, not when the target is picked) or `code_missing` (an app
@@ -277,12 +280,14 @@ The job, as `GET /api/jobs/{id}` answers it:
 at. `report.agent.busy` is true while the AI is still looking; on a failed
 look it has `reason` and `detail` (`ai_cap`, `ai_steps`, `ai_refused`,
 `ai_cut_off`, `ai_key_refused`, `ai_model_unknown`, `ai_bad_request`,
-`ai_busy`, `ai_unreachable`). `report.agent.calls` logs every tool call
-the AI made (`tool`, the `sql` or `hop`, `is_error`; never the rows).
+`ai_rate_limited` (the AI API is rate limiting us), `ai_unreachable`).
+`report.agent.calls` logs every tool call the AI made (`tool`, the `sql`
+or `hop`, `is_error`; never the rows).
 `report.approvals` says who said yes to which fix: `door` is `screen` (a
 session, or local use), `api` (a bearer token) or `mcp`, `sub` the person.
 `retryable` is true on a `failed` job that `retry` takes. `checks` is the
-quality test (docs/plan.md section 5); `ok: null` means not run.
+quality test (docs/plan.md section 5); `ok: null` means not run
+(`detail` "not run in v1") or not finished (`detail` `check_timeout`).
 
 ### MCP tools (streamable HTTP at `/mcp`)
 

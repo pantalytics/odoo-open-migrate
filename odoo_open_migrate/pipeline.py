@@ -266,6 +266,7 @@ class Pipeline(RunSteps, AgentSteps):
                 shutil.rmtree(self.job_dir(job_id) / "code", ignore_errors=True)
             job.target, job.hops, job.apps = f"{want}.0", hops, apps
             job.report["not_analysed"] = not_analysed
+            self._leave_out_fixes(job)
             self._code_state(job)
             return self.store.save(job)
 
@@ -339,12 +340,24 @@ class Pipeline(RunSteps, AgentSteps):
             job.error = None
             job.report["run_seconds"] = 0.0
             self.store.save(job)
-        self._spawn(job_id, 0, restore=True)
+        self._spawn(job_id, 0, "restore")
         return job
 
     def _leave_out_fixes(self, job: Job) -> None:
-        """An app left out is uninstalled before the first hop: a fix by the person."""
+        """An app left out is uninstalled before the first hop: a fix by the person.
+
+        Rebuilt from the apps as they are now on every start and target change, so
+        an app given its code after a retry or another target is not uninstalled.
+        """
         recipe = self.store.recipe(job.id)
+        out = {a.module for a in job.apps if a.state == "left_out"}
+        first = job.hops[0] if job.hops else ""
+        recipe.fixes = [
+            f
+            for f in recipe.fixes
+            if not (f.by == "person" and f.kind == "uninstall")
+            or (f.body in out and f.hop == first)
+        ]
         have = {(f.kind, f.body) for f in recipe.fixes}
         for app in job.apps:
             if app.state == "left_out" and ("uninstall", app.module) not in have:
@@ -360,28 +373,6 @@ class Pipeline(RunSteps, AgentSteps):
                 )
                 recipe.approve(fix.id)
         self._save_recipe(job, recipe)
-
-    def retry(self, job_id: str) -> Job:
-        """A run that failed for a reason a retry can cure: on from the last snapshot when
-        one was kept, else back to `ready` for a fresh start."""
-        with self.lock(job_id):
-            job = self._job(job_id, "failed")
-            reason = job.error.reason if job.error else ""
-            if reason not in RETRYABLE:
-                raise PipelineError(
-                    "not_retryable", "This failure does not go away by trying again."
-                )
-            kept = job.report.pop("snapshots_kept", False) and job.done_hops
-            job.error = None
-            if kept:
-                n = len(job.done_hops)
-                job.state, job.hop = "running", job.hops[n]
-            else:
-                job.state, job.hop, job.done_hops = "ready", "", []
-            self.store.save(job)
-        if kept:
-            self._spawn(job_id, n)
-        return job
 
     # -- 5. fixes and the chat ---------------------------------------------------
 
@@ -433,7 +424,7 @@ class Pipeline(RunSteps, AgentSteps):
             job.error = None
             self._agent_state(job, busy=False)
             self.store.save(job)
-        self._spawn(job_id, n)
+        self._spawn(job_id, n, "rollback")
         return job
 
     def reject(self, job_id: str, fix_id: str) -> Job:
