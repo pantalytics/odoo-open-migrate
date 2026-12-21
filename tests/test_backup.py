@@ -45,6 +45,17 @@ def test_version_info_is_the_last_resort(make_zip, manifest):
         ({"raw": "[]"}, "manifest_unreadable"),
         ({"raw": json.dumps({"version": "16.0", "modules": {}})}, "no_modules"),
         ({"raw": json.dumps({"modules": {"base": "1"}})}, "version_unknown"),
+        ({"raw": json.dumps({"version": "16.0", "modules": {"../x": "1"}})}, "bad_module_name"),
+        ({"raw": json.dumps({"version": "16.0", "modules": {"Sale": "1"}})}, "bad_module_name"),
+        ({"raw": json.dumps({"version": "16.0", "modules": {"a/b": "1"}})}, "bad_module_name"),
+        (
+            {
+                "raw": json.dumps(
+                    {"version": "16.0", "modules": {f"m{i}": "1" for i in range(5001)}}
+                )
+            },
+            "too_many_modules",
+        ),
     ],
 )
 def test_refusals_have_their_own_reason(make_zip, kwargs, reason):
@@ -108,3 +119,14 @@ def test_a_zip_with_a_broken_directory_is_not_a_zip(tmp_path):
     with pytest.raises(Refused) as exc:
         read(path)
     assert exc.value.reason == "not_a_zip"
+
+
+def test_a_refusal_names_the_file_as_the_person_calls_it(tmp_path):
+    path = tmp_path / "backup.zip"
+    path.write_bytes(b"not a zip")
+    with pytest.raises(Refused) as exc:
+        read(path, "october.zip")
+    assert exc.value.detail == "october.zip is not a zip file"
+    with pytest.raises(Refused) as exc:
+        read(path)
+    assert exc.value.detail == "the file is not a zip file"

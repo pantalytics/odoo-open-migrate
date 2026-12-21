@@ -73,8 +73,9 @@ def http_get(url: str, limit: int) -> bytes:
     return data
 
 
-def wheel_link(module: str, version: str, get: Get = http_get) -> tuple[str, str]:
+def wheel_link(module: str, version: str, get: Get | None = None) -> tuple[str, str]:
     """(download URL, SHA-256) of the release's wheel, from PyPI's JSON."""
+    get = get or http_get
     name = package(module)
     raw = get(RELEASE_URL.format(name=name, version=version), MAX_JSON_BYTES)
     try:
@@ -118,8 +119,13 @@ def unpack(wheel: bytes, module: str, into: Path) -> Path:
     return into / "odoo" / "addons" / module
 
 
-def fetch(job_dir: Path, app: App, target: str, get: Get = http_get) -> App:
-    """Put the OCA release of `app` in the job's code folder. Raises FetchFailed."""
+def fetch(job_dir: Path, app: App, target: str, get: Get | None = None) -> App:
+    """Put the OCA release of `app` in the job's code folder. Raises FetchFailed.
+
+    `get` is `http_get` unless given (looked up at the call, so a test can
+    replace the network edge).
+    """
+    get = get or http_get
     url, digest = wheel_link(app.module, app.version, get)
     wheel = get(url, MAX_WHEEL_BYTES)
     if hashlib.sha256(wheel).hexdigest() != digest:

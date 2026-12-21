@@ -11,8 +11,9 @@ The check reads `__manifest__.py` with `ast.literal_eval` and never runs it.
 Every refusal is a `CodeRefused` with a fixed reason:
 
 - `not_a_zip`, `unsafe_code` (an absolute path, `..` or a symlink),
-  `too_big` (over 200 MB unpacked)
-- `not_github`, `clone_failed`, `no_git`
+  `too_big` (over 200 MB, packed or unpacked)
+- `not_github` (a GitHub link may leave out `https://` or say `http://`; any
+  other host is refused), `clone_failed`, `no_git`
 - `not_a_module` (no `__manifest__.py`), `manifest_unreadable`,
   `wrong_version`, `module_missing` (a module, but not this one)
 """
@@ -29,6 +30,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 from .job import App
 
@@ -98,6 +100,10 @@ def verify(folder: Path, module: str, target: str) -> str:
 def _place(job_dir: Path, module: str, folder: Path) -> Path:
     """Move a verified module folder to its place, replacing code given before."""
     dest = code_dir(job_dir, module)
+    root = (Path(job_dir) / "code").resolve()
+    where = dest.resolve()
+    if where == root or not where.is_relative_to(root):
+        raise CodeRefused("unsafe_code", f"{module} is not a name the code folder can take")
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
@@ -151,12 +157,18 @@ def _extract(zf: zipfile.ZipFile, members: list[zipfile.ZipInfo], into: Path) ->
                 out.write(chunk)
 
 
-def from_zip(job_dir: Path, app: App, data: bytes, target: str) -> App:
-    """Take the app's code from an uploaded zip. Raises `CodeRefused`."""
+def from_zip(job_dir: Path, app: App, data: bytes | BinaryIO, target: str) -> App:
+    """Take the app's code from an uploaded zip (bytes, or a seekable file). Raises
+    `CodeRefused`; a zip over 200 MB is refused before it is opened."""
+    source = io.BytesIO(data) if isinstance(data, bytes | bytearray) else data
+    size = source.seek(0, io.SEEK_END)
+    source.seek(0)
+    if size > MAX_BYTES:
+        raise CodeRefused("too_big", "the zip is larger than 200 MB")
     work = _workspace(job_dir)
     try:
         try:
-            zf = zipfile.ZipFile(io.BytesIO(data))
+            zf = zipfile.ZipFile(source)
         except zipfile.BadZipFile:
             raise CodeRefused("not_a_zip", "the upload is not a zip file") from None
         with zf:
@@ -176,8 +188,12 @@ def from_zip(job_dir: Path, app: App, data: bytes, target: str) -> App:
 
 
 def parse_github(url: str, target: str) -> tuple[str, str, str]:
-    """(owner, repo, branch) from a github.com URL; the branch defaults to the target."""
-    match = _GITHUB.match(url.strip())
+    """(owner, repo, branch) from a github.com URL; the branch defaults to the target.
+
+    `http://github.com/...`, `github.com/...` and `www.github.com` are read as
+    `https://github.com/...`; a trailing slash is dropped.
+    """
+    match = _GITHUB.match(normalise_github(url))
     if not match:
         raise CodeRefused(
             "not_github",
@@ -188,6 +204,16 @@ def parse_github(url: str, target: str) -> tuple[str, str, str]:
     if not _BRANCH.match(branch) or ".." in branch:
         raise CodeRefused("not_github", f"{branch} is not a branch name we accept")
     return match.group("owner"), match.group("repo"), branch
+
+
+def normalise_github(url: str) -> str:
+    text = url.strip().rstrip("/")
+    text = re.sub(r"^http://", "https://", text, flags=re.IGNORECASE)
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", text, flags=re.IGNORECASE):
+        text = "https://" + text
+    return re.sub(
+        r"^https://(www\.)?github\.com/", "https://github.com/", text, flags=re.IGNORECASE
+    )
 
 
 def _check_tree(folder: Path) -> None:

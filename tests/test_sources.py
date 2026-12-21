@@ -110,6 +110,31 @@ def test_zip_too_big(tmp_path, monkeypatch):
     assert refused(from_zip, tmp_path, APP, data, "19.0").reason == "too_big"
 
 
+def test_zip_from_a_file_object(tmp_path):
+    data = zip_of({"my_app/__manifest__.py": manifest()})
+    path = tmp_path / "up.zip"
+    path.write_bytes(data)
+    with path.open("rb") as fh:
+        app = from_zip(tmp_path, APP, fh, "19.0")
+    assert app.state == "found"
+    assert (code_dir(tmp_path, "my_app") / "my_app" / "__manifest__.py").is_file()
+
+
+def test_a_packed_zip_over_the_cap_is_refused_before_it_is_opened(tmp_path, monkeypatch):
+    monkeypatch.setattr("odoo_open_migrate.sources.MAX_BYTES", 100)
+    # not even a zip: the size is checked first, so this is too_big, not not_a_zip
+    assert refused(from_zip, tmp_path, APP, io.BytesIO(b"x" * 101), "19.0").reason == "too_big"
+
+
+def test_code_lands_only_under_the_code_folder(tmp_path):
+    from odoo_open_migrate.sources import _place
+
+    folder = tmp_path / "work" / "x"
+    folder.mkdir(parents=True)
+    for bad in ("..", "../../etc", ""):
+        assert refused(_place, tmp_path, bad, folder).reason == "unsafe_code"
+
+
 # GitHub -------------------------------------------------------------------
 
 
@@ -177,8 +202,9 @@ def test_parse_github(url, branch):
 @pytest.mark.parametrize(
     "url",
     [
-        "http://github.com/o/r",
         "https://gitlab.com/o/r",
+        "gitlab.com/o/r",
+        "http://github.com.evil.example/o/r",
         "git@github.com:o/r.git",
         "https://github.com/o",
         "https://github.com/o/r@-upload-pack=x",
@@ -190,6 +216,20 @@ def test_only_github_https(tmp_path, url):
     git = FakeGit({})
     assert refused(from_github, tmp_path, APP, url, "19.0", git=git).reason == "not_github"
     assert git.calls == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://github.com/o/r",
+        "github.com/o/r",
+        "www.github.com/o/r/",
+        "HTTPS://GitHub.com/o/r",
+        "https://github.com/o/r/",
+    ],
+)
+def test_github_links_without_https_are_read_as_https(url):
+    assert parse_github(url, "19.0") == ("o", "r", "19.0")
 
 
 def test_clone_failed_says_public_only(tmp_path):

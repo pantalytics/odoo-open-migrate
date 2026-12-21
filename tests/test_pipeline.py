@@ -1,7 +1,6 @@
 import io
 import json
 import shutil
-import sys
 import zipfile
 
 import pytest
@@ -9,6 +8,7 @@ from engine_fakes import Agent, backup_zip, install, module_zip
 
 import odoo_open_migrate.hops as hops_mod
 import odoo_open_migrate.pipeline as pipeline_mod
+import odoo_open_migrate.runsteps as runsteps_mod
 from odoo_open_migrate.job import MAX_FIXES_PER_HOP, JobStore
 from odoo_open_migrate.pipeline import Pipeline, PipelineError
 from odoo_open_migrate.runner.fake import FakeRunner
@@ -136,7 +136,10 @@ def test_a_failed_hop_pauses_the_agent_proposes_a_yes_reruns_from_its_snapshot(m
     assert agent.seen and "x_old_ref" in agent.seen[0]
     view = p.view(job.id)
     assert view["proposal"]["why"] == "Add the missing column back."
-    assert view["report"]["agent"] == {"busy": False}
+    assert view["report"]["agent"] == {
+        "busy": False,
+        "calls": [{"tool": "read_log", "hop": "17.0 to 18.0", "is_error": False}],
+    }
 
     p.approve(job.id, view["proposal"]["id"])
     job = p.wait(job.id)
@@ -236,7 +239,6 @@ def test_a_fix_the_person_asks_for_in_the_chat_becomes_the_proposal(make):
     p.wait(job.id)
     assert p.view(job.id)["proposal"] is None
     assert p.chat(job.id, "Please fix it.") == "Add the missing column back. Shall I?"
-    assert agent.last_fix is None
     proposal = p.view(job.id)["proposal"]
     assert (proposal["hop"], proposal["by"], proposal["approved"]) == (
         "16.0 to 17.0",
@@ -270,7 +272,7 @@ def test_a_backup_over_the_size_cap_is_refused_while_it_streams(make, tmp_path, 
 def test_set_target_names_pypi_and_no_way_refusals(make, monkeypatch):
     p = make()
     job = p.upload("acme.zip", backup_zip())
-    sorter = sys.modules["odoo_open_migrate.modules"]
+    sorter = pipeline_mod.modules_mod
 
     def down(*_args):
         raise sorter.Unreachable("pypi_unreachable", "could not ask PyPI")
@@ -323,7 +325,7 @@ def test_the_run_fetches_oca_apps_before_the_restore(make):
 
 
 def test_an_oca_app_that_cannot_be_fetched_fails_the_run_with_its_reason(make, monkeypatch):
-    oca = sys.modules["odoo_open_migrate.oca"]
+    oca = runsteps_mod.oca_mod
 
     def fails(job_dir, app, target):
         raise oca.FetchFailed(f"PyPI has no wheel for {app.module}")

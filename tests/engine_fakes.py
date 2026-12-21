@@ -6,11 +6,13 @@ so the pipeline is tested against the contract, not against an implementation.
 
 import io
 import json
-import sys
 import types
 import zipfile
 from dataclasses import replace
 
+import odoo_open_migrate.pipeline as pipeline_mod
+import odoo_open_migrate.runsteps as runsteps_mod
+from odoo_open_migrate.agent import log_call
 from odoo_open_migrate.job import App
 from odoo_open_migrate.recipe import Fix
 
@@ -80,7 +82,7 @@ def odoo_modules_not_analysed(modules, source, target):
 
 
 def from_zip(job_dir, app, data, target):
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+    with zipfile.ZipFile(io.BytesIO(data) if isinstance(data, bytes) else data) as zf:
         if f"{app.module}/__manifest__.py" not in zf.namelist():
             raise CodeRefused("module_missing", f"the zip has no {app.module} folder")
         zf.extractall(job_dir / "code" / app.module)  # <code>/<module>/<module>, as sources
@@ -142,7 +144,6 @@ class Agent:
         self.propose_none = propose_none
         self.fix_in_chat = fix_in_chat
         self.seen: list[str] = []
-        self.last_fix = None
 
     def _fix(self, job):
         return Fix(
@@ -155,6 +156,7 @@ class Agent:
 
     def propose(self, job, tools):
         self.seen.append(tools.read_log(job.hop, 20))
+        log_call(job, "read_log", {"hop": job.hop}, False)
         job.ai_cost_eur += self.COST
         if self.propose_none:
             job.chat.append({"role": "ai", "text": "I found nothing to fix."})
@@ -163,20 +165,22 @@ class Agent:
         return self._fix(job)
 
     def answer(self, job, text, tools):
-        self.last_fix = None
-        rows = tools.query("work", "SELECT count(*) FROM res_partner")
+        sql = "SELECT count(*) FROM res_partner"
+        rows = tools.query("work", sql)
+        log_call(job, "query", {"sql": sql}, False)
         job.ai_cost_eur += self.COST
         job.chat.append({"role": "person", "text": text})
         reply = f"I looked at {len(rows)} row(s). {text}"
+        fix = None
         if self.fix_in_chat:
-            self.last_fix = self._fix(job)
-            reply = self.last_fix.why + " Shall I?"
+            fix = self._fix(job)
+            reply = fix.why + " Shall I?"
         job.chat.append({"role": "ai", "text": reply})
-        return reply
+        return reply, fix
 
 
 def install(monkeypatch):
-    """Put the stand-ins where the pipeline imports them from."""
+    """Put the stand-ins where the pipeline and its run steps use them."""
     for name, attrs in {
         "modules": {
             "sort_apps": sort_apps,
@@ -194,4 +198,6 @@ def install(monkeypatch):
     }.items():
         module = types.ModuleType(f"odoo_open_migrate.{name}")
         module.__dict__.update(attrs)
-        monkeypatch.setitem(sys.modules, f"odoo_open_migrate.{name}", module)
+        for where in (pipeline_mod, runsteps_mod):
+            if hasattr(where, f"{name}_mod"):
+                monkeypatch.setattr(where, f"{name}_mod", module)

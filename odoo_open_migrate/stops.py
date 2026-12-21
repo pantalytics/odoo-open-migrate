@@ -13,6 +13,11 @@ ENTERPRISE_NOT_YET = (
     "enterprise_not_yet",
     "Enterprise backups cannot be upgraded here yet. This version upgrades Odoo Community.",
 )
+NO_FILESTORE = (
+    "no_filestore",
+    "The backup has no filestore, so attachments would not come along. "
+    "Make the backup with the filestore included.",
+)
 
 
 def odoo(version: str) -> str:
@@ -55,9 +60,5 @@ def refusal(b: backup_mod.Backup) -> tuple[str, str] | None:
     if b.major >= hops_mod.NEWEST:
         return ("too_new", f"This backup is on Odoo {b.major}. There is no newer Odoo to go to.")
     if not b.has_filestore:
-        return (
-            "no_filestore",
-            "The backup has no filestore, so attachments would not come along. "
-            "Make the backup with the filestore included.",
-        )
+        return NO_FILESTORE
     return None

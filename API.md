@@ -43,7 +43,7 @@ Exit 2: refused, the zip is not an Odoo backup.
   "edition": "community",
   "path": "not_yet",
   "ready": false,
-  "stops": [{"reason": "no_filestore", "detail": "the zip has no filestore folder"}],
+  "stops": [{"reason": "no_filestore", "detail": "The backup has no filestore, so attachments would not come along. Make the backup with the filestore included."}],
   "not_covered": [
     {"module": "l10n_nl", "hop": "16.0 to 17.0", "status": "not analysed", "note": ""}
   ],
@@ -91,6 +91,8 @@ sentence beside it.
 | `manifest_unreadable` | `manifest.json` is not a JSON object, or cannot be read from the zip (encrypted, damaged, a compression we cannot unpack) | refused |
 | `no_modules` | The manifest lists no installed modules | refused |
 | `version_unknown` | The manifest names no version we can read | refused |
+| `bad_module_name` | The manifest lists a module name that is not one of Odoo's (lower-case letters, digits and `_` only) | refused |
+| `too_many_modules` | The manifest lists more than 5000 modules | refused |
 | `no_filestore` | No `filestore/` folder: attachments and images would not come | stop (exit 1) |
 | `enterprise_not_yet` | An Enterprise backup; v1 upgrades Community only | stop (exit 1) |
 
@@ -106,7 +108,9 @@ the tool's screens at `/`, the HTTP API under `/api`, and the MCP server at
 `--fake-fail` names fails until a fix is approved, and a fixed AI proposes
 it), for trying the screens. `--no-ai` runs without the AI: a failed hop
 shows its error and log, and no fix is proposed. Without `--no-ai` the AI
-runs when `ANTHROPIC_API_KEY` is set.
+runs when `ANTHROPIC_API_KEY` is set; when it is off, `serve` says so and
+why in one line. Without `--fake`, Docker must answer at startup, else
+`serve` stops with `docker_missing` (exit 2).
 
 **Auth.** Identity is OpenID Connect, chosen once at startup, with no
 fallback between the two modes:
@@ -170,15 +174,27 @@ goes in the same project as Odoo MCP Pro's apps, so that the access tokens
 MCP Pro's clients get are ones this client may introspect.
 
 **Errors** are JSON `{"reason": "<fixed word>", "detail": "<sentence>"}` with
-a 4xx status: 401 `unauthorized`, 404 `no_job` / `no_such_app` /
+a 4xx or 5xx status: 401 `unauthorized`, 404 `no_job` / `no_such_app` /
 `no_such_fix` / `no_log`, 409 `wrong_state` (the job is not in a state that
-takes the call) / `no_ai_key`, 422 for a body that does not fit
-(`bad_request`, `bad_json`, `no_file`, `one_source`, `target_unsupported`,
-`edition_change_not_yet`, `not_read_only`, `bad_db`, the refusals above, and
-a code source's own refusal), 413 `too_big` (a backup over 20 GiB, through
-any door), 503 `pypi_unreachable` (picking the target asks PyPI which apps
-are OCA's, and PyPI did not answer; try again). A refused upload leaves no
-job behind.
+takes the call; a query while the job is `running` too) / `no_ai_key` /
+`target_changed` (start named another target than the job has: the page
+is stale) / `fix_not_pending` (the fix was already approved) / `other_hop`
+(the fix is for another hop than the one the job stopped at) / `ai_busy`
+(approve while the AI is still looking, `report.agent.busy`) /
+`not_retryable` (retry on a failure a retry cannot cure), 422 for a body
+that does not fit (`bad_request`, `bad_json`, `no_file`, `empty_file` (a
+0-byte upload), `one_source`, `target_unsupported`,
+`edition_change_not_yet`, `not_read_only`, `query_failed`, `bad_db`, the
+refusals above, and a code source's own refusal), 413 `too_big` (a backup
+over 20 GiB through any door, refused as soon as the `Content-Length` or
+the bytes so far say so; an app's zip over 200 MB; `data_base64` over 64
+MiB), 503 `pypi_unreachable` (picking the target asks PyPI which apps are
+OCA's, and PyPI did not answer; try again), 507 `no_disk` (the worker's
+free disk is less than the zip's size times 3 plus the number of hops,
+checked before the upload is written and before the run starts). A
+refused upload leaves no job behind, and its sentence names the file as
+it was sent (or "the file"), never the worker's copy. PyPI's answers are
+kept 10 minutes.
 
 ### Job states
 
@@ -189,7 +205,19 @@ fix can help; `error.reason` says which) or `gave_up` (5 fixes on one hop
 did not help; a person takes over). A job left `running` when the worker
 process restarted is `failed` with `worker_restarted` once it is back (the
 run's thread died with it; start again with a new upload), and a stale
-`report.agent.busy` is cleared with the same reason. A run that cannot get an
+`report.agent.busy` is cleared with the same reason. At startup the worker
+removes the containers and databases of every job that is not `running` or
+`needs_fix`; a run that ends `failed` or `gave_up` removes its own (only
+`needs_fix` keeps them, for the rerun). A job runs at most 8 hours of wall
+clock in all, the time waiting in `needs_fix` not counted
+(`report.run_seconds`); past it the run ends `failed` with `too_long`.
+
+A failure a retry can cure (`oca_fetch_failed`, `openupgrade_fetch_failed`,
+`image_pull_failed`, `docker_failed`, `worker_restarted`, `snapshot_failed`,
+`restore_failed`) has `retryable: true` on the job, and
+`POST /api/jobs/{id}/retry` takes it: back to `ready` (start again), or,
+when a hop had passed and the worker did not restart since, `running`
+again from the last snapshot. A run that cannot get an
 app's code ends `failed` before the restore: `oca_fetch_failed` (the OCA
 release on PyPI could not be fetched or checked; the code is fetched when
 the run starts, not when the target is picked) or `code_missing` (an app
@@ -203,18 +231,20 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/health` | | `{"ok": true, "version": "0.1.0"}`, no auth |
+| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set |
 | `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
-| `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job |
+| `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job. Written to the job's folder while it arrives |
 | `GET /api/jobs/{id}` | | the job (below) |
-| `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet` |
-| `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module), or `{"github": "https://github.com/o/r@19.0"}`, or `{"leave_out": true}` | the job |
-| `POST /api/jobs/{id}/start` | | the job, `running` |
+| `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them |
+| `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
+| `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed` |
+| `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states) |
 | `POST /api/jobs/{id}/fixes/{fix}/approve` | | the job, `running`: the fix joins the recipe and the hop runs again from its snapshot |
 | `POST /api/jobs/{id}/fixes/{fix}/reject` | | the job, still `needs_fix`; the proposal is gone |
 | `POST /api/jobs/{id}/chat` | `{"text": "..."}` | `{"answer": "...", "job": {...}}`. When the person asks for a change and the AI proposes one, it is the job's `proposal`, waiting for approve or reject |
 | `GET /api/jobs/{id}/report` | | `{"job", "state", "error", "report"}` |
+| `GET /api/jobs/{id}/log?hop=16.0 to 17.0&lines=200` | | `text/plain`: the last lines (at most 2000) of a hop's log (default: the hop the job is at), quoted values taken out line by line; `no_log` when there is none |
 | `GET /api/jobs/{id}/result` | | the upgraded zip (`<name>-odoo19.zip`), once `done` |
 
 The job, as `GET /api/jobs/{id}` answers it:
@@ -232,18 +262,27 @@ The job, as `GET /api/jobs/{id}` answers it:
             "hop": "17.0 to 18.0", "log_tail": "<last lines of the hop's log>"},
   "tries": {"17.0 to 18.0": 0},
   "report": {"not_analysed": [], "hops": [{"hop": "16.0 to 17.0", "ok": true, "seconds": 812.4, "log": "<path>"}],
-             "agent": {"busy": false}, "checks": [{"n": 7, "name": "...", "ok": true, "detail": ""}]},
+             "agent": {"busy": false, "calls": [{"tool": "query", "sql": "SELECT ...", "is_error": false}]},
+             "approvals": [{"fix": "a1b2c3d4", "door": "screen", "sub": "<sub>", "at": "<iso time>"}],
+             "run_seconds": 1624.8, "checks": [{"n": 7, "name": "...", "ok": true, "detail": ""}]},
   "chat": [{"role": "person", "text": "..."}, {"role": "ai", "text": "..."}],
   "proposal": {"id": "a1b2c3d4", "hop": "17.0 to 18.0", "when": "pre", "kind": "sql",
                "body": "...", "why": "...", "by": "agent", "approved": false},
-  "fixes": [], "ai": true, "targets": ["19.0", "18.0", "17.0"],
+  "fixes": [], "ai": true, "targets": ["19.0", "18.0", "17.0"], "retryable": false,
   "ai_cost_eur": 0.0, "created_at": "...", "updated_at": "..."
 }
 ```
 
 `proposal` is the newest fix not yet approved for the hop the job stopped
-at. `report.agent.busy` is true while the AI is still looking. `checks` is
-the quality test (docs/plan.md section 5); `ok: null` means not run.
+at. `report.agent.busy` is true while the AI is still looking; on a failed
+look it has `reason` and `detail` (`ai_cap`, `ai_steps`, `ai_refused`,
+`ai_cut_off`, `ai_key_refused`, `ai_model_unknown`, `ai_bad_request`,
+`ai_busy`, `ai_unreachable`). `report.agent.calls` logs every tool call
+the AI made (`tool`, the `sql` or `hop`, `is_error`; never the rows).
+`report.approvals` says who said yes to which fix: `door` is `screen` (a
+session, or local use), `api` (a bearer token) or `mcp`, `sub` the person.
+`retryable` is true on a `failed` job that `retry` takes. `checks` is the
+quality test (docs/plan.md section 5); `ok: null` means not run.
 
 ### MCP tools (streamable HTTP at `/mcp`)
 
@@ -252,16 +291,17 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `migrate_upload` | `url` (a public https link the worker can GET) or `data_base64`; `filename` | `POST /api/jobs`. The link's host must resolve to public addresses only (no private, loopback, link-local or reserved address), checked again on each redirect (at most 3), else `bad_url`; any other failure to download is `fetch_failed`; over 20 GiB is `too_big` |
+| `migrate_upload` | `url` (a public https link the worker can GET) or `data_base64` (at most 64 MiB of text, else `too_big`: send a url); `filename` | `POST /api/jobs`. The link's host must resolve to public addresses only (no private, loopback, link-local or reserved address), checked again on each redirect (at most 3), else `bad_url`; any other failure to download is `fetch_failed`; over 20 GiB is `too_big` |
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
-| `migrate_start` | `job` | `.../start` |
+| `migrate_start` | `job`, `target` (optional, the version expected) | `.../start` |
+| `migrate_retry` | `job` | `.../retry` |
 | `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log, redacted line by line (quoted values out, names kept) |
-| `migrate_query` | `job`, `sql`, `db` (`work` or `ref`) | one read-only `SELECT`, `WITH` or `EXPLAIN` |
+| `migrate_query` | `job`, `sql`, `db` (`work` or `ref`) | one read-only `SELECT` or `WITH` statement, the same rule as the AI's (`runner/readonly.py`); at most 20 rows, each value cut at 200 characters; not while `running` |
 | `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
-| `migrate_approve_fix` | `job`, `fix_id` | `.../fixes/{fix}/approve`, only after the person said yes |
-| `migrate_report` | `job` | `.../report` |
+| `migrate_approve_fix` | `job`, `fix_id` | `.../fixes/{fix}/approve`, only after the person said yes; recorded with `door: mcp` |
+| `migrate_report` | `job` | `.../report`, the same `{job, state, error, report}` |
 
 ## Worker HTTP API for the platform (planned)
 

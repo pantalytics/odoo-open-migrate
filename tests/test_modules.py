@@ -30,6 +30,11 @@ RELEASES = {
 }
 
 
+@pytest.fixture(autouse=True)
+def no_cache(monkeypatch):
+    monkeypatch.setattr(modules, "_cache", {})
+
+
 def fake_pypi(asked):
     def pypi(name):
         asked.append(name)
@@ -122,3 +127,47 @@ def test_default_pypi_other_failures_are_named(monkeypatch, exc):
     with pytest.raises(Unreachable) as caught:
         pypi_releases("web_responsive")
     assert caught.value.reason == "pypi_unreachable"
+
+
+def test_pypi_answers_are_kept_ten_minutes_and_failures_are_not(monkeypatch):
+    asked = []
+
+    def urlopen(request, timeout):
+        asked.append(request.full_url)
+        return _Response(json.dumps({"releases": {"19.0.1.0.0": []}}).encode())
+
+    monkeypatch.setattr(modules.urllib.request, "urlopen", urlopen)
+    clock = [1000.0]
+    monkeypatch.setattr(modules.time, "monotonic", lambda: clock[0])
+    assert pypi_releases("web_responsive") == ["19.0.1.0.0"]
+    assert pypi_releases("web_responsive") == ["19.0.1.0.0"]
+    assert len(asked) == 1
+    clock[0] += modules.CACHE_SECONDS + 1
+    pypi_releases("web_responsive")
+    assert len(asked) == 2
+    monkeypatch.setattr(modules.urllib.request, "urlopen", _raise(TimeoutError("slow")))
+    with pytest.raises(Unreachable):
+        pypi_releases("partner_firstname")
+    assert "partner_firstname" not in modules._cache
+
+
+def test_a_pypi_answer_past_the_cap_is_not_read(monkeypatch):
+    monkeypatch.setattr(modules, "PYPI_MAX_BYTES", 100)
+    big = json.dumps({"releases": {f"19.0.1.0.{i}": [] for i in range(50)}}).encode()
+    monkeypatch.setattr(modules.urllib.request, "urlopen", lambda request, timeout: _Response(big))
+    with pytest.raises(Unreachable) as caught:
+        pypi_releases("web_responsive")
+    assert caught.value.reason == "pypi_unreachable"
+
+
+def test_pypi_is_asked_about_several_apps_at_once():
+    import threading
+
+    gate = threading.Barrier(3, timeout=5)
+
+    def pypi(name):
+        gate.wait()  # only passes when three questions are out at the same time
+        return []
+
+    apps = sort_apps({"base": "16.0.1", "x_a": "1", "x_b": "1", "x_c": "1"}, "16.0", "19.0", pypi)
+    assert [a.module for a in apps] == ["x_a", "x_b", "x_c"]

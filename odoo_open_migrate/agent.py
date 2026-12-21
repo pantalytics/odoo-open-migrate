@@ -12,7 +12,12 @@ is not made.
 
 Refusals are `AgentError` with a fixed reason: `no_ai_key`, `ai_cap`,
 `ai_steps` (the tool calls are spent), `ai_refused` (the model declined),
-`ai_cut_off` (the answer hit its length limit), `ai_unreachable`.
+`ai_cut_off` (the answer hit its length limit), and what the API answered:
+`ai_key_refused` (the key is not accepted), `ai_model_unknown`,
+`ai_bad_request`, `ai_busy` (rate limited), `ai_unreachable` (no answer in
+time, or another API error).
+
+Every tool call is logged on the job it works on, in `report.agent.calls`.
 """
 
 import json
@@ -24,6 +29,7 @@ import anthropic
 
 from .job import Job
 from .recipe import KINDS, WHEN, BadFix, Fix, Recipe
+from .runner import RunError, readonly
 from .runner.logtail import redact
 
 MODEL_LOOP = "claude-sonnet-5-5"
@@ -49,6 +55,8 @@ MAX_ROWS = 20
 MAX_CELL = 200
 PROMPT_LOG_LINES = 60
 CHARS_PER_TOKEN = 3  # for the estimate before a call; real text runs nearer 4
+TIMEOUT = 120  # seconds per API call
+RETRIES = 2
 
 SYSTEM = """\
 You help upgrade an Odoo database one major version at a time with OpenUpgrade.
@@ -77,15 +85,6 @@ Use the tools when you need facts. {fix_rule}
 
 _CHANGE_WORDS = re.compile(
     r"\b(fix|change|try|apply|drop|remove|uninstall|rename|skip|instead|propose|do it)\b",
-    re.IGNORECASE,
-)
-_READ_ONLY = re.compile(r"^\s*(select|with)\b", re.IGNORECASE)
-# A first line of defence; `Runner.query` must also run it in a read-only
-# transaction. These are the ways a statement that starts with SELECT or
-# WITH can still write or lock: a data-modifying CTE, SELECT INTO, FOR UPDATE.
-_WRITE_WORDS = re.compile(
-    r"\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|into|copy|"
-    r"lock|vacuum)\b",
     re.IGNORECASE,
 )
 _LIMIT = re.compile(r"\blimit\s+(\d+)\s*$", re.IGNORECASE)
@@ -173,28 +172,67 @@ def most_eur(model: str, request_chars: int) -> float:
 
 
 def check_sql(sql: str) -> None:
-    """Refuse anything but one bounded SELECT. Raises ValueError with the reason."""
-    text = sql.strip().rstrip(";").strip()
-    if ";" in text:
-        raise ValueError("one statement only")
-    if not _READ_ONLY.match(text):
-        raise ValueError("only SELECT or WITH ... SELECT")
-    if _WRITE_WORDS.search(re.sub(r"'[^']*'", "''", text)):
-        raise ValueError("read-only: no statement that writes or locks")
+    """The query rule both doors share (`runner.readonly.check`: one SELECT or WITH
+    statement) plus the agent's own: a LIMIT of 20 or less. Raises ValueError.
+
+    What starts with SELECT or WITH and still writes (a data-modifying CTE,
+    SELECT INTO, FOR UPDATE) fails in the runner's read-only transaction.
+    """
+    try:
+        text = readonly.check(sql)
+    except RunError as exc:
+        raise ValueError(exc.detail) from None
     limit = _LIMIT.search(text)
     if not limit or int(limit.group(1)) > MAX_ROWS:
         raise ValueError(f"end the query with LIMIT {MAX_ROWS} or less")
 
 
-def _rows(rows: list[dict]) -> str:
-    def cell(value: Any) -> Any:
-        plain = isinstance(value, str | int | float | bool) or value is None
-        text = value if plain else str(value)
-        if isinstance(text, str) and len(text) > MAX_CELL:
-            return text[:MAX_CELL] + "..."
-        return text
+def _cell(value: Any) -> Any:
+    plain = isinstance(value, str | int | float | bool) or value is None
+    text = value if plain else str(value)
+    if isinstance(text, str) and len(text) > MAX_CELL:
+        return text[:MAX_CELL] + "..."
+    return text
 
-    return json.dumps([{k: cell(v) for k, v in r.items()} for r in rows[:MAX_ROWS]], default=str)
+
+def capped(rows: list[dict]) -> list[dict]:
+    """At most MAX_ROWS rows, each value cut at MAX_CELL characters: what leaves the job."""
+    return [{k: _cell(v) for k, v in r.items()} for r in rows[:MAX_ROWS]]
+
+
+def _rows(rows: list[dict]) -> str:
+    return json.dumps(capped(rows), default=str)
+
+
+def log_call(job: Job, tool: str, args: dict, is_error: bool) -> None:
+    """One tool call on `job.report.agent.calls`: the tool, its SQL or hop, never the rows."""
+    entry: dict = {"tool": tool}
+    if tool == "query":
+        entry["sql"] = str(args.get("sql", ""))[:2000]
+    else:
+        entry["hop"] = str(args.get("hop", ""))
+    entry["is_error"] = is_error
+    agent = job.report.get("agent")
+    if not isinstance(agent, dict):
+        agent = job.report["agent"] = {"busy": False}
+    agent.setdefault("calls", []).append(entry)
+
+
+# The API's refusals, as fixed words. APITimeoutError is an APIConnectionError.
+API_ERRORS = (
+    (anthropic.AuthenticationError, "ai_key_refused", "the AI key was not accepted"),
+    (anthropic.NotFoundError, "ai_model_unknown", "the AI model is not known to the API"),
+    (anthropic.BadRequestError, "ai_bad_request", "the AI API refused the request"),
+    (anthropic.RateLimitError, "ai_busy", "the AI is busy; ask again in a minute"),
+    (anthropic.APIConnectionError, "ai_unreachable", "the AI did not answer in time"),
+)
+
+
+def api_error(exc: Exception) -> "AgentError":
+    for kind, reason, detail in API_ERRORS:
+        if isinstance(exc, kind):
+            return AgentError(reason, detail)
+    return AgentError("ai_unreachable", f"the AI did not answer ({type(exc).__name__})")
 
 
 def _tail(text: str, lines: int) -> str:
@@ -226,14 +264,13 @@ class Agent:
     def __init__(self, client: Any = None, cap_eur: float = 25.0):
         self._client = client
         self.cap_eur = cap_eur
-        self.last_fix: Fix | None = None  # the fix the last answer proposed, if any
 
     @property
     def client(self) -> Any:
         if self._client is None:
             if not os.environ.get("ANTHROPIC_API_KEY"):
                 raise AgentError("no_ai_key", "ANTHROPIC_API_KEY is not set on this worker")
-            self._client = anthropic.Anthropic()
+            self._client = anthropic.Anthropic(timeout=TIMEOUT, max_retries=RETRIES)
         return self._client
 
     def model_for(self, job: Job) -> str:
@@ -283,7 +320,7 @@ class Agent:
                 messages=messages,
             )
         except anthropic.APIError as exc:
-            raise AgentError("ai_unreachable", f"the AI did not answer ({exc})") from None
+            raise api_error(exc) from None
         job.ai_cost_eur = round(job.ai_cost_eur + cost_eur(model, response.usage), 6)
         if response.stop_reason == "refusal":
             raise AgentError("ai_refused", "the AI declined to work on this; a person takes over")
@@ -358,11 +395,15 @@ class Agent:
                 args = use.input if isinstance(use.input, dict) else {}
                 if use.name == "propose_fix" and any(d["name"] == "propose_fix" for d in defs):
                     try:
-                        return text, self._fix(job, args)
+                        fix = self._fix(job, args)
                     except BadFix as exc:
                         result, is_error = f"{exc.reason}: {exc.detail}", True
+                    else:
+                        log_call(job, use.name, args, False)
+                        return text, fix
                 else:
                     result, is_error = self._run_tool(job, tools, use.name, args)
+                log_call(job, use.name, args, is_error)
                 results.append(
                     {
                         "type": "tool_result",
@@ -393,17 +434,17 @@ class Agent:
 
     def answer(
         self, job: Job, text: str, tools: AgentTools, *, allow_fix: bool | None = None
-    ) -> str:
-        """Answer the person in the chat. Appends both turns to `job.chat`.
+    ) -> tuple[str, Fix | None]:
+        """Answer the person in the chat: (the answer, a proposed fix or None).
 
-        `text` is the person's new message; it must not be in `job.chat` yet
-        (this appends it), so the model reads it once.
+        Appends both turns to `job.chat`. `text` is the person's new message;
+        it must not be in `job.chat` yet (this appends it), so the model reads
+        it once.
 
         The agent may propose a fix only when the person asks for a change
-        (`asks_for_change`, or `allow_fix` set by the caller); that fix is
-        then in `self.last_fix`, for the caller to add to the recipe.
+        (`asks_for_change`, or `allow_fix` set by the caller); the caller adds
+        it to the recipe. Nothing is kept on the agent between calls.
         """
-        self.last_fix = None
         may_fix = asks_for_change(text) if allow_fix is None else allow_fix
         fix_rule = (
             "If they ask for a change, propose it with propose_fix."
@@ -420,7 +461,6 @@ class Agent:
         defs = [READ_LOG, QUERY, PROPOSE_FIX] if may_fix else [READ_LOG, QUERY]
         reply, fix = self._loop(job, tools, system, defs, _merged(messages))
         if fix is not None:
-            self.last_fix = fix
             reply = fix.why + " Shall I?"
         job.chat.append({"role": "ai", "text": reply})
-        return reply
+        return reply, fix
