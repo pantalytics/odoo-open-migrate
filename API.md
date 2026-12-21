@@ -157,7 +157,7 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 | `POST /api/jobs/{id}/start` | | the job, `running` |
 | `POST /api/jobs/{id}/fixes/{fix}/approve` | | the job, `running`: the fix joins the recipe and the hop runs again from its snapshot |
 | `POST /api/jobs/{id}/fixes/{fix}/reject` | | the job, still `needs_fix`; the proposal is gone |
-| `POST /api/jobs/{id}/chat` | `{"text": "..."}` | `{"answer": "...", "job": {...}}` |
+| `POST /api/jobs/{id}/chat` | `{"text": "..."}` | `{"answer": "...", "job": {...}}`. When the person asks for a change and the AI proposes one, it is the job's `proposal`, waiting for approve or reject |
 | `GET /api/jobs/{id}/report` | | `{"job", "state", "error", "report"}` |
 | `GET /api/jobs/{id}/result` | | the upgraded zip (`<name>-odoo19.zip`), once `done` |
 
