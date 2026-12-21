@@ -83,11 +83,18 @@ come from your secret store, never from the image.
 | `OOM_JOB_MEMORY` | no | The memory of each job container (the job's PostgreSQL and each Odoo run), as Docker writes it: `12g`, `8192m`; at least 1g. Swap is held to the same, so a container that runs out is stopped rather than swapping. Default `12g` |
 | `OOM_JOB_CPUS` | no | The CPUs of each job container, above 0, at most the host's (a larger number counts as all of them). Default 6 |
 | `OOM_SUPPORT_URL` | no | A link the screens show as "Get help" when a run stops and there is no AI (https, or mailto:). Unset: no link |
+| `OOM_UPLOAD_S3_ENDPOINT` | no | Uploads through a bucket (below): the S3 endpoint, `https://s3.example.com` |
+| `OOM_UPLOAD_S3_REGION` | no | Its region, `eu-1` |
+| `OOM_UPLOAD_S3_BUCKET` | no | The bucket, private, one per environment |
+| `OOM_UPLOAD_S3_ACCESS_KEY` | no | The bucket's access key. Secret |
+| `OOM_UPLOAD_S3_SECRET_KEY` | no | Its secret key. Secret |
+| `OOM_UPLOAD_S3_PATH_STYLE` | no | `true` (default) or `false` for `https://<bucket>.<host>/` |
 
 A value that is set but does not fit stops `serve` with its reason (exit 2):
 `bad_cache_dir`, `bad_image_prefix`, `bad_ai_cap`, `bad_trusted_proxies`,
-`bad_git_sha`, `bad_job_memory`, `bad_job_cpus`, `bad_support_url`, or one
-of the OIDC reasons in API.md.
+`bad_git_sha`, `bad_job_memory`, `bad_job_cpus`, `bad_support_url`,
+`misconfigured` (some `OOM_UPLOAD_S3_*` set but not all), or one of the
+OIDC reasons in API.md.
 
 Every job container (the job's PostgreSQL and each Odoo run) runs with
 `--pids-limit 4096`, `--memory` and `--memory-swap` from `OOM_JOB_MEMORY`,
@@ -119,11 +126,38 @@ the Docker bridge's gateway (usually `172.17.0.1`): that is the address for
 Docker network instead, name that network's range.
 
 The reverse proxy must pass long uploads (backups up to 20 GiB) without a
-body size limit or a short timeout.
+body size limit or a short timeout. With a bucket the backup goes from the
+browser to the bucket and the proxy only sees small signing calls.
+
+## Uploads through a bucket
+
+Optional. With the five required `OOM_UPLOAD_S3_*` settings the browser
+uploads the backup straight to an S3 bucket in parts, and the server signs
+each request and then copies the file into the job's folder and deletes it
+from the bucket (API.md, "Uploads through a bucket"). Without them `serve`
+logs that uploads come in as multipart, as before. Put the two keys in the
+env file from your secret store, as with the OIDC secret; the run line
+above does not change.
+
+The bucket is private and needs two rules, set once with the library's
+`Bucket.ensure_rules`:
+
+```bash
+OOM_UPLOAD_S3_ENDPOINT=... OOM_UPLOAD_S3_REGION=... OOM_UPLOAD_S3_BUCKET=... \
+OOM_UPLOAD_S3_ACCESS_KEY=... OOM_UPLOAD_S3_SECRET_KEY=... \
+python -c 'from odoo_open_file_upload import Bucket
+Bucket.from_env("OOM_UPLOAD_S3").ensure_rules(["https://migrate.example.com"], expire_days=2, abort_days=2)'
+```
+
+- **CORS** for the tool's own origin only (`OOM_BASE_URL`), so no other
+  site's page can use the bucket from a browser.
+- **Lifecycle**: objects expire and unfinished multipart uploads are
+  aborted after 2 days. The server deletes what it copied; the rule removes
+  what a closed tab or a crash left behind.
 
 ## Checks
 
-- `GET /api/health`: `{"ok", "version", "docker", "ai"}`, no sign-in. The
+- `GET /api/health`: `{"ok", "version", "docker", "ai", "bucket"}`, no sign-in. The
   image's `HEALTHCHECK` calls it.
 - `GET /version`: `{"version": "0.1.0", "commit": "<40 hex>"}`, no sign-in;
   `commit` is the build arg `GIT_SHA` (`null` when the image was built

@@ -80,19 +80,34 @@ class UploadSteps:
         failed, counting the uploads still coming in (`too_many_jobs`).
         """
         if size is not None:
-            if size > MAX_BACKUP_BYTES:
-                raise too_big()
-            self._disk(size * (DISK_FACTOR + hops_mod.NEWEST - hops_mod.OLDEST))
+            self._room_for(size)
         with self._locks_guard:
-            busy = sum(1 for o in self._uploading.values() if o == owner)
-            busy += sum(1 for j in self.store.all(owner) if j.state not in CLOSED)
-            if busy >= self.max_open_jobs:
-                raise PipelineError("too_many_jobs", TOO_MANY.format(n=self.max_open_jobs), 409)
+            self._open_jobs(owner)
             job_id = self.store.new_id()
             folder = self.job_dir(job_id)
             folder.mkdir(parents=True)
             self._uploading[job_id] = owner
         return job_id, folder / "backup.zip"
+
+    def check_upload(self, owner: str = "local", size: int | None = None) -> None:
+        """What `begin_upload` would refuse now (`too_big`, `no_disk`, `too_many_jobs`),
+        without making anything: for a door that asks before the bytes are sent."""
+        if size is not None:
+            self._room_for(size)
+        with self._locks_guard:
+            self._open_jobs(owner)
+
+    def _room_for(self, size: int) -> None:
+        if size > MAX_BACKUP_BYTES:
+            raise too_big()
+        self._disk(size * (DISK_FACTOR + hops_mod.NEWEST - hops_mod.OLDEST))
+
+    def _open_jobs(self, owner: str) -> None:
+        """`too_many_jobs` when `owner` is at the cap; call it holding `_locks_guard`."""
+        busy = sum(1 for o in self._uploading.values() if o == owner)
+        busy += sum(1 for j in self.store.all(owner) if j.state not in CLOSED)
+        if busy >= self.max_open_jobs:
+            raise PipelineError("too_many_jobs", TOO_MANY.format(n=self.max_open_jobs), 409)
 
     def drop_upload(self, job_id: str) -> None:
         shutil.rmtree(self.job_dir(job_id), ignore_errors=True)

@@ -1,14 +1,25 @@
 """What an Odoo backup zip says about itself.
 
-Odoo's Backup button (Database Manager, "zip (includes filestore)") writes
-`dump.sql`, a `filestore/` folder and `manifest.json`. The manifest carries
-the version the database runs and every installed module with its version
-(`odoo/service/db.py`, `dump_db_manifest`). Cloudpepper's and Odoo.sh's
-downloads are the same format.
+Odoo's database manager (Backup, "zip (includes filestore)") writes
+`dump.sql`, a `filestore/` folder and `manifest.json` (`odoo/service/db.py`,
+`dump_db`; the manifest is `dump_db_manifest`). The manifest carries the
+version the database runs and every installed module with its version.
+Odoo's own restore (`restore_db`) reads only `dump.sql` and `filestore/`.
 
-Nothing here opens the dump: the manifest and the list of names in the zip
-are enough to say what the database is. A zip that is not one of Odoo's is
-refused with its own reason, never guessed at.
+Not every host writes the manifest (docs/spikes/backup_formats.md):
+
+- Cloudpepper's download is `dump.sql` and `filestore/` with no
+  manifest.json (measured 2026-12-21 on a 19.0 Community download).
+- Odoo.sh: its documentation says a backup "includes the database dump, the
+  filestore (attachments and binary fields), logs, and sessions", and that
+  Import Database takes the Backups tab's download beside the database
+  manager's. It does not say whether the zip carries manifest.json, and no
+  real Odoo.sh download has been measured here.
+
+With a manifest, that is read and the dump is not opened. Without one but
+with `dump.sql`, the installed modules and the version are read from the
+dump's `ir_module_module` table (`backup_dump.py`). A zip that is neither
+is refused with its own reason, never guessed at.
 """
 
 import json
@@ -135,7 +146,11 @@ def read(path: Path, name: str | None = None) -> Backup:
     with zf:
         names = zf.namelist()
         if "manifest.json" not in names:
-            raise Refused("no_manifest", f"{called} has no manifest.json at its top")
+            if "dump.sql" not in names:
+                raise Refused("no_manifest", f"{called} has no manifest.json at its top")
+            from .backup_dump import read_dump  # it imports this module
+
+            return from_dump(names, read_dump(zf, called))
         if "dump.sql" not in names:
             raise Refused("no_dump", f"{called} has no dump.sql at its top")
         try:
@@ -145,3 +160,29 @@ def read(path: Path, name: str | None = None) -> Backup:
                 "manifest_unreadable", f"manifest.json cannot be read from the zip ({exc})"
             ) from None
         return read_manifest(names, raw)
+
+
+def from_dump(names: list[str], installed: dict[str, str | None]) -> Backup:
+    """A Backup from the installed modules in dump.sql; base's version is the database's."""
+    if not installed:
+        raise Refused("no_modules", "dump.sql lists no installed modules")
+    base = installed.get("base")
+    if not base:
+        raise Refused("version_unknown", "dump.sql has no installed base module with a version")
+    match = _MAJOR.match(base.strip())
+    if not match:
+        raise Refused(
+            "version_unknown", f"base's version in dump.sql is not one of Odoo's ({base})"
+        )
+    major, minor, saas = int(match.group(2)), int(match.group(3)), bool(match.group(1))
+    modules = {k: v or "" for k, v in installed.items()}
+    version = f"saas~{major}.{minor}" if saas else f"{major}.{minor}"
+    return Backup(
+        version=version,
+        major=major,
+        minor=minor,
+        saas=saas,
+        edition=edition_of({"version": base}, modules),
+        modules=modules,
+        has_filestore=any(n.startswith("filestore/") for n in names),
+    )

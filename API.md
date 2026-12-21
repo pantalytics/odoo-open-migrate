@@ -25,10 +25,18 @@ result back as a new backup. Its disk goes with the server.
 ## The input: an Odoo backup zip
 
 Odoo's own format, as the Database Manager's Backup (zip, includes
-filestore) writes it, and as Cloudpepper and Odoo.sh hand it out:
-`dump.sql`, `filestore/`, `manifest.json` at the top of the zip. The
-manifest's `version` / `major_version` say the series; `modules` lists every
-installed module. Nothing else is read before the upgrade starts.
+filestore) writes it: `dump.sql`, `filestore/`, `manifest.json` at the top
+of the zip. The manifest's `version` / `major_version` say the series;
+`modules` lists every installed module. Nothing else is read before the
+upgrade starts.
+
+A zip with `dump.sql` and no `manifest.json` is read too. Cloudpepper's
+download is that shape (measured 2026-12-21 on a 19.0 Community download).
+Then the dump is streamed up to the end of its
+`COPY public.ir_module_module` block (plain SQL, columns found by name):
+the installed modules with their `latest_version`, and the series from
+`base`'s. Whether Odoo.sh's download carries a manifest is not measured;
+either shape is read. See docs/spikes/backup_formats.md.
 
 ## Command line (built)
 
@@ -91,11 +99,13 @@ sentence beside it.
 | Reason | When | Where |
 |---|---|---|
 | `not_a_zip` | The file is not a zip, or its directory cannot be read | refused (exit 2) |
-| `no_manifest` | No `manifest.json` at the top | refused |
+| `no_manifest` | No `manifest.json` at the top, and no `dump.sql` or no `ir_module_module` table in it | refused |
 | `no_dump` | No `dump.sql` at the top (a `.dump` custom-format backup is not this format) | refused |
+| `dump_custom_format` | No `manifest.json`, and `dump.sql` is in pg_dump's custom format (starts with `PGDMP`), not plain SQL | refused |
+| `dump_unreadable` | No `manifest.json`, and the module table in `dump.sql` cannot be read: damaged, not UTF-8, cut off, a row that does not fit its header, a column missing, or a line over 8 MiB | refused |
 | `manifest_unreadable` | `manifest.json` is not a JSON object, or cannot be read from the zip (encrypted, damaged, a compression we cannot unpack) | refused |
-| `no_modules` | The manifest lists no installed modules | refused |
-| `version_unknown` | The manifest names no version we can read | refused |
+| `no_modules` | The manifest (or dump.sql's module table) lists no installed modules | refused |
+| `version_unknown` | The manifest names no version we can read, or dump.sql has no installed `base` with one | refused |
 | `bad_module_name` | The manifest lists a module name that is not one of Odoo's (lower-case letters, digits and `_` only) | refused |
 | `too_many_modules` | The manifest lists more than 5000 modules | refused |
 | `no_filestore` | No `filestore/` folder: attachments and images would not come | stop (exit 1) |
@@ -120,7 +130,8 @@ jobs and cache folders at the paths `serve` sees them (the job containers
 bind-mount them), else `mount_mismatch` (exit 2). As a container:
 [docs/deploy.md](docs/deploy.md), with the rest of the settings
 (`OOM_CACHE_DIR`, `OOM_IMAGE_PREFIX`, `OOM_AI_CAP_EUR`,
-`OOM_TRUSTED_PROXIES`, `OOM_JOB_MEMORY`, `OOM_JOB_CPUS`, `OOM_SUPPORT_URL`;
+`OOM_TRUSTED_PROXIES`, `OOM_JOB_MEMORY`, `OOM_JOB_CPUS`, `OOM_SUPPORT_URL`,
+and `OOM_UPLOAD_S3_*` for uploads through a bucket;
 a value that does not fit is refused with its
 reason, exit 2).
 
@@ -193,8 +204,9 @@ goes in the same project as Odoo MCP Pro's apps, so that the access tokens
 MCP Pro's clients get are ones this client may introspect.
 
 **Errors** are JSON `{"reason": "<fixed word>", "detail": "<sentence>"}` with
-a 4xx or 5xx status: 401 `unauthorized`, 404 `no_job` / `no_such_app` /
-`no_such_fix` / `no_log`, 409 `wrong_state` (the job is not in a state that
+a 4xx or 5xx status: 401 `unauthorized`, 401 or 403 `upload_refused`, 404
+`no_job` / `no_such_app` / `no_such_fix` / `no_log` / `no_bucket` /
+`no_upload`, 409 `wrong_state` (the job is not in a state that
 takes the call; a query while the job is `running` too) / `no_ai_key` /
 `target_changed` (start named another target than the job has: the page
 is stale) / `fix_not_pending` (the fix was already approved) / `other_hop`
@@ -215,7 +227,8 @@ the bytes so far say so; an app's zip over 200 MB; `data_base64` over 64
 MiB), 503 `pypi_unreachable` (picking the target asks PyPI which apps are
 OCA's, and PyPI did not answer; try again), 507 `no_disk` (the worker's
 free disk is less than the zip's size times 3 plus the number of hops,
-checked before the upload is written and before the run starts). A
+checked before the upload is written and before the run starts), 502
+`bucket_unreachable` (the upload bucket did not answer). A
 refused upload leaves no job behind, and its sentence names the file as
 it was sent (or "the file"), never the worker's copy. PyPI's answers are
 kept 10 minutes.
@@ -258,11 +271,15 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true, "support_url": null}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set; `support_url`: `OOM_SUPPORT_URL`, where the screens send a person for help (null: no link) |
+| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true, "bucket": false, "support_url": null}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set; `bucket`: uploads go through the bucket (`OOM_UPLOAD_S3_*` set, see "Uploads through a bucket"), and the screen shows the bucket's drop zone instead of the multipart form; `support_url`: `OOM_SUPPORT_URL`, where the screens send a person for help (null: no link) |
 | `GET /version` | | `{"version": "0.1.0", "commit": "<40 hex>"}`, no auth: the commit the image was built from (build arg `GIT_SHA`), `null` without it |
 | `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
 | `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job. Written to the job's folder while it arrives |
+| `POST /api/uploads` | | `{"token", "endpoint": "/api/uploads/<token>/s3", "max_bytes"}`: a token for one backup into the bucket, for the caller only, 20 GiB, 24 hours. `409 too_many_jobs` when the caller has 3 open jobs; `404 no_bucket` without a bucket |
+| `POST /api/uploads/check` | `{"size": <bytes>}`: the file just chosen | `{"ok": true}`, or the refusal `from-upload` would give for that size now: `413 too_big`, `507 no_disk`, `409 too_many_jobs`. Nothing is made; the screen asks it before the upload starts. `404 no_bucket` without a bucket |
+| `POST /api/uploads/{token}/s3/{put,create,part,list,complete,abort}` | the library's | the library's signing routes: a presigned URL per S3 request, which the browser sends to the bucket itself |
+| `POST /api/jobs/from-upload` | `{"token", "key", "name"}`: the token, the object's key and the file's name, from the drop zone's `file-upload:done` | `201` the job. The object is copied from the bucket into the job's folder |
 | `GET /api/jobs/{id}` | | the job (below) |
 | `DELETE /api/jobs/{id}` | | `{"job": "<id>", "deleted": true}`: the job's containers and volumes and its folder (backup, copies, logs, result) are gone. Not while `running` or while the AI looks or chats (`409 wrong_state`) |
 | `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
@@ -318,6 +335,56 @@ session, or local use), `api` (a bearer token) or `mcp`, `sub` the person.
 `retryable` is true on a `failed` job that `retry` takes. `checks` is the
 quality test (docs/plan.md section 5); `ok: null` means not run
 (`detail` "not run in v1") or not finished (`detail` `check_timeout`).
+
+### Uploads through a bucket
+
+Optional, on when the `OOM_UPLOAD_S3_*` settings are set (the names and
+which are secret: [README.md](README.md); read with the library's
+`Bucket.from_env("OOM_UPLOAD_S3")`). The browser then sends the backup
+straight to the bucket in parts, through the drop zone of
+[odoo-open-file-upload](https://github.com/pantalytics/odoo-open-file-upload),
+and the server only signs. With none set, `serve` logs that uploads come in
+as multipart and `POST /api/jobs` is the only upload; with some set it stops
+with `misconfigured` (exit 2), naming what is missing.
+
+1. `POST /api/uploads` gives the caller a token: their `sub`, their key
+   prefix `jobs/<the first 16 hex of sha256(sub)>/`, 20 GiB, 24 hours. All of
+   a person's tokens share that prefix, so the 20 GiB is what they may hold
+   in the bucket at once, however many tokens they ask for (`over_budget`
+   past it). The upload token's key is derived from `OOM_SESSION_SECRET`
+   (random per process in local mode). A caller with 3 open jobs gets no
+   token (`409 too_many_jobs`).
+   When a file is chosen the screen asks `POST /api/uploads/check` with its
+   size, so `too_big`, `no_disk` and `too_many_jobs` come before a byte is
+   sent.
+2. The drop zone asks the six signing routes under `endpoint` for each S3
+   request. Their bodies, answers and errors (`{"error": <reason>}`) are in
+   the library's [README](https://github.com/pantalytics/odoo-open-file-upload#the-signing-routes).
+3. On `file-upload:done` the screen calls `POST /api/jobs/from-upload`. The
+   server checks the token and the object (`signer.check`), runs the same
+   checks as the multipart upload (size, disk, open jobs), streams the
+   object into the job's `backup.zip` and reads it as any upload. A
+   connection that breaks or a stream that ends early is resumed from the
+   bytes written, at most 3 times. The screen offers no Cancel during this
+   step: the bytes are in, and the server makes the job either way.
+   The access log shows the signing routes as `/api/uploads/<token>/s3/...`,
+   never the token.
+
+Refusals of `from-upload`: `401` or `403 upload_refused` (the token is
+expired or forged, or the key is not under its prefix),
+`413 too_big`, `404 no_upload` (no such object, or a token of another person),
+`502 bucket_unreachable`, and the multipart upload's own: `409
+too_many_jobs`, `507 no_disk` and a backup's refusals. Once the token
+checks out and the key is the caller's, the object is deleted from the
+bucket whatever happens next, a refused zip included. A bad token, another
+person's token or a key outside the prefix deletes nothing. The bucket's
+lifecycle rule removes anything left behind after 2 days.
+
+*Platform change that follows.* This adds routes and one field to
+`/api/health`; the MCP tools and their contract do not change. The platform
+(`odoo-mcp-pro-admin`) passes the bucket settings to the container, and
+forwards the `migrate_*` tools on its own `/mcp` to this server's `/mcp`,
+with the member's own token.
 
 ### MCP tools (streamable HTTP at `/mcp`)
 

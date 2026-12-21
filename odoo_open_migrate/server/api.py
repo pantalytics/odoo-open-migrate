@@ -10,7 +10,8 @@ Errors are JSON `{"reason": "<fixed word>", "detail": "<sentence>"}` with a
 The handlers that read a body are async for the body only: every pipeline
 call runs in the thread pool, so a slow AI answer or a large upload never
 holds up another request. The backup is written to the job's folder while
-it arrives (`upload.py`).
+it arrives (`upload.py`), or, with an upload bucket, copied from the bucket
+(`bucket_upload.py`).
 """
 
 import contextlib
@@ -22,13 +23,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from odoo_open_file_upload import Bucket
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
 from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from ..sources import MAX_BYTES as CODE_MAX_BYTES
-from . import gate
+from . import bucket_upload, gate
 from .identity import OIDC
 from .mcp import create_mcp
 from .upload import SLACK, content_length, receive_file
@@ -64,11 +66,14 @@ def create_app(
     *,
     commit: str | None = None,
     support_url: str | None = None,
+    bucket: Bucket | None = None,
 ) -> FastAPI:
     """The worker's app: signed in through `oidc` (discovered), or local without it.
 
     `commit` is the git commit the image was built from, for `/version`;
     `support_url` where a person gets help, for the screens (`/api/health`).
+    `bucket` is where the browser uploads a backup (`bucket_upload.py`); without
+    it the multipart upload at `POST /api/jobs` is the only way in.
     """
     mcp_server, mcp_app = create_mcp(pipeline, protected=oidc is not None)
 
@@ -112,6 +117,7 @@ def create_app(
             "docker": pipeline.docker_ok(),
             "ai": pipeline.agent is not None,
             "support_url": support_url,
+            "bucket": bucket is not None,
         }
 
     @app.get("/version")
@@ -240,6 +246,7 @@ def create_app(
         name = f"{stem}-odoo{job.target.split('.')[0]}.zip"
         return FileResponse(path, media_type="application/zip", filename=name)
 
+    bucket_upload.install(app, pipeline, bucket, oidc)
     app.router.routes.extend(mcp_app.routes)
     app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app

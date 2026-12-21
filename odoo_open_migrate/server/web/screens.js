@@ -100,17 +100,28 @@ function recentList() {
     h("ul", { class: "rows" }, jobs.map(recentRow)));
 }
 
+// After the upload, while the server copies and reads the backup (bucket uploads only).
+const CHECKING = "Checking your backup...";
+
 function screenUpload() {
   if (ui.upload) {
-    const { name, sent, total } = ui.upload;
+    const { name, sent, total, checking } = ui.upload;
     const [fmt, unit] = size(total);
     const pct = total ? (100 * sent) / total : 0;
+    // Once the bytes are in, the server makes the job: nothing left to cancel.
+    if (checking) {
+      return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
+        h("div", { class: "stack" },
+          fileRow(name, CHECKING),
+          progressBar(100, CHECKING))];
+    }
     return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
       h("div", { class: "stack" },
         fileRow(name, `${fmt(sent)} of ${fmt(total)} ${unit}`),
         progressBar(pct, `Uploading ${name}`),
         h("div", {}, btn("cancel-upload", "Cancel upload", cancelUpload, { kind: "outline" })))];
   }
+  if (ui.bucket) return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), h("div", { class: "stack" }, bucketZone(), backupHelpButton()), recentList()];
   const zone = h("div", { class: "zone" },
     icon("up", 28, "ico-muted", 1.6),
     h("p", { class: "muted" }, "Drop your Odoo backup here"),
@@ -118,7 +129,7 @@ function screenUpload() {
   zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
   zone.addEventListener("dragleave", () => zone.classList.remove("over"));
   zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
-  return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), zone, recentList()];
+  return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), h("div", { class: "stack" }, zone, backupHelpButton()), recentList()];
 }
 
 // -- 2. uploaded: pick the version ------------------------------------------------------

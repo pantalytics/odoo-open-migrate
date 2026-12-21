@@ -169,7 +169,134 @@ function upload(file) {
   xhr.send(form);
 }
 
-function cancelUpload() { if (ui.upload && ui.upload.xhr) ui.upload.xhr.abort(); }
+function cancelUpload() {
+  if (ui.upload && ui.upload.xhr) ui.upload.xhr.abort();
+  else if (ui.upload && ui.upload.uppy) cancelBucket();
+}
+
+// -- 1, with a bucket: the shared drop zone (odoo-open-file-upload) ---------------------
+// GET /api/health says "bucket": true. The bytes go from the browser straight to the
+// bucket, every request signed by our server; once the object is there, POST
+// /api/jobs/from-upload makes the job from it. A chosen file is checked first (POST
+// /api/uploads/check: size, disk, open jobs), so a refusal comes before a byte is sent;
+// once the bytes are in the bucket the server makes the job whatever the tab does, so
+// there is no Cancel while it checks the backup. One token per upload: after a file is
+// done, refused or cancelled the drop zone is mounted again with a new one.
+
+const ASSETS = "/uploads/assets/";
+const STOPPED = "The upload stopped. Try again.";
+let assets = null;
+const bucket = { el: null, uppy: null, token: null, words: {}, at: 0, broken: false, focus: false };
+
+function loadAssets() {
+  if (assets) return assets;
+  for (const css of ["vendor/uppy/uppy.min.css", "upload.css"]) document.head.append(h("link", { rel: "stylesheet", href: ASSETS + css }));
+  const script = (src) => new Promise((ok, no) => document.head.append(h("script", { src: ASSETS + src, onload: ok, onerror: no })));
+  assets = script("vendor/uppy/uppy.min.js").then(() => script("upload.js"));
+  assets.catch(() => { assets = null; });
+  return assets;
+}
+
+const tooBig = (max) => `The backup is larger than ${Math.round(max / 2 ** 30)} GiB, the most we take.`;
+
+// The drop zone's element. The same element on every render, so Uppy keeps its state;
+// mounted once the scripts and a token are here. A token older than an hour is replaced.
+function bucketZone() {
+  if (bucket.broken) {
+    return h("div", { class: "zone" },
+      btn("choose", "Try again", () => { bucket.broken = false; ui.alert = null; ui.focusNext = "choose"; render(); }));
+  }
+  if (bucket.el && Date.now() - bucket.at < 3600e3) return bucket.el;
+  dropBucket();
+  const el = h("div", { class: "zone zone-s3", "onfile-upload:done": bucketDone, "onfile-upload:error": bucketError });
+  bucket.el = el; bucket.at = Date.now();
+  Promise.all([loadAssets(), api("POST", "/uploads")]).then(([, t]) => {
+    if (bucket.el !== el) return;
+    bucket.token = t.token;
+    bucket.words = { too_large: tooBig(t.max_bytes), over_budget: tooBig(t.max_bytes) };
+    bucket.uppy = FileUpload.mount(el, {
+      endpoint: t.endpoint, maxFileSize: t.max_bytes, mode: "dragdrop", maxNumberOfFiles: 1, allowedFileTypes: [".zip"],
+      messages: bucket.words, uppy: { autoProceed: false },
+      locale: { strings: { dropHereOr: "Drop your Odoo backup here%{browse}", browse: "Choose backup" } },
+    });
+    const zone = el.querySelector(".uppy-DragDrop-container");
+    if (zone) zone.dataset.focus = "choose";
+    if (bucket.focus && zone) zone.focus();
+    bucket.focus = false;
+    watchUppy(bucket.uppy, t.max_bytes);
+  }).catch((err) => {
+    if (bucket.el !== el) return;
+    bucket.el = null; bucket.broken = true;
+    fail(err && err.reason ? err : { detail: NO_ANSWER });
+  });
+  return el;
+}
+
+function watchUppy(uppy, max) {
+  let said = 0;
+  // The upload starts once the server says the file can become a job.
+  uppy.on("file-added", (file) => {
+    ui.upload = { name: file.name, sent: 0, total: file.size, uppy }; ui.alert = null; render();
+    const mine = () => ui.upload && ui.upload.uppy === uppy;
+    api("POST", "/uploads/check", { size: file.size }).then(
+      () => { if (mine()) uppy.upload().catch(() => {}); },
+      (err) => { if (!mine()) return; ui.upload = null; dropBucket(); fail(err); });
+  });
+  uppy.on("upload-progress", (file, p) => {
+    if (!ui.upload || ui.upload.uppy !== uppy) return;
+    ui.upload.sent = p.bytesUploaded || 0; render();
+    const pct = Math.floor((100 * ui.upload.sent) / (p.bytesTotal || file.size || 1) / 25) * 25;
+    if (pct > said && pct < 100) { said = pct; announce(`Upload ${pct} %`); }
+  });
+  // Refused in the browser, before anything is sent: too big, or not a zip.
+  uppy.on("restriction-failed", (file) => {
+    ui.upload = null;
+    if (file && file.size > max) fail({ reason: "too_big", detail: tooBig(max) });
+    else fail({ reason: "not_a_zip", detail: "The file is not a zip." });
+  });
+}
+
+// Forget the drop zone; the next render mounts a new one with a new token.
+function dropBucket() {
+  const uppy = bucket.uppy;
+  bucket.el = null; bucket.uppy = null; bucket.token = null;
+  if (uppy) { try { uppy.destroy(); } catch { /* already gone */ } }
+}
+
+function cancelBucket() {
+  if (ui.upload && ui.upload.checking) return;
+  if (bucket.uppy) bucket.uppy.cancelAll();
+  ui.upload = null; bucket.focus = true; dropBucket(); render();
+}
+
+// On the zone itself: while the progress row is on screen the zone is out of the page,
+// so its events do not reach document.
+async function bucketDone(e) {
+  const { key, name } = e.detail || {};
+  const token = bucket.token;
+  if (ui.upload) { ui.upload.checking = true; ui.upload.sent = ui.upload.total; render(); announce(CHECKING); }
+  let data = {}, status = 0;
+  try {
+    const r = await fetch("/api/jobs/from-upload", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, key, name }),
+    });
+    status = r.status;
+    data = await r.json().catch(() => ({ detail: "" }));
+  } catch {
+    data = { detail: navigator.onLine ? NO_ANSWER : OFFLINE };
+  }
+  ui.upload = null; dropBucket();
+  if (status === 201) { ui.fresh = true; ui.recent = null; setJob(data.id); setJobData(data); } else fail(data);
+}
+
+function bucketError(e) {
+  const { reason } = e.detail || {};
+  if (!ui.upload) return;
+  const words = bucket.words[reason] || STOPPED;
+  ui.upload = null; dropBucket();
+  fail({ reason, detail: navigator.onLine ? words : OFFLINE });
+}
 
 // -- render and the poll --------------------------------------------------------------
 
@@ -267,7 +394,10 @@ document.querySelector(".top .home").addEventListener("click", (e) => {
     history.replaceState({ job: null, screen: "start" }, "", location.pathname);
     pushNext = true;
   }
-  fetch("/api/health").then((r) => r.json()).then((d) => { ui.support = d.support_url || null; if (ui.job) render(); }).catch(() => {});
+  fetch("/api/health").then((r) => r.json()).then((d) => {
+    ui.support = d.support_url || null; ui.bucket = d.bucket === true;
+    if (ui.job || ui.bucket) render();
+  }).catch(() => {});
   account();
   refresh();
 })();
