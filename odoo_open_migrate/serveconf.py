@@ -15,6 +15,10 @@
 - `OOM_JOB_CPUS`: the CPUs of each job container, above 0. Default 6.
 - `OOM_SUPPORT_URL`: where a person gets help (https, or mailto:), shown on
   the screens when a run stops without the AI. Default none (no link).
+- `OOM_UPLOAD_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`
+  and optionally `_PATH_STYLE`: the bucket the browser uploads a backup to
+  (odoo-open-file-upload's `Bucket.from_env`). None set: no bucket, uploads
+  come in as multipart. Some but not all set: `misconfigured`.
 
 A value that is set but does not fit is a `ConfigError` with a fixed reason,
 never the default.
@@ -29,9 +33,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from odoo_open_file_upload import Bucket, BucketError
+
 from .runner.dockerbase import JOB_CPUS, JOB_MEMORY, MIRROR
 
 AI_CAP_EUR = 25.0
+UPLOAD_PREFIX = "OOM_UPLOAD_S3"  # Bucket.from_env adds the underscore
 # A registry host (with an optional port) and a path, as Docker writes them: lower case.
 _COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
 _PREFIX = re.compile(rf"^{_COMPONENT}(?::[0-9]{{1,5}})?(?:/{_COMPONENT})*$")
@@ -56,6 +63,7 @@ class ServeConfig:
     job_memory: str = JOB_MEMORY
     job_cpus: float = JOB_CPUS
     support_url: str | None = None
+    upload_bucket: Bucket | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "ServeConfig":
@@ -69,6 +77,7 @@ class ServeConfig:
             job_memory=_job_memory(env.get("OOM_JOB_MEMORY", "")),
             job_cpus=_job_cpus(env.get("OOM_JOB_CPUS", "")),
             support_url=_support_url(env.get("OOM_SUPPORT_URL", "")),
+            upload_bucket=_upload_bucket(env),
         )
 
 
@@ -180,3 +189,12 @@ def _support_url(value: str) -> str | None:
             f"OOM_SUPPORT_URL must be an https:// or mailto: link, not {value!r}",
         )
     return value
+
+
+def _upload_bucket(env: Mapping[str, str]) -> Bucket | None:
+    try:
+        return Bucket.from_env(UPLOAD_PREFIX, env)
+    except BucketError as exc:
+        raise ConfigError(exc.reason, f"{exc.detail} (the upload bucket)") from None
+    except ValueError as exc:
+        raise ConfigError("misconfigured", f"{UPLOAD_PREFIX}_*: {exc}") from None

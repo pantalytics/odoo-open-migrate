@@ -88,6 +88,7 @@ def test_health_says_whether_docker_and_the_ai_are_there(client):
         "docker": False,
         "ai": True,
         "support_url": None,
+        "bucket": False,
     }
 
 
@@ -262,7 +263,8 @@ def test_serve_says_when_the_ai_is_off(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
     assert main(["serve", "--fake", "--no-ai", "--jobs", str(tmp_path / "j")]) == 0
     out = capsys.readouterr().out
-    assert out.count("\n") == 1 and "The AI is off: --no-ai was given" in out
+    assert out.count("\n") == 2 and "The AI is off: --no-ai was given" in out
+    assert "OOM_UPLOAD_S3_* not set: uploads come in as multipart, as before" in out
 
 
 def _raw_upload(client, body):
