@@ -262,3 +262,33 @@ def test_serve_says_when_the_ai_is_off(monkeypatch, capsys, tmp_path):
     assert main(["serve", "--fake", "--no-ai", "--jobs", str(tmp_path / "j")]) == 0
     out = capsys.readouterr().out
     assert out.count("\n") == 1 and "The AI is off: --no-ai was given" in out
+
+
+def _raw_upload(client, body):
+    return client.post(
+        "/api/jobs", content=body, headers={"content-type": "multipart/form-data; boundary=b"}
+    )
+
+
+def test_a_body_without_the_boundary_is_bad_request(client, tmp_path):
+    r = _raw_upload(client, b"no boundary in here at all")
+    assert (r.status_code, r.json()["reason"]) == (422, "bad_request")
+    assert not list((tmp_path / "jobs").iterdir())
+
+
+def test_a_body_cut_before_the_closing_delimiter_leaves_no_job(client, tmp_path):
+    head = (
+        b'--b\r\nContent-Disposition: form-data; name="file"; filename="a.zip"\r\n'
+        b"Content-Type: application/zip\r\n\r\n"
+    )
+    for body in (head + backup_zip()[:100], head + backup_zip() + b"\r\n--b", head):
+        r = _raw_upload(client, body)
+        assert (r.status_code, r.json()["reason"]) == (422, "bad_request"), body[-20:]
+        assert "broke off" in r.json()["detail"]
+    assert not list((tmp_path / "jobs").iterdir())
+
+
+def test_an_endless_part_header_is_bad_request(client, tmp_path):
+    r = _raw_upload(client, b"--b\r\nX-Long: " + b"a" * 20_000 + b"\r\n\r\nx\r\n--b--\r\n")
+    assert (r.status_code, r.json()["reason"]) == (422, "bad_request")
+    assert not list((tmp_path / "jobs").iterdir())

@@ -9,7 +9,7 @@ passed. Disk writes run in the thread pool, so the server keeps answering.
 
 from pathlib import Path
 
-from python_multipart.multipart import MultipartParser, parse_options_header
+from python_multipart.multipart import MultipartParser, MultipartState, parse_options_header
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
@@ -17,6 +17,8 @@ from ..job import PipelineError
 
 FLUSH = 1 << 20  # write to disk in pieces of about 1 MiB
 SLACK = 1 << 20  # what the multipart frame may add to a Content-Length
+MAX_HEADER_COUNT = 8  # headers in one part; a browser sends two or three
+MAX_HEADER_SIZE = 4096  # bytes in one part's header line
 
 
 def content_length(request: Request) -> int | None:
@@ -39,7 +41,7 @@ async def receive_file(
     if kind != b"multipart/form-data" or not params.get(b"boundary"):
         raise no_file(what)
     state = {"field": b"", "value": b"", "headers": {}, "in_file": False, "found": False}
-    meta = {"name": "", "size": 0, "over": False}
+    meta = {"name": "", "size": 0, "over": False, "file_ended": False}
     buf = bytearray()
 
     def on_part_begin() -> None:
@@ -71,6 +73,8 @@ async def receive_file(
         buf.extend(data[start:end])
 
     def on_part_end() -> None:
+        if state["in_file"]:
+            meta["file_ended"] = True
         state["in_file"] = False
 
     parser = MultipartParser(
@@ -84,20 +88,31 @@ async def receive_file(
             "on_part_data": on_part_data,
             "on_part_end": on_part_end,
         },
+        max_header_count=MAX_HEADER_COUNT,
+        max_header_size=MAX_HEADER_SIZE,
     )
+    broken = PipelineError("bad_request", "the multipart body is broken", 422)
     out = await run_in_threadpool(dest.open, "wb")
     try:
         async for chunk in request.stream():
             try:
                 parser.write(chunk)
             except Exception:
-                raise PipelineError("bad_request", "the multipart body is broken", 422) from None
+                raise broken from None
             if meta["over"]:
                 raise too_big
             if len(buf) >= FLUSH:
                 await run_in_threadpool(out.write, bytes(buf))
                 buf.clear()
-        parser.finalize()
+        try:
+            parser.finalize()
+        except Exception:
+            raise broken from None
+        if parser.state != MultipartState.END or (state["found"] and not meta["file_ended"]):
+            # The closing delimiter never came: a dropped connection, not a smaller file.
+            raise PipelineError(
+                "bad_request", "the upload broke off before the end; send it again", 422
+            )
         if buf:
             await run_in_threadpool(out.write, bytes(buf))
     finally:

@@ -193,7 +193,9 @@ is stale) / `fix_not_pending` (the fix was already approved) / `other_hop`
 (the fix is for another hop than the one the job stopped at) / `ai_busy`
 (approve while the AI is still looking, `report.agent.busy`) /
 `not_retryable` (retry on a failure a retry cannot cure), 422 for a body
-that does not fit (`bad_request`, `bad_json`, `no_file`, `empty_file` (a
+that does not fit (`bad_request`, also a multipart body that is broken, has
+a part header past 8 headers or 4096 bytes, or broke off before its
+closing delimiter: no job is left; `bad_json`, `no_file`, `empty_file` (a
 0-byte upload), `one_source`, `target_unsupported`,
 `edition_change_not_yet`, `not_read_only`, `query_failed`, `bad_db`, the
 refusals above, and a code source's own refusal), 413 `too_big` (a backup
