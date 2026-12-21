@@ -1,0 +1,164 @@
+"""Command line: `check` a backup zip, or `serve` the tool, the API and MCP.
+
+    python -m odoo_open_migrate check <backup.zip> [--json]
+    python -m odoo_open_migrate serve [--jobs DIR] [--host H] [--port N] [--fake] [--no-ai]
+
+`check` reads the zip's manifest and says which path the database takes to
+the target version and, for Community, which installed modules OpenUpgrade
+does not cover on which hop. Exit codes: 0 ready, 1 not ready (the path or a
+stop says why), 2 the zip was refused (the reason is a fixed word).
+"""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from .backup import Refused, read
+from .check import TARGET, as_dict, check
+
+SENTENCES = {
+    "same_version": "Already on {target}. Nothing to upgrade.",
+    "openupgrade": "Community {source} to {target} with OpenUpgrade: every module is covered.",
+    "not_yet": "Community {source} to {target}: not yet. OpenUpgrade does not cover {n} module(s).",
+    "odoo_upgrade_service": "Enterprise {source} to {target} through Odoo's upgrade service.",
+    "too_new": "{source} is newer than {target}. Odoo has no downgrade.",
+    "too_old": "{source} is older than this engine upgrades from (16.0).",
+    "saas_series": "{source} is an Odoo Online series between two versions; not supported yet.",
+}
+
+
+def render(result: dict) -> str:
+    lines = [
+        SENTENCES[result["path"]].format(
+            source=result["source"], target=result["target"], n=len(result["not_covered"])
+        )
+    ]
+    lines += [
+        f"Stops the move: {s['detail'].rstrip('.')} ({s['reason']})." for s in result["stops"]
+    ]
+    for gap in result["not_covered"]:
+        note = f", {gap['note']}" if gap["note"] else ""
+        lines.append(f"  {gap['module']}: {gap['status']} on {gap['hop']}{note}")
+    lines.append("Ready." if result["ready"] else "Not ready.")
+    return "\n".join(lines)
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    try:
+        backup = read(Path(args.zip), Path(args.zip).name)
+    except Refused as exc:
+        if args.json:
+            print(json.dumps({"refused": exc.reason, "detail": exc.detail}))
+        else:
+            print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
+        return 2
+    result = as_dict(check(backup, target=TARGET))
+    print(json.dumps(result, indent=1) if args.json else render(result))
+    return 0 if result["ready"] else 1
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    """The tool at /, the API at /api, MCP at /mcp. No OIDC: localhost only.
+
+    Without `--fake`, Docker must answer first (`docker_missing`, exit 2) and
+    see the jobs and cache folders at the paths this process sees them
+    (`mount_mismatch`). The rest of the settings: serveconf.py. One line says
+    when the AI is off, and why.
+    """
+    from .serveconf import ConfigError, ServeConfig
+    from .server.identity import OIDC, IdentityError, Settings, loopback
+
+    try:
+        conf = ServeConfig.from_env()
+        settings = Settings.from_env()
+        oidc = OIDC(settings).discover() if settings else None
+    except (ConfigError, IdentityError) as exc:
+        print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
+        return 2
+    if oidc is None and not loopback(args.host):
+        print(
+            "Refused (no_token): set OOM_OIDC_ISSUER and the rest (API.md, Auth) "
+            "to listen beyond localhost.",
+            file=sys.stderr,
+        )
+        return 2
+    import uvicorn
+
+    from .job import JobStore
+    from .pipeline import Pipeline
+    from .server.api import create_app
+
+    if args.fake:
+        from .runner.fake import FakeAgent, FakeRunner
+
+        runner = FakeRunner(delay=1.5, fail_hop=args.fake_fail or None)
+        agent = None if args.no_ai else FakeAgent()
+    else:
+        from .agent import Agent
+        from .runner import RunError
+        from .runner.docker import DockerRunner
+
+        runner = DockerRunner(
+            cache_dir=conf.cache_dir,
+            image_prefix=conf.image_prefix,
+            memory=conf.job_memory,
+            cpus=conf.job_cpus,
+        )
+        try:
+            runner.check_docker()
+            runner.check_mounts(Path(args.jobs), runner.cache)
+        except RunError as exc:
+            print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
+            return 2
+        has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
+        agent = None if args.no_ai or not has_key else Agent(cap_eur=conf.ai_cap_eur)
+    if agent is None:
+        why = "--no-ai was given" if args.no_ai else "ANTHROPIC_API_KEY is not set"
+        print(f"The AI is off: {why}. A failed hop shows its error, and no fix is proposed.")
+    app = create_app(
+        Pipeline(JobStore(Path(args.jobs)), runner, agent),
+        oidc,
+        commit=conf.commit,
+        support_url=conf.support_url,
+    )
+    # X-Forwarded-For/-Proto count only from OOM_TRUSTED_PROXIES; links and cookies follow
+    # OOM_BASE_URL either way, never a request header.
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="info",
+        proxy_headers=bool(conf.trusted_proxies),
+        forwarded_allow_ips=conf.trusted_proxies or None,
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="odoo_open_migrate")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_check = sub.add_parser("check", help="say how a backup zip comes to the target version")
+    p_check.add_argument("zip", help="an Odoo backup zip (dump.sql, filestore/, manifest.json)")
+    p_check.add_argument("--json", action="store_true", help="answer as JSON")
+    p_check.set_defaults(func=cmd_check)
+    p_serve = sub.add_parser("serve", help="serve the tool, the HTTP API and MCP")
+    p_serve.add_argument("--jobs", default="jobs", help="the folder that holds the jobs")
+    p_serve.add_argument("--host", default="127.0.0.1", help="the address to listen on")
+    p_serve.add_argument("--port", type=int, default=8070, help="the port to listen on")
+    p_serve.add_argument("--fake", action="store_true", help="pretend: no Docker, a fixed AI")
+    p_serve.add_argument(
+        "--fake-fail",
+        default="17.0 to 18.0",
+        metavar="HOP",
+        help='with --fake, the hop that fails until a fix is approved ("" for none)',
+    )
+    p_serve.add_argument("--no-ai", action="store_true", help="run without the AI")
+    p_serve.set_defaults(func=cmd_serve)
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

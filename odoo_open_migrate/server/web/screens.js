@@ -1,0 +1,363 @@
+// Migrate, the screens: one step each (docs/plan.md 3.4). Each returns the nodes for #app.
+// Uses ui.js; the actions (act, upload, refresh) are in app.js.
+"use strict";
+
+const otherApps = (j) => j.apps.filter((a) => a.kind !== "oca");
+const UPLOAD_STOPS = new Set(["enterprise_not_yet", "saas_series", "too_old", "too_new", "no_filestore"]);
+
+const AI_REASON = {
+  ai_key_refused: "The AI key was refused, so the AI cannot look for a fix.",
+  ai_model_unknown: "The AI model is not available, so the AI cannot look for a fix.",
+  ai_unreachable: "The AI did not answer, so there is no fix yet.",
+  ai_rate_limited: "The AI is busy right now, so there is no fix yet.",
+};
+const STOP_TITLE = {
+  enterprise_not_yet: "Enterprise backup", saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
+  too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted",
+  oca_fetch_failed: "An OCA app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
+  restore_failed: "The backup did not restore", too_big: "Backup too big", empty_file: "Empty file",
+};
+
+const appsSub = (j) => `${odoo(j.source)} ${edition(j.edition)}, ${plural(j.modules, "app", "apps")}`;
+const stem = (name) => String(name || "backup").replace(/\.zip$/i, "");
+
+// The start page: a new backup, and this job under Recent upgrades.
+function newBackup() {
+  ui.job = null; ui.jobJson = null; ui.alert = null; ui.recent = null; ui.chat = false; ui.removing = null;
+  setJob(null); render();
+}
+
+function helpLink() {
+  return ui.support ? h("a", { class: "btn btn-outline", href: ui.support, target: "_blank", rel: "noopener", "data-focus": "help" }, "Get help") : null;
+}
+
+// The backup card's Change menu: another version (when there is one) or another backup.
+function changeMenu(j, targets) {
+  const items = targets.length > 1
+    ? [...targets.map((t) => ({ label: `Upgrade to ${odoo(t)}`, current: t === j.target, run: () => pickTarget(t, false) })), "-"]
+    : [];
+  items.push({ label: "Choose another backup", run: newBackup });
+  return menuButton("change-target", "Change", items, { kind: "ghost", small: true, right: true });
+}
+
+function logLink(j, kind = "primary") {
+  return h("a", { class: `btn btn-${kind}`, href: `/api/jobs/${j.id}/log?lines=2000`, download: `${stem(j.filename)}-log.txt`, "data-focus": "download-log" }, "Download log");
+}
+
+// The log, fetched when the fold opens (GET /log), the error's last lines until then.
+// Keyed by the hop's run, so a retry or a rerun shows its own log, not the one before.
+function logFold(j) {
+  const key = `${j.id}:${j.hop}:${(j.report.hops || []).length}`;
+  const text = ui.logs[key];
+  const load = async () => {
+    if (ui.logs[key] !== undefined) return;
+    ui.logs[key] = null;
+    try { ui.logs[key] = await api("GET", `/jobs/${j.id}/log`, undefined, { text: true }); }
+    catch { ui.logs[key] = (j.error && j.error.log_tail) || "There is no log for this upgrade."; }
+    render();
+  };
+  if (ui.folds.log && text === undefined) setTimeout(load, 0);
+  return fold("log", "Show the log", text == null ? h("div", { class: "skeleton", role: "status", "aria-label": "Loading the log" }, h("div"), h("div")) : h("pre", {}, text), load);
+}
+
+// -- 1. drop the backup ---------------------------------------------------------------
+
+async function removeJob(r) {
+  ui.busy = true; render();
+  try {
+    await api("DELETE", `/jobs/${r.id}`);
+    ui.recent = ui.recent.filter((x) => x.id !== r.id);
+    ui.focusNext = "choose";
+  } catch (err) {
+    ui.alert = { kind: "bad", text: sentence(err.detail) || NO_ANSWER };
+  }
+  ui.busy = false; ui.removing = null; render();
+}
+
+// Remove asks once more on its own row: the backup and its copies go for good.
+function recentRow(r) {
+  const open = (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setJob(r.id); ui.recent = null; refresh(); };
+  const when = started(r.created_at);
+  const what = h("a", { class: "what", href: `#job=${r.id}`, "data-focus": `recent:${r.id}`, onclick: open },
+    h("b", {}, r.filename), h("span", {}, when ? `${journey(r)}, ${when}` : journey(r)));
+  const agent = r.report.agent || {};
+  const canRemove = r.state !== "running" && !agent.busy && !agent.chatting;
+  if (ui.removing === r.id) {
+    return h("li", {}, what,
+      btn(`keep:${r.id}`, "Keep", () => { ui.removing = null; ui.focusNext = `remove:${r.id}`; render(); }, { kind: "ghost", small: true }),
+      btn(`gone:${r.id}`, "Remove for good", () => removeJob(r), { kind: "outline", small: true }));
+  }
+  return h("li", {}, what, stateBadge(r),
+    canRemove ? btn(`remove:${r.id}`, "Remove", () => { ui.removing = r.id; ui.focusNext = `gone:${r.id}`; render(); }, { kind: "ghost", small: true, attrs: { "aria-label": `Remove ${r.filename}` } }) : null);
+}
+
+function recentList() {
+  if (ui.recent === null) { ui.recent = []; api("GET", "/jobs").then((r) => { ui.recent = r.jobs || []; render(); }).catch(() => {}); }
+  const jobs = ui.recent.slice(0, 5);
+  if (!jobs.length) return null;
+  return h("section", { class: "recent", "aria-labelledby": "recent-title" },
+    h("h2", { id: "recent-title" }, "Recent upgrades"),
+    h("ul", { class: "rows" }, jobs.map(recentRow)));
+}
+
+function screenUpload() {
+  if (ui.upload) {
+    const { name, sent, total } = ui.upload;
+    const [fmt, unit] = size(total);
+    const pct = total ? (100 * sent) / total : 0;
+    return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
+      h("div", { class: "stack" },
+        fileRow(name, `${fmt(sent)} of ${fmt(total)} ${unit}`),
+        progressBar(pct, `Uploading ${name}`),
+        h("div", {}, btn("cancel-upload", "Cancel upload", cancelUpload, { kind: "outline" })))];
+  }
+  const zone = h("div", { class: "zone" },
+    icon("up", 28, "ico-muted", 1.6),
+    h("p", { class: "muted" }, "Drop your Odoo backup here"),
+    btn("choose", "Choose backup", () => pickFile(".zip", upload)));
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
+  return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), zone, recentList()];
+}
+
+// -- 2. uploaded: pick the version ------------------------------------------------------
+
+function screenUploaded(j) {
+  const [first, ...rest] = j.targets;
+  const other = j.edition === "enterprise" ? "Community" : "Enterprise";
+  return [
+    ui.fresh ? alertBox("ok", "Backup uploaded") : null,
+    h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
+    h("div", { class: "stack" },
+      fileRow(j.filename, appsSub(j), changeMenu(j, [])),
+      h("div", {}, menuButton("target", `Upgrade to ${odoo(first)}`, [
+        ...rest.map((t) => ({ label: `Upgrade to ${odoo(t)}`, run: () => pickTarget(t, true) })),
+        ...(rest.length ? ["-"] : []),
+        { label: `Switch to ${other}`, why: "Not yet", disabled: true },
+      ], { onMain: () => pickTarget(first, true) }))),
+  ];
+}
+
+// -- 3. new code, only when needed ---------------------------------------------------
+
+function githubDialog(j, app) {
+  const path = `/jobs/${j.id}/apps/${encodeURIComponent(app.module)}`;
+  const input = h("input", { type: "url", id: "gh-url", placeholder: `https://github.com/owner/repo@${j.target}`, autocomplete: "off", "aria-describedby": "gh-err" });
+  const err = h("p", { class: "field-error", id: "gh-err", hidden: true });
+  const say = (text) => { err.textContent = text; err.hidden = false; err.setAttribute("role", "alert"); input.setAttribute("aria-invalid", "true"); input.focus(); };
+  const link = h("button", { type: "submit", class: "btn btn-primary" }, "Link repository");
+  let linking = false;
+  const dlg = h("dialog", { class: "dialog", "aria-labelledby": "gh-title" },
+    h("form", { class: "stack", novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      if (linking) return;
+      const url = input.value.trim();
+      if (!url) return say("Paste the address of the repository.");
+      linking = true;
+      link.setAttribute("aria-busy", "true"); link.setAttribute("aria-disabled", "true"); link.textContent = "Linking";
+      try { const job = await api("POST", path, { github: url }); dlg.close(); setJobData(job); }
+      catch (ex) {
+        if (ex.reason === "unauthorized" || ex.reason === "no_job") { dlg.close(); fail(ex); }
+        else say(sentence(ex.detail) || NO_ANSWER);
+      } finally { linking = false; link.removeAttribute("aria-busy"); link.removeAttribute("aria-disabled"); link.textContent = "Link repository"; }
+    } },
+      h("h2", { id: "gh-title" }, `Link GitHub repository for ${app.module}`),
+      h("label", { class: "sr-only", for: "gh-url" }, "Repository address"),
+      h("div", { class: "field" }, input, err),
+      h("div", { class: "row-actions end" },
+        h("button", { type: "button", class: "btn btn-outline", onclick: () => dlg.close() }, "Cancel"), link)));
+  dlg.addEventListener("close", () => { dlg.remove(); ui.dialog = false; ui.focusNext = `menu:app-${app.module}`; render(); });
+  ui.dialog = true;
+  document.body.append(dlg);
+  dlg.showModal();
+  input.focus();
+}
+
+function codeMenu(j, app, label, kind) {
+  const path = `/jobs/${j.id}/apps/${encodeURIComponent(app.module)}`;
+  return menuButton(`app-${app.module}`, label, [
+    { label: "Upload zip", run: () => pickFile(".zip", (f) => { const form = new FormData(); form.append("file", f); actApp(app.module, path, form); }) },
+    { label: "Link GitHub repository", run: () => setTimeout(() => githubDialog(j, app), 0) },
+    { label: "Leave out this app", run: () => actApp(app.module, path, { leave_out: true }) },
+  ], { kind, small: true, right: true });
+}
+
+function appRow(j, app) {
+  const error = ui.rowError[app.module];
+  return h("li", {},
+    h("span", { class: "what" }, h("b", {}, app.module), app.detail ? h("span", {}, sentence(app.detail)) : null),
+    appBadge(app, j.target),
+    app.state === "needs_code" ? codeMenu(j, app, "Add code", "outline") : codeMenu(j, app, "Change", "ghost"),
+    error ? h("p", { class: "field-error row-error", role: "alert" }, error) : null);
+}
+
+function screenApps(j) {
+  const apps = otherApps(j);
+  const left = apps.filter((a) => a.state === "needs_code").length;
+  const reset = j.report.code_reset;
+  const again = reset && apps.some((a) => a.state === "needs_code" && reset.modules.includes(a.module));
+  return [
+    h("h1", { tabindex: "-1" }, left ? `${plural(left, "app needs", "apps need")} new code` : `Ready to upgrade to ${odoo(j.target)}`),
+    fileRow(j.filename, `${odoo(j.source)} to ${major(j.target)}`, changeMenu(j, j.targets)),
+    again ? alertBox("warn", `Your app code was for ${odoo(reset.target)}; add it again for ${odoo(j.target)}.`) : null,
+    h("ul", { class: "rows" }, apps.map((a) => appRow(j, a))),
+    h("div", { class: "row-actions center" },
+      btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" }),
+      left ? h("span", { class: "muted" }, `${plural(left, "app", "apps")} left`) : null),
+  ];
+}
+
+// -- 4. upgrading ------------------------------------------------------------------
+
+function careFold(j) {
+  const apps = otherApps(j);
+  const gaps = j.report.not_analysed || [];
+  const n = apps.length + gaps.length;
+  if (!n) return null;
+  return fold("care", `${n} of ${j.modules} apps ${n === 1 ? "needs" : "need"} care`,
+    h("ul", { class: "rows" },
+      apps.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, a.state === "left_out" ? "Left out of the upgrade" : a.source === "zip" ? "New code from a zip" : "New code from GitHub")), appBadge(a, j.target))),
+      gaps.map((g) => h("li", {}, h("span", { class: "what" }, h("b", {}, g.module), h("span", {}, `Odoo's own, no upgrade script for ${hopWords(g.hop)}`)), badge("", "Not analysed")))));
+}
+
+function screenRunning(j) {
+  const [step, of] = j.step;
+  const pct = (100 * (j.done_hops.length + 0.5)) / Math.max(1, of);
+  return [
+    h("h1", { tabindex: "-1" }, `Upgrading to ${odoo(j.target)}`),
+    h("div", { class: "progress" },
+      h("div", { class: "head" }, h("span", {}, j.hop ? hopWords(j.hop) : "Checking the result"), h("span", { class: "muted" }, `Step ${step} of ${of}`)),
+      progressBar(pct, `Step ${step} of ${of}`)),
+    h("p", { class: "muted" }, "You can close this page."),
+    careFold(j),
+  ];
+}
+
+// -- 5. a question, only when needed -----------------------------------------------
+
+function chat(j) {
+  const input = h("input", { type: "text", placeholder: "Ask about this error", "aria-label": "Your question", "data-focus": "chat-input", value: ui.drafts.chat || "" });
+  input.addEventListener("input", () => { ui.drafts.chat = input.value; });
+  const go = () => { const t = input.value.trim(); if (t && !ui.busy) { ui.drafts.chat = ""; send(j, t); } };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  // The proposal is on screen already: the AI's first message, before any question, repeats it.
+  let msgs = j.chat;
+  const firstPerson = msgs.findIndex((m) => m.role === "person");
+  if (j.proposal) msgs = msgs.filter((m, i) => m.role !== "ai" || (firstPerson >= 0 && i > firstPerson));
+  return h("div", { class: "stack" },
+    h("div", { class: "thread", role: "log", "aria-label": "Chat with the AI" },
+      msgs.map((m) => m.role === "ai" ? h("div", { class: "msg ai" }, h("span", { class: "who" }, "AI"), h("p", {}, m.text)) : h("p", { class: "msg person" }, m.text)),
+      ui.busy ? h("div", { class: "skeleton", role: "status", "aria-label": "The AI is writing" }, h("div"), h("div")) : null),
+    h("div", { class: "inline" }, input, btn("send", "Send", go, { kind: "outline" })));
+}
+
+function screenFix(j) {
+  const err = j.error || {};
+  const hop = hopWords(j.hop || err.hop);
+  const fix = j.proposal;
+  const agent = j.report.agent || {};
+  const title = fix ? sentence(fix.why) : `The upgrade stopped at ${hop}`;
+  const out = [
+    fix ? h("p", { class: "eyebrow" }, icon("pause", 14, "ico-warn", 2.4), `Paused at ${hop}`) : null,
+    h("h1", { tabindex: "-1", class: title.length > 48 ? "long" : "" }, title),
+  ];
+  if (agent.busy) {
+    out.push(h("div", { class: "stack", role: "status" }, h("p", { class: "muted" }, "The AI is looking for a fix"),
+      h("div", { class: "skeleton", "aria-hidden": "true" }, h("div"), h("div"))));
+  } else if (fix) {
+    out.push(h("div", { class: "fix" }, h("p", { class: "muted" }, `The fix, run ${fix.when === "post" ? "after" : "before"} this step`), h("pre", {}, fix.body)));
+    out.push(h("div", { class: "row-actions" },
+      btn("apply", "Apply fix", () => act("POST", `/jobs/${j.id}/fixes/${fix.id}/approve`)),
+      ui.chat ? null : btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" })));
+    if (ui.chat) out.push(chat(j));
+  } else {
+    const why = !j.ai ? null : AI_REASON[agent.reason] || (agent.reason ? sentence(agent.detail) : "The AI has no fix for this.");
+    if (why) out.push(h("p", { class: "muted" }, why));
+    const ask = j.ai && !ui.chat ? btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" }) : null;
+    out.push(h("div", { class: "row-actions" }, logLink(j), ask, j.ai ? null : helpLink(), btn("another", "Upload another backup", newBackup, { kind: "outline" })));
+    if (j.ai && ui.chat) out.push(chat(j));
+  }
+  out.push(logFold(j));
+  return out;
+}
+
+// -- 6. done, and the ends that are not ---------------------------------------------
+
+// ok null: a check v1 does not run ("not run in v1"), or one that ran and did not finish.
+const NOT_IN_V1 = "not run in v1";
+const CHECK_DETAIL = { check_timeout: "Took too long to finish" };
+const notFinished = (c) => c.ok === null && c.detail !== NOT_IN_V1;
+const checkDetail = (c) => (c.ok === false || notFinished(c)) && c.detail ? CHECK_DETAIL[c.detail] || sentence(c.detail) : null;
+
+function checksTitle(checks) {
+  const passed = checks.filter((c) => c.ok === true).length;
+  const failed = checks.filter((c) => c.ok === false).length;
+  const unfinished = checks.filter(notFinished).length;
+  const notRun = checks.filter((c) => c.ok === null && !notFinished(c)).length;
+  return [`${passed} of ${checks.length} checks passed`, failed ? `${failed} failed` : null,
+    unfinished ? `${unfinished} not finished` : null, notRun ? `${notRun} not run` : null].filter(Boolean).join(", ");
+}
+
+function checkBadge(c) {
+  if (c.ok === null) return badge("", notFinished(c) ? "Not finished" : "Not run");
+  return badge(c.ok ? "ok" : "bad", c.ok ? "Passed" : "Failed");
+}
+
+function screenDone(j) {
+  const checks = j.report.checks || [];
+  const leftOut = otherApps(j).filter((a) => a.state === "left_out");
+  const rows = [
+    ...checks.map((c) => h("li", {}, h("span", { class: "what" }, h("b", {}, c.name), checkDetail(c) ? h("span", {}, checkDetail(c)) : null), checkBadge(c))),
+    ...leftOut.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, "Left out of the upgrade")), badge("", "Left out"))),
+  ];
+  const label = `Download ${odoo(j.target)} backup`;
+  return [
+    h("div", { class: "done-mark" }, icon("check", 24, "ico-ok", 2.4)),
+    h("h1", { tabindex: "-1" }, `Your ${odoo(j.target)} is ready`),
+    h("div", { class: "row-actions" },
+      btn("download", ui.downloading ? "Preparing download" : label, () => download(j), { disabled: ui.downloading, attrs: { "aria-busy": ui.downloading ? "true" : null } }),
+      btn("another", "Upgrade another backup", newBackup, { kind: "outline" })),
+    rows.length ? fold("report", checks.length ? checksTitle(checks) : plural(leftOut.length, "app left out", "apps left out"), h("ul", { class: "rows" }, rows)) : null,
+    fold("restore", "How to restore it", h("ul", { class: "restore" },
+      h("li", {}, h("b", {}, "Odoo database manager: "), "Restore, and pick this zip."),
+      h("li", {}, h("b", {}, "Pantalytics hosting: "), "Backups, then Upload backup."))),
+  ];
+}
+
+function screenEnd(j) {
+  const err = j.error || {};
+  const atUpload = j.state === "failed" && UPLOAD_STOPS.has(err.reason);
+  const hop = err.hop || j.hop;
+  const tries = (j.tries || {})[hop] || 0;
+  const title = j.state === "gave_up" ? `${plural(tries || 5, "fix", "fixes")} did not help` : STOP_TITLE[err.reason] || (hop ? `Stopped at ${hopWords(hop)}` : "Stopped");
+  // A log to download only once a hop ran; before that, at most the error's last lines.
+  const hasLog = !atUpload && (j.report.hops || []).length > 0;
+  const tail = !atUpload && !hasLog && err.log_tail ? fold("log", "Show the log", h("pre", {}, err.log_tail)) : null;
+  const retry = j.state === "failed" && j.retryable === true;
+  const main = retry ? btn("retry", "Try again", () => act("POST", `/jobs/${j.id}/retry`)) : hasLog ? logLink(j) : null;
+  return [
+    h("h1", { tabindex: "-1" }, atUpload ? "This backup cannot be upgraded yet" : "Upgrade stopped"),
+    fileRow(j.filename, j.target ? `${odoo(j.source)} to ${major(j.target)}` : appsSub(j)),
+    alertBox("bad", title, sentence(err.detail) || null),
+    h("div", { class: "row-actions" }, main, helpLink(), btn("another", "Upload another backup", newBackup, { kind: main ? "outline" : "primary" })),
+    hasLog ? logFold(j) : tail,
+  ];
+}
+
+// Which screen a job is on; the history entries are named by it.
+function screenName(j) {
+  if (!j) return "start";
+  switch (j.state) {
+    case "uploaded": return "uploaded";
+    case "needs_code": return "apps";
+    case "ready": return otherApps(j).length ? "apps" : "uploaded";
+    case "running": return "running";
+    case "needs_fix": return "fix";
+    case "done": return "done";
+    default: return "end";
+  }
+}
+
+const SCREENS = { start: screenUpload, uploaded: screenUploaded, apps: screenApps, running: screenRunning, fix: screenFix, done: screenDone, end: screenEnd };
+function screen(j) { const name = screenName(j); return [name, SCREENS[name](j)]; }

@@ -1,0 +1,76 @@
+"""The data behind quality check 1 (compare.py): models it leaves out, and models a hop moves.
+
+`TECHNICAL`: rows the upgrade itself writes or rewrites, not data a customer
+entered. `MOVES`: models that a hop renames or merges into another.
+"""
+
+# Rows the upgrade itself writes or rewrites, not data a customer entered.
+TECHNICAL = {
+    "ir.attachment",  # check 5
+    "ir.config_parameter",  # versions and neutralizing write keys
+    "ir.cron.trigger",
+    "ir.default",  # modules set defaults from code
+    "ir.logging",
+    "ir.model.constraint",
+    "ir.model.data",  # the xml ids themselves
+    "ir.model.fields",
+    "ir.model.fields.selection",
+    "ir.model.relation",
+    "ir.module.module.dependency",
+    "ir.profile",
+    "bus.bus",
+    "bus.presence",
+    "mail.tracking.value",  # follows its mail.message, which is counted
+    "res.users.apikeys",
+    "res.users.log",
+}
+
+# Models that a hop renames or merges into another, from OCA/OpenUpgrade's
+# upgrade_analysis.txt at the commits in data/*.json ("obsolete model X
+# (renamed to Y)" and "(merged to Y)", transient and abstract left out),
+# plus the merges done by its migration scripts (marked).
+MOVES = {
+    # 16.0 to 17.0
+    "hr.leave.stress.day": "hr.leave.mandatory.day",
+    "mail.channel": "discuss.channel",
+    "mail.channel.member": "discuss.channel.member",
+    "mail.channel.rtc.session": "discuss.channel.rtc.session",
+    "mailing.contact.subscription": "mailing.subscription",
+    "payment.icon": "payment.method",
+    "restaurant.printer": "pos.printer",
+    "repair.line": "stock.move",
+    # 17.0 to 18.0
+    "google.calendar.credentials": "res.users.settings",
+    "hr.applicant.skill": "hr.candidate.skill",
+    "l10n_es_edi_facturae_adm_centers.ac_role_type": "l10n_es_edi_facturae.ac_role_type",
+    "l10n_es_edi_facturae.certificate": "certificate.certificate",
+    "l10n_es_edi.certificate": "certificate.certificate",
+    "l10n_es_edi_verifactu.certificate": "certificate.certificate",
+    "mail.notification.web.push": "mail.push",
+    "mail.partner.device": "mail.push.device",
+    "mail.shortcode": "mail.canned.response",
+    "microsoft.calendar.credentials": "res.users.settings",
+    "mrp.document": "product.document",
+    "pos.combo": "product.combo",
+    "pos.combo.line": "product.combo.item",
+    # 18.0 to 19.0
+    "hr.contract": "hr.version",
+    "hr.attendance.overtime": "hr.attendance.overtime.line",
+    "hr.candidate": "hr.applicant",
+    "web_editor.converter.test": "html_editor.converter.test",
+    "web_editor.converter.test.sub": "html_editor.converter.test.sub",
+    "product.packaging": "product.uom",
+    "procurement.group": "stock.reference",
+    "stock.package_level": "stock.package.history",
+    "stock.quant.package": "stock.package",
+    "stock.valuation.layer": "product.value",
+    "hr.candidate.skill": "hr.applicant.skill",
+    "sale.order.option": "sale.order.line",  # script: sale_management post-migration
+    "sale.order.template.option": "sale.order.template.line",  # script, as above
+}
+
+# Moves that carry only some of the source's rows, so the destination's count
+# says nothing about loss. stock_account's 19.0.1.1 post-migration
+# (`product_value`) copies only the layers with no stock move (manual
+# valuations) into product.value; 19.0 values the rest from the moves.
+PARTIAL = {"stock.valuation.layer"}

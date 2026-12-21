@@ -1,0 +1,141 @@
+"""The screens' choices, rendered in node with a stand-in DOM (tests/screens_harness.js)."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+HARNESS = Path(__file__).parent / "screens_harness.js"
+HOPS = ["16.0 to 17.0", "17.0 to 18.0", "18.0 to 19.0"]
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
+
+
+def render(*jobs, ui=None) -> list[dict]:
+    data = json.dumps({"ui": ui or {}, "jobs": list(jobs)})
+    done = subprocess.run(
+        [NODE, str(HARNESS)], input=data, capture_output=True, text=True, timeout=30, check=True
+    )
+    return json.loads(done.stdout)
+
+
+def job(state="failed", reason="", retryable=False, runs=0, **more) -> dict:
+    data = {
+        "id": "j1", "filename": "acme.zip", "source": "16.0", "edition": "community",
+        "target": "19.0", "modules": 3, "state": state, "hops": HOPS, "hop": HOPS[0],
+        "done_hops": [], "apps": [], "tries": {}, "chat": [], "ai": False, "proposal": None,
+        "retryable": retryable,
+        "report": {"hops": [{"hop": HOPS[0], "ok": False, "seconds": 1, "log": "x"}] * runs},
+        "error": {"reason": reason, "detail": "it broke", "hop": HOPS[0], "log_tail": "TAIL"}
+        if reason else None,
+    }  # fmt: skip
+    return data | more
+
+
+def test_try_again_follows_the_servers_retryable():
+    shown = render(job(reason="image_pull_failed", retryable=True))[0]
+    assert "Try again" in shown["buttons"]
+    shown = render(job(reason="worker_restarted", retryable=False))[0]
+    assert "Try again" not in shown["buttons"]
+
+
+def test_no_log_to_download_before_a_hop_ran_only_the_errors_lines():
+    shown = render(job(reason="pack_failed"))[0]
+    assert not [a for a in shown["links"] if a["text"] == "Download log"]
+    assert "TAIL" in shown["text"]
+    shown = render(job(reason="pack_failed", runs=1))[0]
+    link = next(a for a in shown["links"] if a["text"] == "Download log")
+    assert link["href"] == "/api/jobs/j1/log?lines=2000"
+
+
+def test_the_log_fold_shows_the_newest_run_of_the_hop():
+    first = job(state="needs_fix", reason="hop_failed", runs=1)
+    again = job(state="needs_fix", reason="hop_failed", runs=2)
+    one, two = render(first, again, ui={"folds": {"log": True}})
+    assert "LOG 1" in one["text"]
+    assert "LOG 2" in two["text"] and "LOG 1" not in two["text"]
+
+
+def test_a_check_that_did_not_finish_is_not_a_check_that_was_not_run():
+    checks = [
+        {"n": 1, "name": "Trial balance", "ok": True, "detail": ""},
+        {"n": 6, "name": "Users", "ok": None, "detail": "check_timeout"},
+        {"n": 9, "name": "Every view renders", "ok": None, "detail": "not run in v1"},
+    ]
+    shown = render(job(state="done", report={"checks": checks}))[0]["text"]
+    assert "1 of 3 checks passed, 1 not finished, 1 not run" in shown
+    assert "Took too long to finish" in shown and "Not finished" in shown
+    assert "not run in v1" not in shown.lower()
+
+
+def test_the_ai_rate_limited_has_its_own_words():
+    agent = {"busy": False, "reason": "ai_rate_limited", "detail": "the AI is busy"}
+    shown = render(job(state="needs_fix", reason="hop_failed", ai=True, report={"agent": agent}))
+    assert "The AI is busy right now, so there is no fix yet." in shown[0]["text"]
+
+
+def recent(**more) -> dict:
+    return (
+        job(state="needs_fix", reason="hop_failed", created_at="2026-12-21T10:02:00+00:00") | more
+    )
+
+
+def test_recent_upgrades_say_when_and_offer_remove_except_while_running():
+    rows = [recent(id="a"), recent(id="b", state="running"), recent(id="c", state="done")]
+    shown = render(None, ui={"recent": rows})[0]
+    assert shown["screen"] == "start"
+    assert shown["buttons"].count("Remove") == 2  # not for the running one
+    assert "21 Dec" in shown["text"] or "today" in shown["text"]
+    assert "Stopped" in shown["text"] and "Paused" not in shown["text"]  # no AI, no proposal
+    asking = render(None, ui={"recent": rows, "removing": "a"})[0]
+    assert "Remove for good" in asking["buttons"] and "Keep" in asking["buttons"]
+
+
+def test_the_backup_card_offers_another_backup():
+    for state in ("uploaded", "needs_code"):
+        apps = [
+            {
+                "module": "x_theme",
+                "kind": "other",
+                "state": "needs_code",
+                "source": "",
+                "detail": "",
+            }
+        ]
+        shown = render(job(state=state, apps=apps, targets=["19.0"]), ui={"menu": "change-target"})
+        assert "Choose another backup" in shown[0]["buttons"], state
+
+
+def test_code_reset_by_another_version_is_said_in_one_line():
+    apps = [
+        {"module": "x_quote", "kind": "other", "state": "needs_code", "source": "", "detail": ""}
+    ]
+    reset = {"code_reset": {"target": "19.0", "modules": ["x_quote"]}}
+    shown = render(job(state="needs_code", target="18.0", apps=apps, targets=[], report=reset))
+    assert "Your app code was for Odoo 19; add it again for Odoo 18." in shown[0]["text"]
+
+
+def test_get_help_only_with_a_support_link():
+    stopped = job(state="needs_fix", reason="hop_failed", runs=1)
+    assert "Get help" not in [a["text"] for a in render(stopped)[0]["links"]]
+    links = render(stopped, ui={"support": "https://help.example.com"})[0]["links"]
+    assert {"text": "Get help", "href": "https://help.example.com"} in links
+    assert links[0]["text"] == "Download log"  # still the main action
+
+
+def test_done_says_how_to_restore():
+    shown = render(job(state="done", report={"checks": []}))[0]["text"]
+    assert "How to restore it" in shown and "Upload backup" in shown
+
+
+def test_a_file_name_is_never_capitalised():
+    shown = render(
+        job(
+            reason="pack_failed",
+            **{"error": {"reason": "x", "detail": "notes.zip is odd", "hop": ""}},
+        )
+    )
+    assert "notes.zip is odd." in shown[0]["text"]

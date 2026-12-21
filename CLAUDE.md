@@ -1,0 +1,103 @@
+# CLAUDE.md -- Instructions for Claude Code
+
+## What this repo is
+
+**odoo-open-migrate** -- the migration engine: an Odoo backup zip in (Odoo's
+own format: `dump.sql`, `filestore/`, `manifest.json`), the same database out,
+upgraded to the target Odoo major (19.0 today), in the edition it had.
+
+- **One version at a time.** 16 to 19 is 16 to 17, 17 to 18, 18 to 19, each
+  with OCA OpenUpgrade, the job's recipe (approved fixes) and a snapshot.
+- **Apps not from Odoo** (OCA, a vendor's, the customer's own) need their
+  code for the target version. OCA's comes from PyPI; for the rest the
+  customer points to a zip or a GitHub repository and we check it. We do
+  not port code we do not own.
+- **The edition is kept.** v1 runs Community. Enterprise is detected and
+  refused with `enterprise_not_yet` until we may use Odoo's upgrade service
+  with the customer's contract (docs/plan.md, section 6).
+- **When a hop fails** the AI proposes a fix for the recipe; it runs only
+  after a person says yes, on the next run, on a copy.
+
+It runs on a throwaway worker server, one per job, and holds no credential
+but the two signed links it is given (where to fetch the zip, where to put
+the result) and its OIDC client's secret (who may in, API.md "Auth").
+
+Licence: AGPL-3.0. This is a **public** repository.
+
+## The open-core rule
+
+This repository imports **nothing** from `pantalytics/odoo-mcp-pro-admin`
+(the platform that orchestrates it), and nothing from there is copied in.
+The platform talks to it only through the contract in [API.md](API.md).
+A change to that contract is a change in both repositories: update API.md
+in the same pull request, and say in it which platform change follows.
+
+## Public repository: what never goes in
+
+No customer names, databases, hostnames, addresses, subscription codes,
+secrets or other PII. Not in code, tests, docs, commit messages or issues.
+Tests use Odoo's demo data and small hand-written manifests only. Spikes
+write down what ran and what came out, on demo data.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `odoo_open_migrate/backup.py` | Reads a backup zip's `manifest.json`: version, edition, installed modules; refuses a zip that is not Odoo's with a fixed reason |
+| `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and loads the shipped tables |
+| `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `odoo_upgrade_service`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
+| `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other |
+| `odoo_open_migrate/oca.py` | An OCA app's release from PyPI when the run starts: the wheel for the exact version, SHA-256 checked, only `odoo/addons/<module>/` unpacked and verified; `oca_fetch_failed` otherwise |
+| `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
+| `odoo_open_migrate/agent.py` | The AI that proposes one fix per failed hop and answers the chat; read-only tools, cost cap per job |
+| `odoo_open_migrate/agentsteps.py` | The pipeline's agent steps: its proposal and the chat, with its cost and turns copied onto the saved job |
+| `odoo_open_migrate/uploadsteps.py` | The upload (a zip in, read, a job made; at most 3 open jobs a person) and removing a job |
+| `odoo_open_migrate/pipeline.py` | The orchestration: upload, target, code per app, the run in a thread, pause on a failed hop, the agent's proposal, approve and rerun from the hop's snapshot, pack |
+| `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
+| `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
+| `odoo_open_migrate/serveconf.py` | `serve`'s settings besides OIDC: cache folder, image prefix, AI cap, trusted proxies, the image's commit; a named reason for a value that does not fit |
+| `Dockerfile`, `docs/deploy.md`, `.github/workflows/image.yml` | The server as a container on the host's Docker (same-path mounts, socket group), its run line, the image built on main and tags |
+| `odoo_open_migrate/server/api.py` | FastAPI: `/api`, `/mcp` and the screens at `/`; each job route sees only the caller's own jobs |
+| `odoo_open_migrate/server/identity.py` | Generic OIDC (Pantalytics configures its Zitadel): discovery, login with PKCE, ID token check, signed cookies, token introspection; `OOM_OIDC_*` settings |
+| `odoo_open_migrate/server/gate.py` | Who may in, chosen at startup: OIDC (session or bearer) or local (loopback only); the `/auth/*` routes |
+| `odoo_open_migrate/server/fetch.py` | `migrate_upload(url=...)`: https only, public addresses only (checked per redirect, at most 3, connection pinned to the checked address), `fetch_failed` otherwise |
+| `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
+| `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
+| `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
+| `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
+| `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
+| `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
+| `odoo_open_migrate/compare.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; the per-hop rename and merge tables |
+| `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
+| `odoo_open_migrate/server/upload.py` | Streams a multipart upload into the job folder with the cap enforced |
+| `docs/screens/` | Screenshots of every screen state at 1440 and 390 wide |
+| `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |
+| `docs/spikes/` | Measured answers to questions the design depends on, each with what ran |
+
+## Checks
+
+```bash
+pip install -e ".[dev]"
+ruff format --check . && ruff check .
+pytest -q
+python -m odoo_open_migrate check <backup.zip> [--json]
+python -m odoo_open_migrate serve --fake   # the screens on http://127.0.0.1:8070, no Docker
+```
+
+CI (`.github/workflows/ci.yml`) runs the same on Python 3.12.
+
+## Rules
+
+- English for code, commits and docs.
+- No em-dashes in user-facing text (CLI output, API reasons, README).
+- Max 500 lines per Python file. Split a module before it grows past that.
+- ruff, the configuration in `pyproject.toml`.
+- **No fallbacks.** A zip that cannot be read, a version we do not know, a
+  module nobody analysed: each is a named reason, never a guess.
+- **A design that depends on behaviour nobody measured is a spike first.**
+  Write the spike in `docs/spikes/`, with exactly what ran and what came out.
+- Refusals are fixed words (`no_manifest`, `no_dump`, ...) the platform can
+  branch on; the sentence beside them is for people.
+- **CI runs once.** Agents build and test locally on their own branch;
+  separate sessions share work by pushing branches, not by opening pull
+  requests. One session merges them into one branch and opens one PR.

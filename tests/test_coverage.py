@@ -1,0 +1,61 @@
+import pytest
+
+from odoo_open_migrate.coverage import load_hop, parse_rst
+
+PAGE = """\
+Module coverage 18.0 -> 19.0
+============================
+
++----------------------+----------------+-----------------------------+
+| Module               | Status         + Extra Information           |
++======================+================+=============================+
+| account              |Done            |                             |
++----------------------+----------------+-----------------------------+
+| account_fleet        |                |No DB layout changes.        |
++----------------------+----------------+-----------------------------+
+| |del| account_sequence| Done          |Merged into account.         |
++----------------------+----------------+-----------------------------+
+| |del| note           | Done           |Renamed to project_todo.     |
++----------------------+----------------+-----------------------------+
+| |new| account_peppol |                |                             |
++----------------------+----------------+-----------------------------+
+| crm                  |Nothing to do   |                             |
++----------------------+----------------+-----------------------------+
+"""
+
+
+def test_parse_rows():
+    rows = parse_rst(PAGE)
+    assert rows["account"].covered
+    assert rows["crm"].covered
+    assert not rows["account_fleet"].covered
+    assert rows["account_fleet"].note == "No DB layout changes."
+    assert rows["account_peppol"].new
+
+
+def test_parse_moves():
+    rows = parse_rst(PAGE)
+    assert rows["account_sequence"].removed
+    assert rows["account_sequence"].moved_to == "account"
+    assert rows["note"].moved_to == "project_todo"
+    assert rows["account"].moved_to is None
+
+
+def test_parse_refuses_a_page_without_rows():
+    with pytest.raises(ValueError):
+        parse_rst("<html>not found</html>")
+
+
+@pytest.mark.parametrize("source", [16, 17, 18])
+def test_shipped_tables_load_with_their_source(source):
+    hop = load_hop(source)
+    assert hop.target == source + 1
+    assert hop.source_url.startswith("https://raw.githubusercontent.com/OCA/OpenUpgrade/")
+    assert len(hop.commit) == 40
+    assert hop.rows["base"].covered
+    assert hop.rows["account"].covered
+
+
+def test_no_table_for_an_unsupported_hop():
+    with pytest.raises(LookupError):
+        load_hop(14)
