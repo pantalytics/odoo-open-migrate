@@ -348,12 +348,14 @@ with `misconfigured` (exit 2), naming what is missing.
    object into the job's `backup.zip` and reads it as any upload.
 
 Refusals of `from-upload`: `401` or `403 upload_refused` (the token is
-expired, forged, another person's, or the key is not under its prefix),
-`413 too_big`, `404 no_upload` (no such object in the bucket),
+expired or forged, or the key is not under its prefix),
+`413 too_big`, `404 no_upload` (no such object, or a token of another person),
 `502 bucket_unreachable`, and the multipart upload's own: `409
-too_many_jobs`, `507 no_disk` and a backup's refusals. The object is
-deleted from the bucket once it is copied, whatever the outcome; the
-bucket's lifecycle rule removes anything left behind after 2 days.
+too_many_jobs`, `507 no_disk` and a backup's refusals. Once the token
+checks out and the key is the caller's, the object is deleted from the
+bucket whatever happens next, a refused zip included. A bad token, another
+person's token or a key outside the prefix deletes nothing. The bucket's
+lifecycle rule removes anything left behind after 2 days.
 
 *Platform change that follows.* This adds routes and one field to
 `/api/health`; the MCP tools and their contract do not change. The platform
