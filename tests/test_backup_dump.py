@@ -248,3 +248,18 @@ def test_no_manifest_and_no_dump_is_still_no_manifest(make_zip):
         read(make_zip(manifest=None, dump=False), "notes.zip")
     assert exc.value.reason == "no_manifest"
     assert exc.value.detail == "The file notes.zip has no manifest.json at its top"
+
+
+def test_the_module_table_is_looked_for_in_the_first_bytes_only(monkeypatch):
+    import io
+
+    import odoo_open_migrate.backup_dump as bd
+
+    monkeypatch.setattr(bd, "MAX_SCAN", 1000)
+    dump = (
+        b"-- x\n" * 1000
+        + b"COPY public.ir_module_module (name, state, latest_version) FROM stdin;\n"
+    )
+    with pytest.raises(bd.Refused) as err:
+        bd.installed_modules(io.BytesIO(dump), "The file")
+    assert err.value.reason == "dump_unreadable" and "first 1000 bytes" in err.value.detail

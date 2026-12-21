@@ -53,6 +53,10 @@ class Runner(Protocol):
         The 60 s default is for the agent and the MCP; the quality checks pass
         their own. Past it: RunError `query_timeout`."""
 
+    def reactivate(self, job_dir: Path) -> dict[str, int]:
+        """Switch back on in `work` the crons and mail servers that were on in the backup
+        (the restore switched them off); how many per table. A production run, before pack."""
+
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         """Write `work` as an Odoo backup zip for `version`."""
 

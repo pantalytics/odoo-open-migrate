@@ -11,11 +11,21 @@ Per job (job id = the job folder's name) everything carries the label
 - container `oom-<id>-odoo`, the Odoo of one step (a hop, an uninstall, the
   demo database), removed when the step ends.
 
+Roles in that PostgreSQL: `oom_admin`, the image's superuser, reached only
+over the container's socket with `docker exec --user postgres` (databases
+made, copied and dropped, roles); `odoo`, NOSUPERUSER NOCREATEDB
+NOCREATEROLE, the owner of every job database: the restore, Odoo,
+OpenUpgrade, the fixes and `pg_dump` all run as it, so what a dump asks
+of the server is what an owner may do (isolation.py, dumpguard.py);
+`oom_reader` for the queries. Trusted extensions (pg_trgm, unaccent) the
+dump creates itself, as the owner, so its `COMMENT ON EXTENSION` works.
+
 Every `docker` call has a deadline: `CONTROL_TIMEOUT` unless the step names
 its own (a copy of a database, a chown, a hop). Past it the call is stopped
 and the step fails with its reason (`DockerTimeout`, a `RunError`).
 """
 
+import ipaddress
 import json
 import re
 import secrets
@@ -24,7 +34,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import RunError
+from . import RunError, isolation
 from .streams import last_line
 
 MIRROR = "mirror.gcr.io/library"
@@ -36,6 +46,11 @@ CORE_ADDONS = "/usr/lib/python3/dist-packages/odoo/addons"
 DATA = "/var/lib/odoo"
 FILESTORE = f"{DATA}/filestore"
 READER = "oom_reader"
+# Pinned to a patch release: psql 16.10 on reads `\restrict`, which the restore relies on
+# (dumpguard.py). 16.16 measured 2026-12-21 (docs/spikes/restore_isolation.md).
+POSTGRES = "16.16"
+ADMIN = "oom_admin"  # the image's superuser, over the socket only
+OWNER = "odoo"  # owns the job databases; no superuser
 HOP_TIMEOUT = 8 * 3600
 JOB_MEMORY = "12g"  # per job container; swap is held to the same, so none
 JOB_CPUS = 6.0
@@ -58,11 +73,12 @@ class DockerBase:
         self,
         cache_dir: Path | None = None,
         image_prefix: str = MIRROR,
-        postgres: str = "16",
+        postgres: str = POSTGRES,
         openupgradelib_commit: str = OPENUPGRADELIB_COMMIT,
         hop_timeout: int = HOP_TIMEOUT,
         memory: str = JOB_MEMORY,
         cpus: float = JOB_CPUS,
+        runtime: str = "",
     ):
         self.cache = Path(cache_dir or Path.home() / ".cache" / "odoo-open-migrate")
         self.prefix = image_prefix.rstrip("/")
@@ -71,11 +87,13 @@ class DockerBase:
         self.hop_timeout = hop_timeout
         self.memory = memory
         self.cpus = cpus
+        self.runtime = isolation.check_runtime_name(runtime)
         self._docker_ok = False
         self._ncpu: int | None = None
 
-    def limits(self) -> list[str]:
-        """What one job container may take: processes, memory (no swap), CPUs, no setuid gains.
+    def limits(self, caps: tuple[str, ...] = isolation.ODOO_CAPS) -> list[str]:
+        """What one job container may take: processes, memory (no swap), CPUs; and
+        `isolation.flags`: no capability but `caps`, no setuid gains, the runtime.
 
         Docker refuses more CPUs than the host has, so the CPUs are at most the host's.
         """
@@ -87,8 +105,23 @@ class DockerBase:
             *("--pids-limit", str(JOB_PIDS)),
             *("--memory", self.memory, "--memory-swap", self.memory),
             *("--cpus", f"{cpus:g}"),
-            *("--security-opt", "no-new-privileges"),
+            *self.isolated(caps),
         ]
+
+    def isolated(self, caps: tuple[str, ...] = ()) -> list[str]:
+        return isolation.flags(caps, self.runtime)
+
+    def check_runtime(self) -> None:
+        """`OOM_JOB_RUNTIME`, when set, is one the daemon lists (`runtime_missing`)."""
+        if not self.runtime:
+            return
+        out = self.docker("info", "--format", "{{json .Runtimes}}", check=False).stdout or ""
+        if self.runtime not in isolation.runtimes_listed(out):
+            raise RunError(
+                "runtime_missing",
+                f"the Docker daemon has no runtime {self.runtime} (OOM_JOB_RUNTIME); "
+                "install it and register it in daemon.json",
+            )
 
     # -- docker -------------------------------------------------------------
 
@@ -100,19 +133,28 @@ class DockerBase:
         timeout: float = CONTROL_TIMEOUT,
         check: bool = True,
         reason: str = "docker_failed",
+        log_cap: int = 0,
     ) -> subprocess.CompletedProcess:
-        """`docker <args>` within `timeout` seconds. Output to `stdout` (a log file) or captured."""
+        """`docker <args>` within `timeout` seconds. Output to `stdout` (a log file) or captured;
+        into a log file at most `log_cap` bytes when given (isolation.copy_capped)."""
         captured = stdout is subprocess.PIPE
+        stdin = None if input is not None else subprocess.DEVNULL
         try:
-            proc = subprocess.run(
-                ["docker", *args],
-                input=input,
-                stdin=None if input is not None else subprocess.DEVNULL,
-                stdout=stdout,
-                stderr=subprocess.PIPE if captured else subprocess.STDOUT,
-                text=True,
-                timeout=timeout,
-            )
+            if log_cap and not captured:
+                proc = isolation.run_capped(
+                    ["docker", *args], stdout, log_cap,
+                    input=input, stdin=stdin, text=True, timeout=timeout,
+                )  # fmt: skip
+            else:
+                proc = subprocess.run(
+                    ["docker", *args],
+                    input=input,
+                    stdin=stdin,
+                    stdout=stdout,
+                    stderr=subprocess.PIPE if captured else subprocess.STDOUT,
+                    text=True,
+                    timeout=timeout,
+                )
         except FileNotFoundError:
             raise RunError("docker_missing", "the docker command is not installed") from None
         except subprocess.TimeoutExpired:
@@ -150,7 +192,7 @@ class DockerBase:
             try:
                 proc = self.docker(
                     # --mount, not -v: a path the host does not have is an error, not made
-                    *("run", "--rm", "--network", "none", "--mount"),
+                    *("run", "--rm", "--network", "none", *self.isolated(), "--mount"),
                     f"type=bind,source={path},target=/probe,readonly",
                     *("--entrypoint", "cat", image, "/probe/.oom-mount-probe"),
                     check=False,
@@ -219,14 +261,17 @@ class DockerBase:
         single: bool = True,
         timeout: float = CONTROL_TIMEOUT,
     ) -> str:
-        """SQL as the owner, stopping at the first error; one transaction unless `single=False`.
+        """SQL as the admin (the superuser, over the socket), stopping at the first error;
+        one transaction unless `single=False`.
 
         The SQL goes as `psql -c`, which sends it to the server as it is: no
         psql meta-command in it is read (readonly.py has the why)."""
-        args = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", "odoo", "-d", db]
+        args = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", ADMIN, "-d", db]
         if single:
             args.append("--single-transaction")
-        return self.exec(job_dir, *args, "-c", sql, timeout=timeout, reason=reason).stdout
+        return self.exec(
+            job_dir, *args, "-c", sql, user="postgres", timeout=timeout, reason=reason
+        ).stdout
 
     def sh(self, job_dir: Path, script: str, *, reason: str, timeout: float = CONTROL_TIMEOUT):
         self.exec(job_dir, "sh", "-ec", script, timeout=timeout, reason=reason)
@@ -249,21 +294,25 @@ class DockerBase:
         self.docker("rm", "-f", n["db"], check=False)
         self.docker(
             *("run", "-d", "--name", n["db"], "--network", n["net"], "--label", n["label"]),
-            *self.limits(),
-            *("-e", "POSTGRES_USER=odoo", "-e", "POSTGRES_PASSWORD=odoo"),
+            *self.limits(isolation.DB_CAPS),
+            # The admin is reached over the socket only; its password is never needed again.
+            *("-e", f"POSTGRES_USER={ADMIN}", "-e", f"POSTGRES_PASSWORD={secrets.token_hex(24)}"),
             *("-v", f"{n['pg']}:/var/lib/postgresql/data", "-v", f"{n['data']}:{DATA}"),
             image,
             reason="restore_failed",
         )
         # On its first start the image runs a server on the socket only; TCP is the real one.
         for _ in range(120):
-            ready = self.exec(job_dir, "pg_isready", "-h", "127.0.0.1", "-U", "odoo", check=False)
+            ready = self.exec(job_dir, "pg_isready", "-h", "127.0.0.1", "-U", ADMIN, check=False)
             if ready.returncode == 0:
                 break
             time.sleep(1)
         else:
             raise RunError("restore_failed", "PostgreSQL did not start within two minutes")
         role = (
+            f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{OWNER}') THEN "
+            f"CREATE ROLE {OWNER} LOGIN PASSWORD '{OWNER}' "
+            "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; END IF; END $$; "
             f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{READER}') THEN "
             f"CREATE ROLE {READER} LOGIN NOSUPERUSER IN ROLE pg_read_all_data; END IF; END $$; "
             # The role reads only, whatever its connection asks for at the start.
@@ -287,7 +336,7 @@ class DockerBase:
         and never writes into one again, it only adds and removes files, so
         a link is as good as a copy and costs no space.
         """
-        create = f'CREATE DATABASE "{target}" TEMPLATE "{source}"'
+        create = f'CREATE DATABASE "{target}" OWNER {OWNER} TEMPLATE "{source}"'
         if self._pg_major() >= 15:
             create += " STRATEGY FILE_COPY"
         for sql in (f'DROP DATABASE IF EXISTS "{target}" WITH (FORCE)', create):
@@ -321,16 +370,9 @@ class DockerBase:
             f"mkdir -p {mine} && chown odoo:odoo {DATA} {FILESTORE} && chown -R odoo:odoo {mine}"
         )
         self.docker(
-            *(
-                "run",
-                "--rm",
-                "--network",
-                "none",
-                "--label",
-                n["label"],
-                "-v",
-                f"{n['data']}:{DATA}",
-            ),
+            *("run", "--rm", "--network", "none", "--label", n["label"]),
+            *self.isolated(isolation.CHOWN_CAPS),
+            *("-v", f"{n['data']}:{DATA}"),
             *("--user", "root", "--entrypoint", "sh", image, "-ec", chown),
             timeout=CHOWN_TIMEOUT,
             check=False,
@@ -354,27 +396,57 @@ class DockerBase:
                 n["net"],
             ),
             *self.limits(),
+            *self.db_host_entry(job_dir),
             *("-v", f"{n['data']}:{DATA}", *mounts, *extra),
             *("--entrypoint", "/usr/bin/odoo", image, *args),
         ]
         fh.flush()
         try:
-            proc = self.docker(*cmd, input=input, stdout=fh, check=False, timeout=self.hop_timeout)
+            proc = self.docker(
+                *cmd,
+                input=input,
+                stdout=fh,
+                check=False,
+                timeout=self.hop_timeout,
+                log_cap=isolation.MAX_LOG_BYTES,
+            )
         except DockerTimeout:
             self.docker("rm", "-f", n["odoo"], check=False)
             fh.write(f"ERROR oom: stopped after {self.hop_timeout} s\n")
             return -1
         return proc.returncode
 
+    def db_host_entry(self, job_dir: Path) -> list[str]:
+        """Under a runtime of its own, the database's name as an /etc/hosts line.
+
+        gVisor has its own network stack, which Docker's DNS on the job network
+        does not answer (measured 2026-12-21, runsc 20261214.0: the name does not
+        resolve, the address answers)."""
+        if not self.runtime:
+            return []
+        db = self.names(job_dir)["db"]
+        fmt = "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"
+        out = (self.docker("inspect", "-f", fmt, db, check=False).stdout or "").strip()
+        try:
+            address = str(ipaddress.ip_address(out))
+        except ValueError:
+            raise RunError(
+                "docker_failed", f"the job's PostgreSQL has no address ({out[:40]!r})"
+            ) from None
+        return ["--add-host", f"{db}:{address}"]
+
     def db_args(self, job_dir: Path) -> list[str]:
         db = self.names(job_dir)["db"]
         return [
             f"--db_host={db}",
-            "--db_user=odoo",
-            "--db_password=odoo",
+            f"--db_user={OWNER}",
+            f"--db_password={OWNER}",
             "-d",
             "work",
             f"--data-dir={DATA}",
+            # One process, no cron thread: nothing of the customer's runs on its own.
+            "--workers=0",
+            "--max-cron-threads=0",
         ]
 
     # -- OpenUpgrade checkouts ------------------------------------------------

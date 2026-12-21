@@ -73,6 +73,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/server/upload.py` | Streams a multipart upload into the job folder with the cap enforced |
 | `docs/screens/` | Screenshots of every screen state at 1440 and 390 wide |
 | `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |
+| `odoo_open_migrate/runner/dumpguard.py`, `isolation.py` | The backup is untrusted: dump.sql filtered into psql's restricted mode as a non-superuser owner; job containers' capabilities, runtime (`OOM_JOB_RUNTIME`) and log cap (docs/spikes/restore_isolation.md) |
 | `docs/spikes/` | Measured answers to questions the design depends on, each with what ran |
 
 ## Checks

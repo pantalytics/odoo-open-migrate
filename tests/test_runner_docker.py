@@ -9,6 +9,9 @@ from odoo_open_migrate.runner import RunError, fixes
 from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.dockerbase import DATA_DIR, OPENUPGRADELIB_COMMIT
 
+OWN = "OWNER odoo "  # every job database belongs to the owner, not the superuser
+FC = "STRATEGY FILE_COPY"
+
 
 def has(*words):
     return lambda cmd, inp: all(w in cmd for w in words)
@@ -233,12 +236,12 @@ def test_pack_refuses_another_version(docker, runner, job, tmp_path):
 
 def test_snapshot_and_rollback(docker, runner, job):
     runner.snapshot(job, 2)
-    assert 'CREATE DATABASE "snap_2" TEMPLATE "work" STRATEGY FILE_COPY' in docker.psql_inputs()
+    assert f'CREATE DATABASE "snap_2" {OWN}TEMPLATE "work" {FC}' in docker.psql_inputs()
     (copy,) = [c for c in docker.calls if "sh" in c["cmd"] and "cp -al" in c["cmd"][-1]]
     assert "cp -al /var/lib/odoo/filestore/work /var/lib/odoo/filestore/snap_2" in copy["cmd"][-1]
     docker.on(fed("pg_database"), stdout="postgres\nref\nwork\nsnap_2\n")
     runner.rollback(job, 2)
-    assert 'CREATE DATABASE "work" TEMPLATE "snap_2" STRATEGY FILE_COPY' in docker.psql_inputs()
+    assert f'CREATE DATABASE "work" {OWN}TEMPLATE "snap_2" {FC}' in docker.psql_inputs()
     with pytest.raises(RunError) as err:
         runner.rollback(job, 5)
     assert err.value.reason == "snapshot_failed"
@@ -374,11 +377,11 @@ def test_snapshot_0_after_restore_is_skipped(docker, runner, job):
     assert not any("snap_0" in (s or "") for s in docker.psql_inputs())
     docker.on(fed("pg_database"), stdout="postgres\nref\nwork\n")
     runner.rollback(job, 0)
-    assert 'CREATE DATABASE "work" TEMPLATE "ref" STRATEGY FILE_COPY' in docker.psql_inputs()
+    assert f'CREATE DATABASE "work" {OWN}TEMPLATE "ref" {FC}' in docker.psql_inputs()
     # Once a hop ran on work, snapshot 0 is a real copy.
     runner.hop(job, ("18.0", "19.0"), [], [], [], False)
     runner.snapshot(job, 0)
-    assert 'CREATE DATABASE "snap_0" TEMPLATE "work" STRATEGY FILE_COPY' in docker.psql_inputs()
+    assert f'CREATE DATABASE "snap_0" {OWN}TEMPLATE "work" {FC}' in docker.psql_inputs()
 
 
 def test_query_timeout_is_named(docker, runner, job):

@@ -35,7 +35,12 @@ database its image can load, which a database between two versions is not.
 # The names live in recipe.py, which checks them when a fix is proposed.
 from ..recipe import MODULE, BadModuleName, module_name  # noqa: F401
 
-NEUTRALIZE_SQL = """\
+# Off from the restore on, in every run (docs/spikes/restore_isolation.md): `ref` is
+# switched off before `work` is copied from it, so no Odoo process ever starts on a
+# database whose crons or mail servers are on. A production run switches back on, before
+# packing, exactly the rows that were on in the backup (`reactivate_sql`).
+SCHEDULES = ("ir_cron", "ir_mail_server", "fetchmail_server")
+SCHEDULES_OFF_SQL = """\
 UPDATE ir_mail_server SET active = false WHERE active;
 UPDATE ir_cron SET active = false WHERE active;
 DO $oom$ BEGIN
@@ -43,9 +48,38 @@ DO $oom$ BEGIN
     UPDATE fetchmail_server SET active = false WHERE active;
   END IF;
 END $oom$;
+"""
+
+
+def active_sql(tables: list[str]) -> str:
+    """`{table: [ids]}` of the rows that are on, as one JSON value, for `tables`."""
+    parts = [
+        f"'{t}', (SELECT coalesce(json_agg(id ORDER BY id), '[]'::json) FROM {t} WHERE active)"
+        for t in tables
+        if t in SCHEDULES
+    ]
+    return f"SELECT json_build_object({', '.join(parts)})"
+
+
+def reactivate_sql(active: dict, tables: list[str]) -> str:
+    """Switch back on the rows of `active` that still exist, in the `tables` there are now."""
+    out = []
+    for table in SCHEDULES:
+        ids = [int(i) for i in active.get(table, []) if isinstance(i, int)]
+        if table in tables and ids:
+            out.append(
+                f"UPDATE {table} SET active = true WHERE id IN ({', '.join(map(str, ids))});"
+            )
+    return "\n".join(out)
+
+
+NEUTRALIZE_SQL = (
+    SCHEDULES_OFF_SQL
+    + """\
 INSERT INTO ir_config_parameter (key, value) VALUES ('database.is_neutralized', 'true')
   ON CONFLICT (key) DO UPDATE SET value = 'true';
 """
+)
 
 NEUTRALIZE_ARGS = ["--smtp=127.0.0.1", "--smtp-port=9"]
 

@@ -95,6 +95,10 @@ class FakeRunner:
         self.calls.append(("query", db, sql))
         return [{"db": db, "rows": 0}]
 
+    def reactivate(self, job_dir: Path) -> dict[str, int]:
+        self.calls.append(("reactivate",))
+        return {"ir_cron": 0, "ir_mail_server": 0}
+
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         self.calls.append(("pack", version))
         major = int(version.split(".")[0])

@@ -82,6 +82,7 @@ come from your secret store, never from the image.
 | `OOM_IMAGE_PREFIX` | no | Where Odoo's and PostgreSQL's images come from. Default `mirror.gcr.io/library` |
 | `OOM_JOB_MEMORY` | no | The memory of each job container (the job's PostgreSQL and each Odoo run), as Docker writes it: `12g`, `8192m`; at least 1g. Swap is held to the same, so a container that runs out is stopped rather than swapping. Default `12g` |
 | `OOM_JOB_CPUS` | no | The CPUs of each job container, above 0, at most the host's (a larger number counts as all of them). Default 6 |
+| `OOM_JOB_RUNTIME` | no | The Docker runtime of every job container (the job's PostgreSQL, each Odoo run, the helpers that touch the backup): `runsc` (gVisor) in production. Unset: Docker's default runtime (runc). Start-up refuses a name the daemon does not list (`runtime_missing`) |
 | `OOM_SUPPORT_URL` | no | A link the screens show as "Get help" when a run stops and there is no AI (https, or mailto:). Unset: no link |
 | `OOM_UPLOAD_S3_ENDPOINT` | no | Uploads through a bucket (below): the S3 endpoint, `https://s3.example.com` |
 | `OOM_UPLOAD_S3_REGION` | no | Its region, `eu-1` |
@@ -92,14 +93,35 @@ come from your secret store, never from the image.
 
 A value that is set but does not fit stops `serve` with its reason (exit 2):
 `bad_cache_dir`, `bad_image_prefix`, `bad_ai_cap`, `bad_trusted_proxies`,
-`bad_git_sha`, `bad_job_memory`, `bad_job_cpus`, `bad_support_url`,
+`bad_git_sha`, `bad_job_memory`, `bad_job_cpus`, `bad_job_runtime`, `bad_support_url`,
 `misconfigured` (some `OOM_UPLOAD_S3_*` set but not all), or one of the
 OIDC reasons in API.md.
 
 Every job container (the job's PostgreSQL and each Odoo run) runs with
 `--pids-limit 4096`, `--memory` and `--memory-swap` from `OOM_JOB_MEMORY`,
-`--cpus` from `OOM_JOB_CPUS` and `--security-opt no-new-privileges`, so one
-job cannot take the host down with it. A worker runs one job at a time;
+`--cpus` from `OOM_JOB_CPUS`, `--security-opt no-new-privileges` and
+`--cap-drop ALL` with only what its image needs added back (PostgreSQL:
+CHOWN, SETUID, SETGID, FOWNER, DAC_OVERRIDE; Odoo: none), on an `--internal`
+network, so one job cannot take the host down with it. Each Odoo run's log
+keeps its first 256 MiB and its last 4 MiB. The backup is the customer's,
+and so is whatever its dump runs: the restore runs as the database's owner,
+never a superuser, behind psql's restricted mode and a filter
+(docs/spikes/restore_isolation.md).
+
+### gVisor (`OOM_JOB_RUNTIME=runsc`)
+
+gVisor is a kernel in user space: a process in a job container, root or
+not, makes its system calls to gVisor's Sentry, not to the host's kernel, so
+a kernel bug or a container escape needs a second one through gVisor. Since
+release 20261214 the download is one `gvisor.tar.bz2` per architecture
+(check its `.sha512`); `runsc` needs the `gvisor-bin/` folder from it next
+to it, or containers fail with "sidecar gvisor_sentry not usable". Register
+it in `/etc/docker/daemon.json` (`"runtimes": {"runsc": {"path":
+"/usr/local/bin/runsc"}}`), `kill -HUP $(pidof dockerd)` to reload, check
+with `docker run --rm --runtime runsc alpine uname -r` (it says `gvisor`),
+then set `OOM_JOB_RUNTIME=runsc`. The server checks at start-up that the
+daemon lists the runtime; `docker info` keeps listing one whose binaries
+were removed, so the check proves the name only, not that it runs. A worker runs one job at a time;
 size the host for two containers of that memory plus the server. Listening on anything
 but loopback without OIDC is `no_token`.
 

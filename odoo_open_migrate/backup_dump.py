@@ -20,6 +20,9 @@ from .backup import _MODULE, _ZIP_ERRORS, MAX_MODULES, Refused
 # The longest line of the module table we hold in memory; a longer one is
 # refused as `dump_unreadable`, never cut.
 MAX_LINE = 8 * 1024 * 1024
+# How far into dump.sql the module table is looked for. pg_dump writes tables in
+# name order, so ir_module_module comes about halfway; past this the read stops.
+MAX_SCAN = 2 * 1024**3
 # The header pg_dump's plain format writes for the table. A column name that
 # needs it is double-quoted (`_columns` unquotes it).
 _HEAD = re.compile(rb"^COPY public\.ir_module_module \((.*)\) FROM stdin;$")
@@ -110,8 +113,14 @@ def installed_modules(stream, called: str) -> dict[str, str | None]:
             "dump_custom_format",
             f"{called} holds a dump.sql in pg_dump's custom format, not plain SQL",
         )
-    lines = _lines(_Prefixed(head, stream))
+    counted = _Counted(_Prefixed(head, stream))
+    lines = _lines(counted)
     for line in lines:
+        if counted.n > MAX_SCAN:
+            raise Refused(
+                "dump_unreadable",
+                f"{called} has a dump.sql whose module table is not in its first {MAX_SCAN} bytes",
+            )
         if line is None:
             continue
         match = _HEAD.match(line)
@@ -157,6 +166,19 @@ def _block(lines, columns: list[str], called: str) -> dict[str, str | None]:
         if len(modules) > MAX_MODULES:
             raise Refused("too_many_modules", f"dump.sql lists more than {MAX_MODULES} modules")
     raise Refused("dump_unreadable", f"{called} has a dump.sql that ends inside the module table")
+
+
+class _Counted:
+    """A stream that counts the bytes read from it."""
+
+    def __init__(self, stream):
+        self._stream = stream
+        self.n = 0
+
+    def readline(self, limit: int) -> bytes:
+        line = self._stream.readline(limit)
+        self.n += len(line)
+        return line
 
 
 class _Prefixed:

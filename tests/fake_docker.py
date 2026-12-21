@@ -1,5 +1,6 @@
 """A stand-in for the `docker` command: records every call, answers by rule."""
 
+import os
 import subprocess
 
 
@@ -26,7 +27,10 @@ class FakeDocker:
             if predicate(cmd, input):
                 rc, out = returncode, answer(cmd, input) if callable(answer) else answer
                 break
-        if stdout is not subprocess.PIPE and stdout is not None:
+        if isinstance(stdout, int) and stdout >= 0:  # a pipe (the capped log)
+            os.write(stdout, (out or "").encode())
+            out = None
+        elif stdout is not subprocess.PIPE and stdout is not None:
             stdout.write(out)
             out = None
         return subprocess.CompletedProcess(cmd, rc, out, "" if out is not None else None)

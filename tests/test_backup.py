@@ -147,3 +147,41 @@ def test_the_file_is_named_lower_case_as_sent(make_zip, change, detail):
     with pytest.raises(Refused) as exc:
         read(make_zip(**change), "notes.zip")
     assert exc.value.detail == detail
+
+
+def _zip(path, entries, method=zipfile.ZIP_DEFLATED):
+    with zipfile.ZipFile(path, "w", method) as zf:
+        for name, data in entries:
+            zf.writestr(name, data)
+    return path
+
+
+def test_a_zip_bomb_is_refused_before_anything_is_unpacked(tmp_path):
+    # 64 MiB of zeros packs to about 64 KiB: a ratio of about 1000 to 1
+    bomb = _zip(tmp_path / "b.zip", [("manifest.json", "{}"), ("dump.sql", b"\0" * (64 << 20))])
+    with pytest.raises(Refused) as err:
+        read(bomb, "b.zip")
+    assert err.value.reason == "zip_too_large_unpacked"
+
+
+def test_a_zip_declaring_far_more_than_it_is_is_refused(tmp_path, monkeypatch):
+    import odoo_open_migrate.backup as backup_mod
+
+    monkeypatch.setattr(backup_mod, "MAX_TOTAL_RATIO", 2)
+    path = _zip(tmp_path / "t.zip", [("dump.sql", b"abc" * 1000)])
+    with pytest.raises(Refused) as err:
+        read(path)
+    assert err.value.reason == "zip_too_large_unpacked"
+
+
+def test_a_manifest_over_a_mib_is_refused_before_it_is_parsed(tmp_path, monkeypatch):
+    import odoo_open_migrate.backup as backup_mod
+
+    big = '{"modules": {' + ", ".join(f'"m{i}": "1.0"' for i in range(100000)) + "}}"
+    path = _zip(tmp_path / "m.zip", [("manifest.json", big), ("dump.sql", "-- x\n")])
+    monkeypatch.setattr(backup_mod, "MAX_ENTRY_RATIO", 10**6)
+    monkeypatch.setattr(backup_mod, "MAX_TOTAL_RATIO", 10**6)
+    monkeypatch.setattr(json, "loads", lambda *a, **k: pytest.fail("parsed"))
+    with pytest.raises(Refused) as err:
+        read(path)
+    assert err.value.reason == "manifest_unreadable" and "over 1048576 bytes" in err.value.detail

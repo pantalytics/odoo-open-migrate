@@ -40,6 +40,13 @@ _MAJOR = re.compile(r"^(saas~)?(\d+)\.(\d+)")
 # a folder name later (the job's code folder), so nothing else is taken.
 _MODULE = re.compile(r"^[a-z0-9_]{1,100}$")
 MAX_MODULES = 5000
+MAX_MANIFEST = 1024**2  # Odoo's manifest of 5000 modules is about 200 KiB
+# A zip bomb: what the zip says it unpacks to, against what it is. A backup of
+# text and attachments unpacks to a few times its size; Deflate cannot pass
+# about 1030 to 1 on any entry.
+MAX_UNPACKED = 100 * 1024**3
+MAX_TOTAL_RATIO = 50
+MAX_ENTRY_RATIO = 200
 
 
 class Refused(Exception):
@@ -144,6 +151,7 @@ def read(path: Path, name: str | None = None) -> Backup:
     except _ZIP_ERRORS as exc:
         raise Refused("not_a_zip", f"{called} cannot be opened as a zip ({exc})") from None
     with zf:
+        _not_a_bomb(zf, path.stat().st_size, called)
         names = zf.namelist()
         if "manifest.json" not in names:
             if "dump.sql" not in names:
@@ -153,13 +161,39 @@ def read(path: Path, name: str | None = None) -> Backup:
             return from_dump(names, read_dump(zf, called))
         if "dump.sql" not in names:
             raise Refused("no_dump", f"{called} has no dump.sql at its top")
+        if zf.getinfo("manifest.json").file_size > MAX_MANIFEST:
+            raise Refused("manifest_unreadable", f"manifest.json is over {MAX_MANIFEST} bytes")
         try:
-            raw = zf.read("manifest.json")
+            with zf.open("manifest.json") as fh:
+                raw = fh.read(MAX_MANIFEST + 1)
         except _ZIP_ERRORS as exc:
             raise Refused(
                 "manifest_unreadable", f"manifest.json cannot be read from the zip ({exc})"
             ) from None
+        if len(raw) > MAX_MANIFEST:
+            raise Refused("manifest_unreadable", f"manifest.json is over {MAX_MANIFEST} bytes")
         return read_manifest(names, raw)
+
+
+def _not_a_bomb(zf: zipfile.ZipFile, size: int, called: str) -> None:
+    """`zip_too_large_unpacked` when the zip says it unpacks to far more than it is.
+
+    zipfile stops every entry at the size its header declares, so these sums
+    bound what reading the zip can ever unpack."""
+    total = 0
+    for info in zf.infolist():
+        total += info.file_size
+        packed = max(info.compress_size, 1)
+        if info.file_size > MAX_ENTRY_RATIO * packed and info.file_size > 1024**2:
+            raise Refused(
+                "zip_too_large_unpacked",
+                f"{called} has an entry that unpacks to more than {MAX_ENTRY_RATIO} times its size",
+            )
+    if total > MAX_UNPACKED or total > MAX_TOTAL_RATIO * max(size, 1):
+        raise Refused(
+            "zip_too_large_unpacked",
+            f"{called} unpacks to {total} bytes, more than we unpack for a backup of its size",
+        )
 
 
 def from_dump(names: list[str], installed: dict[str, str | None]) -> Backup:

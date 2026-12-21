@@ -28,6 +28,7 @@ VARS = (
     "OOM_JOB_MEMORY",
     "OOM_JOB_CPUS",
     "OOM_SUPPORT_URL",
+    "OOM_JOB_RUNTIME",
 )
 
 
@@ -37,7 +38,7 @@ VARS = (
 def test_nothing_set_is_the_defaults():
     conf = ServeConfig.from_env({})
     assert conf == ServeConfig(None, MIRROR, AI_CAP_EUR, [], None)
-    assert (conf.job_memory, conf.job_cpus) == ("12g", 6.0)
+    assert (conf.job_memory, conf.job_cpus, conf.job_runtime) == ("12g", 6.0, "")
 
 
 def test_every_setting_is_read():
@@ -51,8 +52,10 @@ def test_every_setting_is_read():
             "OOM_JOB_MEMORY": "24G",
             "OOM_JOB_CPUS": "3.5",
             "OOM_SUPPORT_URL": "mailto:help@example.com",
+            "OOM_JOB_RUNTIME": "runsc",
         }
     )
+    assert conf.job_runtime == "runsc"
     assert conf.support_url == "mailto:help@example.com"
     assert (conf.job_memory, conf.job_cpus) == ("24g", 3.5)
     assert conf.cache_dir == Path("/var/lib/oom/cache")
@@ -85,6 +88,8 @@ def test_every_setting_is_read():
         ("OOM_JOB_CPUS", "0", "bad_job_cpus"),
         ("OOM_JOB_CPUS", "all", "bad_job_cpus"),
         ("OOM_JOB_CPUS", "inf", "bad_job_cpus"),
+        ("OOM_JOB_RUNTIME", "runsc --privileged", "bad_job_runtime"),
+        ("OOM_JOB_RUNTIME", "../runsc", "bad_job_runtime"),
         ("OOM_SUPPORT_URL", "http://help.example.com", "bad_support_url"),
         ("OOM_SUPPORT_URL", "javascript:alert(1)", "bad_support_url"),
         ("OOM_SUPPORT_URL", "mailto:nobody", "bad_support_url"),

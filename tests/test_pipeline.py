@@ -122,6 +122,48 @@ def test_a_clean_run_is_done_with_checks_and_a_19_zip(make):
     fix = p.store.recipe(job.id).fixes[0]
     assert (fix.kind, fix.body, fix.by, fix.approved) == ("uninstall", "x_theme", "person", True)
     assert p.runner.calls[-1] == ("cleanup",)
+    # a test run (the only mode the doors start today) keeps crons and mail off in the result
+    assert ("reactivate",) not in p.runner.calls
+    assert job.report["schedules"] == {
+        "off_during_run": True, "in_result": "off", "switched_back_on": None
+    }  # fmt: skip
+
+
+def test_a_production_run_switches_back_on_what_was_on_before_packing(make):
+    p = make()
+    job = ready_job(p)
+    saved = p.store.get(job.id)
+    saved.mode = "production"
+    p.store.save(saved)
+    p.start(job.id)
+    job = p.wait(job.id)
+    assert job.state == "done", job.error
+    assert p.runner.calls.index(("reactivate",)) < p.runner.calls.index(("pack", "19.0"))
+    assert job.report["schedules"]["in_result"] == "as_in_backup"
+
+
+def test_a_job_refused_at_the_upload_keeps_no_zip(make, tmp_path):
+    p = make()
+    job = p.upload("acme.zip", backup_zip(version="18.0+e"))
+    assert job.state == "failed"
+    assert not (tmp_path / "jobs" / job.id / "backup.zip").exists()
+    assert p.store.get(job.id).error.reason == "enterprise_not_yet"
+
+
+def test_the_log_is_read_from_its_end(make, tmp_path):
+    p = make()
+    job = ready_job(p)
+    p.start(job.id)
+    job = p.wait(job.id)
+    log = tmp_path / "big.log"
+    log.write_text("".join(f"line {i}\n" for i in range(100_000)))
+    saved = p.store.get(job.id)
+    saved.report["hops"][-1]["log"] = str(log)
+    p.store.save(saved)
+    assert (
+        p.read_log(job.id, saved.report["hops"][-1]["hop"], 3)
+        == "line 99997\nline 99998\nline 99999"
+    )
 
 
 def test_a_failed_hop_pauses_the_agent_proposes_a_yes_reruns_from_its_snapshot(make):

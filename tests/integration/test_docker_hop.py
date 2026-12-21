@@ -49,7 +49,7 @@ print('OOM customer data', partner.id, order.name, invoice.name, invoice.amount_
 
 
 def test_hop_18_to_19(tmp_path):
-    runner = DockerRunner()
+    runner = DockerRunner(runtime=os.environ.get("OOM_JOB_RUNTIME", ""))
     tag = secrets.token_hex(3)
     seed, job, back = (tmp_path / f"{name}{tag}" for name in ("seed", "job", "back"))
     for folder in (seed, job, back):
