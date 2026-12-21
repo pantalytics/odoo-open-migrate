@@ -277,3 +277,22 @@ dialog.dialog h2 { font-size: 18px; line-height: 26px; color: var(--text); overf
 }
 .zone-s3 .uppy-DragDrop-container:hover .uppy-DragDrop-browse { background: var(--accent-hover); }
 .zone-s3 .uppy-DragDrop-note:empty, .zone-s3 .file-upload-status { display: none; }
+
+/* How do I make a backup?: a small line under the drop zone, the hosts as tabs in a dialog */
+.stack:has(> .help-line) { gap: 8px; }
+.help-line { display: flex; justify-content: center; }
+.help-line .btn { color: var(--muted); gap: 6px; }
+.help-line .btn:hover { color: var(--text); }
+dialog.dialog-help { max-width: 480px; }
+.tabs { display: flex; gap: 4px; padding: 4px; background: var(--bg2); border-radius: 8px; }
+.tab {
+  flex: 1; height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+  font-size: 14px; font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap;
+}
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { background: var(--bg); border-color: var(--border); color: var(--text); }
+.tab:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg2), 0 0 0 4px var(--accent); }
+.tabpanel[hidden] { display: none; }
+.steps { margin: 0; padding: 0 0 0 20px; }
+.steps li + li { margin-top: 6px; }
+dialog.dialog-help a:focus-visible { outline: none; border-radius: 4px; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }

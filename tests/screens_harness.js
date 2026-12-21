@@ -27,13 +27,18 @@ function walk(n, out) {
 
 const web = path.join(__dirname, "..", "odoo_open_migrate", "server", "web");
 const ctx = vm.createContext({ document: { createElement: (t) => new El(t) }, setTimeout: (f) => f(), console });
-for (const f of ["ui.js", "screens.js"]) vm.runInContext(fs.readFileSync(path.join(web, f), "utf8"), ctx, { filename: f });
-vm.runInContext("var fetched = 0; function render() {} function cancelUpload() {} api = async () => `LOG ${++fetched}`;", ctx);
+for (const f of ["ui.js", "help.js", "screens.js"]) vm.runInContext(fs.readFileSync(path.join(web, f), "utf8"), ctx, { filename: f });
+vm.runInContext("var fetched = 0; function render() {} function cancelUpload() {} function bucketZone() { return null; } api = async () => `LOG ${++fetched}`;", ctx);
 
 (async () => {
   const input = JSON.parse(fs.readFileSync(0, "utf8"));
   vm.runInContext(`Object.assign(ui, ${JSON.stringify(input.ui || {})})`, ctx);
   const out = [];
+  if (input.call) {
+    const root = new El("root");
+    root.append(...[vm.runInContext(input.call, ctx)].flat().filter((n) => n != null));
+    out.push({ screen: input.call, text: text(root).replace(/\s+/g, " "), ...walk(root, { links: [], buttons: [] }), hidden: root.kids.filter((n) => "hidden" in n.attrs).length });
+  }
   for (const job of input.jobs) {
     ctx.job = job;
     vm.runInContext("screen(job)", ctx);

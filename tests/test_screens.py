@@ -148,3 +148,27 @@ def test_while_the_server_checks_an_upload_there_is_nothing_to_cancel():
     checking = render(None, ui={"upload": up | {"checking": True}})[0]
     assert "Checking your backup..." in checking["text"]
     assert "Cancel upload" not in checking["buttons"]
+
+
+def test_the_start_page_says_how_to_make_a_backup_with_and_without_a_bucket():
+    for bucket in (False, True):
+        shown = render(None, ui={"bucket": bucket})[0]
+        assert "How do I make a backup?" in shown["buttons"], bucket
+
+
+def test_how_to_make_a_backup_names_three_hosts_and_links_their_guides():
+    data = json.dumps({"call": "backupHelpBody('odoosh', () => {})", "jobs": []})
+    done = subprocess.run(
+        [NODE, str(HARNESS)], input=data, capture_output=True, text=True, timeout=30, check=True
+    )
+    shown = json.loads(done.stdout)[0]
+    assert shown["buttons"] == ["Odoo.sh", "Odoo Online", "Cloudpepper"]
+    assert shown["hidden"] == 2  # one panel shows, the other two wait behind their tab
+    links = {a["text"]: a["href"] for a in shown["links"]}
+    assert links["Cloudpepper's guide"].startswith("https://docs.cloudpepper.io/")
+    hrefs = [a["href"] for a in shown["links"] if a["text"] == "Odoo's guide"]
+    assert len(hrefs) == 2 and all(
+        h.startswith("https://www.odoo.com/documentation/") for h in hrefs
+    )
+    assert "Download Options" in shown["text"] and "Download Backup" in shown["text"]
+    assert "filestore" in shown["text"] and "\u2014" not in shown["text"]

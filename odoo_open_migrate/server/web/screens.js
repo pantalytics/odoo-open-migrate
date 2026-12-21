@@ -121,7 +121,7 @@ function screenUpload() {
         progressBar(pct, `Uploading ${name}`),
         h("div", {}, btn("cancel-upload", "Cancel upload", cancelUpload, { kind: "outline" })))];
   }
-  if (ui.bucket) return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), bucketZone(), recentList()];
+  if (ui.bucket) return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), h("div", { class: "stack" }, bucketZone(), backupHelpButton()), recentList()];
   const zone = h("div", { class: "zone" },
     icon("up", 28, "ico-muted", 1.6),
     h("p", { class: "muted" }, "Drop your Odoo backup here"),
@@ -129,7 +129,7 @@ function screenUpload() {
   zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
   zone.addEventListener("dragleave", () => zone.classList.remove("over"));
   zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
-  return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), zone, recentList()];
+  return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"), h("div", { class: "stack" }, zone, backupHelpButton()), recentList()];
 }
 
 // -- 2. uploaded: pick the version ------------------------------------------------------
