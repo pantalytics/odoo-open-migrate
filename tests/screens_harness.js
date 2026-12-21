@@ -28,7 +28,7 @@ function walk(n, out) {
 const web = path.join(__dirname, "..", "odoo_open_migrate", "server", "web");
 const ctx = vm.createContext({ document: { createElement: (t) => new El(t) }, setTimeout: (f) => f(), console });
 for (const f of ["ui.js", "screens.js"]) vm.runInContext(fs.readFileSync(path.join(web, f), "utf8"), ctx, { filename: f });
-vm.runInContext("var fetched = 0; function render() {} api = async () => `LOG ${++fetched}`;", ctx);
+vm.runInContext("var fetched = 0; function render() {} function cancelUpload() {} api = async () => `LOG ${++fetched}`;", ctx);
 
 (async () => {
   const input = JSON.parse(fs.readFileSync(0, "utf8"));

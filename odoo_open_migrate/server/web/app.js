@@ -177,13 +177,16 @@ function cancelUpload() {
 // -- 1, with a bucket: the shared drop zone (odoo-open-file-upload) ---------------------
 // GET /api/health says "bucket": true. The bytes go from the browser straight to the
 // bucket, every request signed by our server; once the object is there, POST
-// /api/jobs/from-upload makes the job from it. One token per upload: after a file is
+// /api/jobs/from-upload makes the job from it. A chosen file is checked first (POST
+// /api/uploads/check: size, disk, open jobs), so a refusal comes before a byte is sent;
+// once the bytes are in the bucket the server makes the job whatever the tab does, so
+// there is no Cancel while it checks the backup. One token per upload: after a file is
 // done, refused or cancelled the drop zone is mounted again with a new one.
 
 const ASSETS = "/uploads/assets/";
 const STOPPED = "The upload stopped. Try again.";
 let assets = null;
-const bucket = { el: null, uppy: null, token: null, words: {}, at: 0, broken: false, focus: false, ctl: null };
+const bucket = { el: null, uppy: null, token: null, words: {}, at: 0, broken: false, focus: false };
 
 function loadAssets() {
   if (assets) return assets;
@@ -213,7 +216,7 @@ function bucketZone() {
     bucket.words = { too_large: tooBig(t.max_bytes), over_budget: tooBig(t.max_bytes) };
     bucket.uppy = FileUpload.mount(el, {
       endpoint: t.endpoint, maxFileSize: t.max_bytes, mode: "dragdrop", maxNumberOfFiles: 1, allowedFileTypes: [".zip"],
-      messages: bucket.words,
+      messages: bucket.words, uppy: { autoProceed: false },
       locale: { strings: { dropHereOr: "Drop your Odoo backup here%{browse}", browse: "Choose backup" } },
     });
     const zone = el.querySelector(".uppy-DragDrop-container");
@@ -231,8 +234,13 @@ function bucketZone() {
 
 function watchUppy(uppy, max) {
   let said = 0;
+  // The upload starts once the server says the file can become a job.
   uppy.on("file-added", (file) => {
     ui.upload = { name: file.name, sent: 0, total: file.size, uppy }; ui.alert = null; render();
+    const mine = () => ui.upload && ui.upload.uppy === uppy;
+    api("POST", "/uploads/check", { size: file.size }).then(
+      () => { if (mine()) uppy.upload().catch(() => {}); },
+      (err) => { if (!mine()) return; ui.upload = null; dropBucket(); fail(err); });
   });
   uppy.on("upload-progress", (file, p) => {
     if (!ui.upload || ui.upload.uppy !== uppy) return;
@@ -256,8 +264,8 @@ function dropBucket() {
 }
 
 function cancelBucket() {
-  if (bucket.ctl) bucket.ctl.abort();
-  else if (bucket.uppy) bucket.uppy.cancelAll();
+  if (ui.upload && ui.upload.checking) return;
+  if (bucket.uppy) bucket.uppy.cancelAll();
   ui.upload = null; bucket.focus = true; dropBucket(); render();
 }
 
@@ -266,20 +274,18 @@ function cancelBucket() {
 async function bucketDone(e) {
   const { key, name } = e.detail || {};
   const token = bucket.token;
-  const ctl = new AbortController();
-  bucket.ctl = ctl;
+  if (ui.upload) { ui.upload.checking = true; ui.upload.sent = ui.upload.total; render(); announce(CHECKING); }
   let data = {}, status = 0;
   try {
     const r = await fetch("/api/jobs/from-upload", {
-      method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
+      method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token, key, name }),
     });
     status = r.status;
     data = await r.json().catch(() => ({ detail: "" }));
   } catch {
-    if (ctl.signal.aborted) return;
     data = { detail: navigator.onLine ? NO_ANSWER : OFFLINE };
-  } finally { if (bucket.ctl === ctl) bucket.ctl = null; }
+  }
   ui.upload = null; dropBucket();
   if (status === 201) { ui.fresh = true; ui.recent = null; setJob(data.id); setJobData(data); } else fail(data);
 }

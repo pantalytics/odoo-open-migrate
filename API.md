@@ -266,7 +266,8 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 | `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
 | `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job. Written to the job's folder while it arrives |
-| `POST /api/uploads` | | `{"token", "endpoint": "/api/uploads/<token>/s3", "max_bytes"}`: a token for one backup into the bucket, for the caller only, 20 GiB, 24 hours. `404 no_bucket` without a bucket |
+| `POST /api/uploads` | | `{"token", "endpoint": "/api/uploads/<token>/s3", "max_bytes"}`: a token for one backup into the bucket, for the caller only, 20 GiB, 24 hours. `409 too_many_jobs` when the caller has 3 open jobs; `404 no_bucket` without a bucket |
+| `POST /api/uploads/check` | `{"size": <bytes>}`: the file just chosen | `{"ok": true}`, or the refusal `from-upload` would give for that size now: `413 too_big`, `507 no_disk`, `409 too_many_jobs`. Nothing is made; the screen asks it before the upload starts. `404 no_bucket` without a bucket |
 | `POST /api/uploads/{token}/s3/{put,create,part,list,complete,abort}` | the library's | the library's signing routes: a presigned URL per S3 request, which the browser sends to the bucket itself |
 | `POST /api/jobs/from-upload` | `{"token", "key", "name"}`: the token, the object's key and the file's name, from the drop zone's `file-upload:done` | `201` the job. The object is copied from the bucket into the job's folder |
 | `GET /api/jobs/{id}` | | the job (below) |
@@ -336,16 +337,28 @@ and the server only signs. With none set, `serve` logs that uploads come in
 as multipart and `POST /api/jobs` is the only upload; with some set it stops
 with `misconfigured` (exit 2), naming what is missing.
 
-1. `POST /api/uploads` gives the caller a token: their `sub`, a key prefix
-   of its own, 20 GiB, 24 hours. The upload token's key is derived from
-   `OOM_SESSION_SECRET` (random per process in local mode).
+1. `POST /api/uploads` gives the caller a token: their `sub`, their key
+   prefix `jobs/<the first 16 hex of sha256(sub)>/`, 20 GiB, 24 hours. All of
+   a person's tokens share that prefix, so the 20 GiB is what they may hold
+   in the bucket at once, however many tokens they ask for (`over_budget`
+   past it). The upload token's key is derived from `OOM_SESSION_SECRET`
+   (random per process in local mode). A caller with 3 open jobs gets no
+   token (`409 too_many_jobs`).
+   When a file is chosen the screen asks `POST /api/uploads/check` with its
+   size, so `too_big`, `no_disk` and `too_many_jobs` come before a byte is
+   sent.
 2. The drop zone asks the six signing routes under `endpoint` for each S3
    request. Their bodies, answers and errors (`{"error": <reason>}`) are in
    the library's [README](https://github.com/pantalytics/odoo-open-file-upload#the-signing-routes).
 3. On `file-upload:done` the screen calls `POST /api/jobs/from-upload`. The
    server checks the token and the object (`signer.check`), runs the same
    checks as the multipart upload (size, disk, open jobs), streams the
-   object into the job's `backup.zip` and reads it as any upload.
+   object into the job's `backup.zip` and reads it as any upload. A
+   connection that breaks or a stream that ends early is resumed from the
+   bytes written, at most 3 times. The screen offers no Cancel during this
+   step: the bytes are in, and the server makes the job either way.
+   The access log shows the signing routes as `/api/uploads/<token>/s3/...`,
+   never the token.
 
 Refusals of `from-upload`: `401` or `403 upload_refused` (the token is
 expired or forged, or the key is not under its prefix),

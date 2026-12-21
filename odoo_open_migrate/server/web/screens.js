@@ -100,11 +100,21 @@ function recentList() {
     h("ul", { class: "rows" }, jobs.map(recentRow)));
 }
 
+// After the upload, while the server copies and reads the backup (bucket uploads only).
+const CHECKING = "Checking your backup...";
+
 function screenUpload() {
   if (ui.upload) {
-    const { name, sent, total } = ui.upload;
+    const { name, sent, total, checking } = ui.upload;
     const [fmt, unit] = size(total);
     const pct = total ? (100 * sent) / total : 0;
+    // Once the bytes are in, the server makes the job: nothing left to cancel.
+    if (checking) {
+      return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
+        h("div", { class: "stack" },
+          fileRow(name, CHECKING),
+          progressBar(100, CHECKING))];
+    }
     return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
       h("div", { class: "stack" },
         fileRow(name, `${fmt(sent)} of ${fmt(total)} ${unit}`),

@@ -7,11 +7,18 @@ The object is copied into the job's folder and deleted from the bucket,
 whatever the outcome. Without the settings these routes answer `no_bucket`
 and the multipart upload at `POST /api/jobs` is the way in, as before.
 
-- `POST /api/uploads`: a token for the caller: `{token, endpoint, max_bytes}`.
+- `POST /api/uploads`: a token for the caller: `{token, endpoint, max_bytes}`;
+  refused (`too_many_jobs`) when they could not make a job anyway.
+- `POST /api/uploads/check` with `{size}`: the size, disk and open-jobs checks
+  of a file just chosen, before a byte of it is sent.
 - `{endpoint}/put`, `/create`, `/part`, `/list`, `/complete`, `/abort`: the
   library's signer.
 - `POST /api/jobs/from-upload` with `{token, key, name}`: the job, as
   `POST /api/jobs` answers it.
+
+Every token of one person has the same key prefix, `jobs/<16 hex of
+sha256(sub)>/`, so the signer's budget (`max_total_bytes`, 20 GiB) counts all
+they have in the bucket, not one token's share.
 
 The token is signed with a secret derived from `OOM_SESSION_SECRET`, so any
 instance with the same settings verifies it; in local mode it is random per
@@ -22,6 +29,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 from pathlib import Path
 
@@ -47,6 +55,32 @@ NO_UPLOAD = "There is no such upload. Upload the backup again."
 REFUSED = "This upload cannot be used. Upload the backup again."
 UNREACHABLE = "The upload storage did not answer. Try again in a minute."
 INCOMPLETE = "The backup did not arrive whole from the upload storage. Upload it again."
+TOKEN_IN_PATH = re.compile(r"(/api/uploads/)[^/?#\s]+(/s3)")
+
+
+def owner_prefix(sub: str) -> str:
+    """The one key prefix of all of a person's uploads; no random part, so the cap is theirs."""
+    return f"jobs/{hashlib.sha256(sub.encode()).hexdigest()[:16]}/"
+
+
+class HideUploadTokens(logging.Filter):
+    """An access log line shows `/api/uploads/<token>/s3/...`, never the token itself."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        def hide(value):
+            return TOKEN_IN_PATH.sub(r"\1<token>\2", value) if isinstance(value, str) else value
+
+        record.msg = hide(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(hide(a) for a in record.args)
+        return True
+
+
+def hide_tokens_in_access_log() -> None:
+    """Put `HideUploadTokens` on uvicorn's access logger, once; uvicorn keeps it."""
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, HideUploadTokens) for f in access.filters):
+        access.addFilter(HideUploadTokens())
 
 
 def startup_line(bucket: Bucket | None) -> str:
@@ -81,7 +115,11 @@ def _fields(data: dict, *names: str) -> list[str]:
 
 
 def copy_object(bucket: Bucket, key: str, path: Path, size: int) -> None:
-    """Stream the object into `path`, the cap checked per chunk, resumed after a break."""
+    """Stream the object into `path`, the cap checked per chunk, resumed after a break.
+
+    A break is a connection that fails or a stream that ends before `size`;
+    either way the copy goes on from what was written, at most `RETRIES` times.
+    """
     written, breaks = 0, 0
     with path.open("wb") as out:
         while written < size:
@@ -91,13 +129,13 @@ def copy_object(bucket: Bucket, key: str, path: Path, size: int) -> None:
                     if written > MAX_BACKUP_BYTES or written > size:
                         raise too_big()
                     out.write(chunk)
-                break
             except BucketError as exc:
                 if exc.reason != "unreachable" or breaks >= RETRIES:
                     raise
-                breaks += 1
-    if written != size:
-        raise PipelineError("bucket_unreachable", INCOMPLETE, 502)
+            else:
+                if written < size and breaks >= RETRIES:
+                    raise PipelineError("bucket_unreachable", INCOMPLETE, 502)
+            breaks += 1
 
 
 def _refusal(exc: Exception) -> PipelineError:
@@ -121,6 +159,7 @@ def install(
     if bucket is None:
 
         @app.post("/api/uploads")
+        @app.post("/api/uploads/check")
         @app.post("/api/jobs/from-upload")
         def no_bucket():
             raise PipelineError("no_bucket", NO_BUCKET, 404)
@@ -132,15 +171,25 @@ def install(
 
     @app.post("/api/uploads")
     def new_upload(request: Request):
+        owner = gate.who(request).sub
+        pipeline.check_upload(owner)
         token = issue(
             secret,
-            owner=gate.who(request).sub,
-            prefix=f"jobs/{secrets.token_hex(8)}/",
+            owner=owner,
+            prefix=owner_prefix(owner),
             max_total_bytes=MAX_BACKUP_BYTES,
             ttl=TOKEN_SECONDS,
         )
         endpoint = ENDPOINT.replace("{token}", token)
         return {"token": token, "endpoint": endpoint, "max_bytes": MAX_BACKUP_BYTES}
+
+    @app.post("/api/uploads/check")
+    async def check_file(request: Request):
+        size = (await _body(request)).get("size")
+        if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+            raise PipelineError("bad_request", "size: give it as a whole number of bytes", 422)
+        await run_in_threadpool(pipeline.check_upload, gate.who(request).sub, size)
+        return {"ok": True}
 
     @app.post("/api/jobs/from-upload", status_code=201)
     async def from_upload(request: Request):

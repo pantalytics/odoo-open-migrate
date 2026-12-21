@@ -62,6 +62,12 @@ Steps, as the script does them:
 The 120 MiB size was run three times (each with a new random file and its own
 SHA-256, all equal on both sides); the table shows the last.
 
+Run again on 2026-12-21 on branch `claude/migrate-shared-upload--fix`, after the
+screen started asking `POST /api/uploads/check` before each upload (Uppy's
+`autoProceed` off, the upload started once the server says yes): the script
+needed no change, 120 MiB, every claim PASS, 3.9 s. The upload only starts
+after the check answers, so a passing run is also a check that it was asked.
+
 ## Findings
 
 - **MinIO does not implement `PutBucketCors`**: `ensure_rules` stops at its

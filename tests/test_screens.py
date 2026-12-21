@@ -139,3 +139,12 @@ def test_a_file_name_is_never_capitalised():
         )
     )
     assert "notes.zip is odd." in shown[0]["text"]
+
+
+def test_while_the_server_checks_an_upload_there_is_nothing_to_cancel():
+    up = {"name": "acme.zip", "sent": 50, "total": 100}
+    sending = render(None, ui={"upload": up})[0]
+    assert "Cancel upload" in sending["buttons"]
+    checking = render(None, ui={"upload": up | {"checking": True}})[0]
+    assert "Checking your backup..." in checking["text"]
+    assert "Cancel upload" not in checking["buttons"]

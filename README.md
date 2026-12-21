@@ -26,4 +26,4 @@ Backups are uploaded to the server as multipart by default. To send them straigh
 | `OOM_UPLOAD_S3_SECRET_KEY` | yes | yes | from your secret store |
 | `OOM_UPLOAD_S3_PATH_STYLE` | no | no | `true` (default) or `false` for `https://<bucket>.<host>/` |
 
-With none of them set, `serve` says on start-up that uploads come in as multipart, and works as before. With only some set, it stops with `misconfigured` and names what is missing. The upload tokens are signed with a key derived from `OOM_SESSION_SECRET` (a random one per process in local mode), so there is nothing else to set. The bucket's CORS and lifecycle rules are in [docs/deploy.md](docs/deploy.md).
+With none of them set, `serve` says on start-up that uploads come in as multipart, and works as before. With only some set, it stops with `misconfigured` and names what is missing. The upload tokens are signed with a key derived from `OOM_SESSION_SECRET` (a random one per process in local mode), so there is nothing else to set. All of one person's uploads go under one key prefix, so they hold at most 20 GiB in the bucket at a time. The bucket's CORS and lifecycle rules are in [docs/deploy.md](docs/deploy.md).
