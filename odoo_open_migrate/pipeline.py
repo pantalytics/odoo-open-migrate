@@ -30,6 +30,7 @@ LOG_LINES = 40
 MAX_BACKUP_BYTES = 20 * 1024**3  # plan section 4: a zip up to 20 GiB, for both doors
 CHUNK = 1 << 20
 RESTARTED = "The worker restarted during the run. Start again."
+TOO_BIG = "The backup is larger than 20 GiB, the most we take."
 
 
 def _dep(name: str):
@@ -122,9 +123,7 @@ class Pipeline(AgentSteps):
 
     @staticmethod
     def _keep_zip(zip_path: Path, data: bytes | BinaryIO) -> "backup_mod.Backup":
-        too_big = PipelineError(
-            "too_big", "The backup is larger than 20 GiB, the most we take.", 413
-        )
+        too_big = PipelineError("too_big", TOO_BIG, 413)
         if isinstance(data, bytes | bytearray):
             if len(data) > MAX_BACKUP_BYTES:
                 raise too_big

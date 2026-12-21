@@ -55,6 +55,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
 | `odoo_open_migrate/server/api.py` | FastAPI: `/api`, `/mcp` and the screens at `/`; bearer auth when `MIGRATE_TOKEN` is set |
+| `odoo_open_migrate/server/fetch.py` | `migrate_upload(url=...)`: https only, public addresses only (checked per redirect, at most 3, connection pinned to the checked address), `fetch_failed` otherwise |
 | `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
 | `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |

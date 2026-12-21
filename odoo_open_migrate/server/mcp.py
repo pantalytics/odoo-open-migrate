@@ -10,10 +10,6 @@ a tool error `<reason>: <sentence>`.
 import base64
 import binascii
 import functools
-import urllib.error
-import urllib.request
-from pathlib import Path
-from urllib.parse import urlparse
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -21,9 +17,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from .. import __version__
 from ..job import NoJob
-from ..pipeline import Pipeline, PipelineError
+from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError
+from ..runner.logtail import redact
+from . import fetch as fetch_mod
 
-FETCH_TIMEOUT = 60
 LOCAL = TransportSecuritySettings(
     allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", "testserver"],
     allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
@@ -46,18 +43,6 @@ def _guard(fn):
     return call
 
 
-def fetch(url: str) -> tuple[str, object]:
-    """Open an https (or http) link to a backup zip; the response streams into the job."""
-    parsed = urlparse(url)
-    if parsed.scheme not in ("https", "http"):
-        raise PipelineError("bad_url", "the backup link must be an http or https URL", 422)
-    try:
-        response = urllib.request.urlopen(url, timeout=FETCH_TIMEOUT)
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise PipelineError("fetch_failed", f"the link did not give a file ({exc})", 422) from None
-    return Path(parsed.path).name or "backup.zip", response
-
-
 def create_mcp(pipeline: Pipeline, *, protected: bool):
     """The MCP server and its Starlette app (streamable HTTP, at /mcp)."""
     server = MCPServer(
@@ -74,13 +59,18 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
     @server.tool()
     @_guard
     def migrate_upload(url: str = "", data_base64: str = "", filename: str = "") -> dict:
-        """Upload an Odoo backup zip: a link the worker can GET, or the zip as base64."""
+        """Upload an Odoo backup zip: a public https link the worker can GET, or base64."""
         if bool(url) == bool(data_base64):
             raise PipelineError("one_source", "give url or data_base64, not both", 422)
         if url:
-            name, stream = fetch(url)
+            name, stream = fetch_mod.fetch(url, MAX_BACKUP_BYTES)
             with stream:
-                job = pipeline.upload(filename or name, stream)
+                try:
+                    job = pipeline.upload(filename or name, stream)
+                except fetch_mod.ERRORS as exc:
+                    raise fetch_mod.failed(
+                        f"The download broke off ({type(exc).__name__}: {exc})."
+                    ) from None
         else:
             try:
                 data = base64.b64decode(data_base64, validate=True)
@@ -119,8 +109,12 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
     @server.tool()
     @_guard
     def migrate_read_log(job: str, hop: str = "", lines: int = 200) -> str:
-        """The last lines of a hop's log ("17.0 to 18.0"; default: the hop the job is at)."""
-        return pipeline.read_log(job, hop or None, lines)
+        """The last lines of a hop's log ("17.0 to 18.0"; default: the hop the job is at).
+
+        Quoted values are taken out line by line (customer data); names stay.
+        """
+        text = pipeline.read_log(job, hop or None, lines)
+        return "\n".join(redact(line) for line in text.splitlines())
 
     @server.tool()
     @_guard

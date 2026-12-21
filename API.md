@@ -196,12 +196,12 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `migrate_upload` | `url` (a link the worker can GET) or `data_base64`; `filename` | `POST /api/jobs` |
+| `migrate_upload` | `url` (a public https link the worker can GET) or `data_base64`; `filename` | `POST /api/jobs`. The link's host must resolve to public addresses only (no private, loopback, link-local or reserved address), checked again on each redirect (at most 3), else `bad_url`; any other failure to download is `fetch_failed`; over 20 GiB is `too_big` |
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
 | `migrate_start` | `job` | `.../start` |
-| `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log |
+| `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log, redacted line by line (quoted values out, names kept) |
 | `migrate_query` | `job`, `sql`, `db` (`work` or `ref`) | one read-only `SELECT`, `WITH` or `EXPLAIN` |
 | `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
 | `migrate_approve_fix` | `job`, `fix_id` | `.../fixes/{fix}/approve`, only after the person said yes |
