@@ -27,6 +27,7 @@ VARS = (
     "OOM_GIT_SHA",
     "OOM_JOB_MEMORY",
     "OOM_JOB_CPUS",
+    "OOM_SUPPORT_URL",
 )
 
 
@@ -49,8 +50,10 @@ def test_every_setting_is_read():
             "OOM_GIT_SHA": SHA.upper(),
             "OOM_JOB_MEMORY": "24G",
             "OOM_JOB_CPUS": "3.5",
+            "OOM_SUPPORT_URL": "mailto:help@example.com",
         }
     )
+    assert conf.support_url == "mailto:help@example.com"
     assert (conf.job_memory, conf.job_cpus) == ("24g", 3.5)
     assert conf.cache_dir == Path("/var/lib/oom/cache")
     assert conf.image_prefix == "registry.example.com:5000/odoo-mirror"
@@ -82,6 +85,9 @@ def test_every_setting_is_read():
         ("OOM_JOB_CPUS", "0", "bad_job_cpus"),
         ("OOM_JOB_CPUS", "all", "bad_job_cpus"),
         ("OOM_JOB_CPUS", "inf", "bad_job_cpus"),
+        ("OOM_SUPPORT_URL", "http://help.example.com", "bad_support_url"),
+        ("OOM_SUPPORT_URL", "javascript:alert(1)", "bad_support_url"),
+        ("OOM_SUPPORT_URL", "mailto:nobody", "bad_support_url"),
     ],
 )
 def test_a_value_that_does_not_fit_is_named(name, value, reason):
@@ -145,6 +151,7 @@ def test_serve_hands_the_settings_to_the_runner_and_the_ai(clean_env, tmp_path):
     clean_env.setenv("OOM_GIT_SHA", SHA)
     clean_env.setenv("OOM_JOB_MEMORY", "8g")
     clean_env.setenv("OOM_JOB_CPUS", "2")
+    clean_env.setenv("OOM_SUPPORT_URL", "https://help.example.com/migrate")
     clean_env.setenv("ANTHROPIC_API_KEY", "sk-test")
     seen = run_serve(clean_env, ["--jobs", str(tmp_path / "jobs")])
     assert made["cache_dir"] == tmp_path / "cache"
@@ -154,6 +161,8 @@ def test_serve_hands_the_settings_to_the_runner_and_the_ai(clean_env, tmp_path):
     pipeline = seen["app"].state.pipeline
     assert pipeline.agent.cap_eur == 7.0
     assert TestClient(seen["app"]).get("/version").json()["commit"] == SHA
+    health = TestClient(seen["app"]).get("/api/health").json()
+    assert health["support_url"] == "https://help.example.com/migrate"
 
 
 # -- /version ---------------------------------------------------------------------------

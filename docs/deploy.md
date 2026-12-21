@@ -80,10 +80,20 @@ come from your secret store, never from the image.
 | `OOM_TRUSTED_PROXIES` | no | Comma-separated addresses or networks of the reverse proxy; only their `X-Forwarded-For` and `X-Forwarded-Proto` count. Default none: the headers are ignored. `*` is refused |
 | `OOM_CACHE_DIR` | no | The cache, an absolute path. The image sets `/var/lib/oom/cache` |
 | `OOM_IMAGE_PREFIX` | no | Where Odoo's and PostgreSQL's images come from. Default `mirror.gcr.io/library` |
+| `OOM_JOB_MEMORY` | no | The memory of each job container (the job's PostgreSQL and each Odoo run), as Docker writes it: `12g`, `8192m`; at least 1g. Swap is held to the same, so a container that runs out is stopped rather than swapping. Default `12g` |
+| `OOM_JOB_CPUS` | no | The CPUs of each job container, above 0, at most the host's (a larger number counts as all of them). Default 6 |
+| `OOM_SUPPORT_URL` | no | A link the screens show as "Get help" when a run stops and there is no AI (https, or mailto:). Unset: no link |
 
 A value that is set but does not fit stops `serve` with its reason (exit 2):
 `bad_cache_dir`, `bad_image_prefix`, `bad_ai_cap`, `bad_trusted_proxies`,
-`bad_git_sha`, or one of the OIDC reasons in API.md. Listening on anything
+`bad_git_sha`, `bad_job_memory`, `bad_job_cpus`, `bad_support_url`, or one
+of the OIDC reasons in API.md.
+
+Every job container (the job's PostgreSQL and each Odoo run) runs with
+`--pids-limit 4096`, `--memory` and `--memory-swap` from `OOM_JOB_MEMORY`,
+`--cpus` from `OOM_JOB_CPUS` and `--security-opt no-new-privileges`, so one
+job cannot take the host down with it. A worker runs one job at a time;
+size the host for two containers of that memory plus the server. Listening on anything
 but loopback without OIDC is `no_token`.
 
 ## The run line

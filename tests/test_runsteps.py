@@ -220,7 +220,7 @@ def test_start_refuses_a_target_the_job_no_longer_has(make):
     assert p.wait(job.id).state == "done"
 
 
-def test_the_same_target_again_keeps_the_apps_another_one_starts_them_over(make):
+def test_the_same_target_again_keeps_the_apps_another_one_drops_their_code(make):
     p = make()
     job = ready_job(p)
     code = p.job_dir(job.id) / "code" / "x_custom_quote"
@@ -230,7 +230,8 @@ def test_the_same_target_again_keeps_the_apps_another_one_starts_them_over(make)
     assert code.is_dir()
     other = p.set_target(job.id, "18.0")
     assert other.state == "needs_code"
-    assert {a.module: a.state for a in other.apps}["x_theme"] == "needs_code"
+    states = {a.module: a.state for a in other.apps}
+    assert (states["x_theme"], states["x_custom_quote"]) == ("left_out", "needs_code")
     assert not code.exists()
 
 

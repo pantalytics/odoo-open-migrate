@@ -87,6 +87,7 @@ def test_health_says_whether_docker_and_the_ai_are_there(client):
         "version": "",
         "docker": False,
         "ai": True,
+        "support_url": None,
     }
 
 
@@ -116,14 +117,14 @@ def test_a_backup_over_the_cap_is_refused_early_and_while_it_streams(client, tmp
 def test_an_upload_without_the_file_field_or_empty_is_named(client, tmp_path):
     r = client.post("/api/jobs", files={"other": ("a.zip", b"x")})
     assert (r.status_code, r.json()["reason"]) == (422, "no_file")
-    r = upload(client, b"")
-    assert (r.status_code, r.json()["reason"]) == (422, "empty_file")
+    r = upload(client, b"", name="notes.zip")
+    assert r.json() == {"reason": "empty_file", "detail": "The file notes.zip is empty"}
     assert not list((tmp_path / "jobs").iterdir())
 
 
 def test_a_refused_upload_names_the_file_as_sent_never_the_workers_copy(client):
     r = upload(client, b"nope", name="october.zip")
-    assert r.json() == {"reason": "not_a_zip", "detail": "october.zip is not a zip file"}
+    assert r.json() == {"reason": "not_a_zip", "detail": "The file october.zip is not a zip"}
     assert "backup.zip" not in json.dumps(upload(client, b"nope", name="").json())
 
 

@@ -131,7 +131,7 @@ def test_an_app_left_out_then_given_its_code_after_a_retry_is_not_uninstalled(ma
     assert first == ("hop", "16.0 to 17.0", 0)
 
 
-def test_another_target_drops_the_uninstall_of_an_app_left_out(make):
+def test_another_target_keeps_the_uninstall_of_an_app_left_out_once(make):
     p = make(RestoreBreaksOnce())
     job = ready_job(p)
     p.start(job.id)
@@ -139,4 +139,4 @@ def test_another_target_drops_the_uninstall_of_an_app_left_out(make):
     p.retry(job.id)
     assert uninstalls(p, job.id) == [("x_theme", "person")]
     p.set_target(job.id, "18.0")
-    assert uninstalls(p, job.id) == []
+    assert uninstalls(p, job.id) == [("x_theme", "person")]  # still left out, not twice

@@ -117,7 +117,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if agent is None:
         why = "--no-ai was given" if args.no_ai else "ANTHROPIC_API_KEY is not set"
         print(f"The AI is off: {why}. A failed hop shows its error, and no fix is proposed.")
-    app = create_app(Pipeline(JobStore(Path(args.jobs)), runner, agent), oidc, commit=conf.commit)
+    app = create_app(
+        Pipeline(JobStore(Path(args.jobs)), runner, agent),
+        oidc,
+        commit=conf.commit,
+        support_url=conf.support_url,
+    )
     # X-Forwarded-For/-Proto count only from OOM_TRUSTED_PROXIES; links and cookies follow
     # OOM_BASE_URL either way, never a request header.
     uvicorn.run(

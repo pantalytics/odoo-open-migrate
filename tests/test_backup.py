@@ -126,7 +126,20 @@ def test_a_refusal_names_the_file_as_the_person_calls_it(tmp_path):
     path.write_bytes(b"not a zip")
     with pytest.raises(Refused) as exc:
         read(path, "october.zip")
-    assert exc.value.detail == "october.zip is not a zip file"
+    assert exc.value.detail == "The file october.zip is not a zip"
     with pytest.raises(Refused) as exc:
         read(path)
-    assert exc.value.detail == "the file is not a zip file"
+    assert exc.value.detail == "The file is not a zip"
+
+
+@pytest.mark.parametrize(
+    ("change", "detail"),
+    [
+        ({"manifest": None}, "The file notes.zip has no manifest.json at its top"),
+        ({"dump": False}, "The file notes.zip has no dump.sql at its top"),
+    ],
+)
+def test_the_file_is_named_lower_case_as_sent(make_zip, change, detail):
+    with pytest.raises(Refused) as exc:
+        read(make_zip(**change), "notes.zip")
+    assert exc.value.detail == detail

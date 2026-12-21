@@ -13,6 +13,8 @@
   Docker writes it (`12g`, `8192m`), at least 1g; swap is held to the same.
   Default `12g`.
 - `OOM_JOB_CPUS`: the CPUs of each job container, above 0. Default 6.
+- `OOM_SUPPORT_URL`: where a person gets help (https, or mailto:), shown on
+  the screens when a run stops without the AI. Default none (no link).
 
 A value that is set but does not fit is a `ConfigError` with a fixed reason,
 never the default.
@@ -25,6 +27,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .runner.dockerbase import JOB_CPUS, JOB_MEMORY, MIRROR
 
@@ -52,6 +55,7 @@ class ServeConfig:
     commit: str | None = None
     job_memory: str = JOB_MEMORY
     job_cpus: float = JOB_CPUS
+    support_url: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "ServeConfig":
@@ -64,6 +68,7 @@ class ServeConfig:
             commit=_commit(env.get("OOM_GIT_SHA", "")),
             job_memory=_job_memory(env.get("OOM_JOB_MEMORY", "")),
             job_cpus=_job_cpus(env.get("OOM_JOB_CPUS", "")),
+            support_url=_support_url(env.get("OOM_SUPPORT_URL", "")),
         )
 
 
@@ -160,3 +165,18 @@ def _job_cpus(value: str) -> float:
             "bad_job_cpus", f"OOM_JOB_CPUS must be a number of CPUs above 0, not {value!r}"
         )
     return cpus
+
+
+def _support_url(value: str) -> str | None:
+    value = value.strip()
+    if not value:
+        return None
+    parts = urlsplit(value)
+    web = parts.scheme == "https" and parts.netloc
+    mail = parts.scheme == "mailto" and "@" in parts.path
+    if not (web or mail) or any(c.isspace() or c in '<>"' for c in value):
+        raise ConfigError(
+            "bad_support_url",
+            f"OOM_SUPPORT_URL must be an https:// or mailto: link, not {value!r}",
+        )
+    return value

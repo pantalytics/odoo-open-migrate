@@ -107,7 +107,7 @@ class UploadSteps:
         try:
             size = zip_path.stat().st_size
             if size == 0:
-                raise PipelineError("empty_file", "The file is empty.", 422)
+                raise PipelineError("empty_file", f"{backup_mod.the_file(name)} is empty", 422)
             if check_disk:
                 self._disk(size * (DISK_FACTOR - 1 + hops_mod.NEWEST - hops_mod.OLDEST))
             try:

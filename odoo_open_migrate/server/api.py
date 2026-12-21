@@ -59,11 +59,16 @@ async def body_json(request: Request, *, empty_ok: bool = False) -> dict:
 
 
 def create_app(
-    pipeline: Pipeline, oidc: OIDC | None = None, *, commit: str | None = None
+    pipeline: Pipeline,
+    oidc: OIDC | None = None,
+    *,
+    commit: str | None = None,
+    support_url: str | None = None,
 ) -> FastAPI:
     """The worker's app: signed in through `oidc` (discovered), or local without it.
 
-    `commit` is the git commit the image was built from, for `/version`.
+    `commit` is the git commit the image was built from, for `/version`;
+    `support_url` where a person gets help, for the screens (`/api/health`).
     """
     mcp_server, mcp_app = create_mcp(pipeline, protected=oidc is not None)
 
@@ -106,6 +111,7 @@ def create_app(
             "version": __version__,
             "docker": pipeline.docker_ok(),
             "ai": pipeline.agent is not None,
+            "support_url": support_url,
         }
 
     @app.get("/version")

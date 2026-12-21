@@ -114,15 +114,20 @@ def read_manifest(names: list[str], raw: bytes) -> Backup:
 _ZIP_ERRORS = (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, zlib.error)
 
 
+def the_file(name: str | None) -> str:
+    """ "The file notes.zip": a sentence never starts with the name, so it is never capitalised."""
+    return f"The file {name}" if name else "The file"
+
+
 def read(path: Path, name: str | None = None) -> Backup:
     """Read a backup zip. Raises `Refused` with a fixed reason when it is not one.
 
     `name` is what the person calls the file (the uploaded file's name); the
-    refusals say "the file" without one, never the name it has on the worker.
+    refusals say "The file" without one, never the name it has on the worker.
     """
-    called = name or "the file"
+    called = the_file(name)
     if not zipfile.is_zipfile(path):
-        raise Refused("not_a_zip", f"{called} is not a zip file")
+        raise Refused("not_a_zip", f"{called} is not a zip")
     try:
         zf = zipfile.ZipFile(path)
     except _ZIP_ERRORS as exc:
@@ -130,9 +135,9 @@ def read(path: Path, name: str | None = None) -> Backup:
     with zf:
         names = zf.namelist()
         if "manifest.json" not in names:
-            raise Refused("no_manifest", "the zip has no manifest.json at its top")
+            raise Refused("no_manifest", f"{called} has no manifest.json at its top")
         if "dump.sql" not in names:
-            raise Refused("no_dump", "the zip has no dump.sql at its top")
+            raise Refused("no_dump", f"{called} has no dump.sql at its top")
         try:
             raw = zf.read("manifest.json")
         except _ZIP_ERRORS as exc:

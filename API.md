@@ -120,7 +120,8 @@ jobs and cache folders at the paths `serve` sees them (the job containers
 bind-mount them), else `mount_mismatch` (exit 2). As a container:
 [docs/deploy.md](docs/deploy.md), with the rest of the settings
 (`OOM_CACHE_DIR`, `OOM_IMAGE_PREFIX`, `OOM_AI_CAP_EUR`,
-`OOM_TRUSTED_PROXIES`; a value that does not fit is refused with its
+`OOM_TRUSTED_PROXIES`, `OOM_JOB_MEMORY`, `OOM_JOB_CPUS`, `OOM_SUPPORT_URL`;
+a value that does not fit is refused with its
 reason, exit 2).
 
 **Auth.** Identity is OpenID Connect, chosen once at startup, with no
@@ -257,14 +258,14 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set |
+| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true, "support_url": null}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set; `support_url`: `OOM_SUPPORT_URL`, where the screens send a person for help (null: no link) |
 | `GET /version` | | `{"version": "0.1.0", "commit": "<40 hex>"}`, no auth: the commit the image was built from (build arg `GIT_SHA`), `null` without it |
 | `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
 | `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job. Written to the job's folder while it arrives |
 | `GET /api/jobs/{id}` | | the job (below) |
 | `DELETE /api/jobs/{id}` | | `{"job": "<id>", "deleted": true}`: the job's containers and volumes and its folder (backup, copies, logs, result) are gone. Not while `running` or while the AI looks or chats (`409 wrong_state`) |
-| `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them |
+| `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
 | `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
 | `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed` |
 | `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states) |
