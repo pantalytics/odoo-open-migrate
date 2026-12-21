@@ -2,7 +2,7 @@
 
 Status: design, 2026-12-17, for review. Nothing built. Evidence behind every
 choice: [research.md](research.md). Designs (backend architecture and the
-tool's five screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
+tool's six screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
 private to Rutger until shared.
 
 ## 1. Goal
@@ -17,7 +17,7 @@ Measured by: a member moves their Odoo 16, 17 or 18 onto our Odoo 19 hosting
 in one afternoon, from a chat, and the quality test (section 5) passes.
 
 Why us: OCU does zip in, zip out for €99 but stops at custom code; agencies
-charge $5k to 20k by hand. Nobody does data and custom code in one loop with an
+charge $5k to 20k by hand. Nobody does data and the apps' new code in one checked loop with an
 agent fixing errors, and nothing open source wraps OpenUpgrade with an API or
 MCP (research.md, sections 4 and 5).
 
@@ -26,10 +26,10 @@ MCP (research.md, sections 4 and 5).
 | # | As | I want | So that |
 |---|---|---|---|
 | U1 | **owner of an older Community Odoo** (a member of MCP Pro) | to say "move my Odoo here" in Claude and get it running on 19 at Pantalytics | I get our hosting and AI without paying an agency for the upgrade |
-| U2 | same | to hear before anything moves what comes along, what needs a port and what cannot come | I decide with the facts, not after the fact |
+| U2 | same | to hear before anything moves what comes along, which apps need new code and what cannot come | I decide with the facts, not after the fact |
 | U3 | same | a test run I can click through, that sends no mail | I check my own data before we switch |
 | U4 | same | the switch itself to replay the test exactly, during a freeze of at most a few hours | my business stops as short as possible |
-| U5 | same | my custom modules to come along, ported and tested | I do not lose what I paid for before |
+| U5 | same | my custom modules to come along: I point to their new code, the tool checks it | I do not lose what I paid for before |
 | U6 | **Pantalytics consultant** | to run the same for a customer, and step in when the agent gives up | an implementation project gets the upgrade for a fixed, low price |
 | U7 | **Pantalytics hosting** | to upgrade every hosted instance from 19 to 20 when 20 is ready | our yearly upgrade is a job, not a project (own-hosting.md) |
 | U8 | **anyone self-hosting** | to run the factory with my own AI client over MCP, without Pantalytics | it is open source that works on its own |
@@ -72,10 +72,14 @@ OpenUpgrade 20 (paused). U8 works because the factory has its own MCP.
 
 1. **Check** (seconds, no servers): manifest and modules sorted into core
    (with OpenUpgrade coverage per hop), OCA (PyPI), Apps store, custom,
-   unknown. Answer: can come, needs a port, cannot come. (U2)
+   unknown. Answer: can come, needs new code, cannot come. (U2)
 2. **Modules**: a target-version build for every non-core module: found,
-   supplied by the customer, or ported by the agent and gated. (U5)
-3. **Hops**: per hop, OpenUpgrade with the job's recipe, snapshot.
+   from OCA, or pointed to by the customer (zip or GitHub), and checked
+   (section 3.6). (U5)
+3. **Hops**: always one version at a time. 17 to 20 is 17 to 18, 18 to 19,
+   19 to 20, each with OpenUpgrade, the job's recipe and a snapshot. What
+   standard Odoo changed between two versions is OpenUpgrade's per-hop script
+   plus our fixes in the recipe; the person only picks the target.
 4. **Compare**: old against new (section 5).
 5. **Pack**: the new zip and the report, to the links.
 
@@ -107,12 +111,15 @@ Rutger 2026-12-21):
    found in it (Odoo 16 Community, 84 modules), then one button: Upgrade to
    Odoo 19. Other target versions sit in the menu on that button; the edition
    is read from the backup, not asked.
-3. **Upgrading.** One progress bar, Step 2 of 4. Silent when healthy; the
+3. **New code, only when needed.** Apps not from Odoo or OCA are listed
+   (2 apps need new code). Each has Add code: upload a zip, link a GitHub
+   repository, or leave the app out. Start upgrade once each has one.
+4. **Upgrading.** One progress bar, Step 2 of 4. Silent when healthy; the
    modules that need work are folded. We email when it is ready.
-4. **A question, only when needed.** When the AI needs a yes, the run pauses
+5. **A question, only when needed.** When the AI needs a yes, the run pauses
    and shows the problem in one line with Apply fix and Ask the AI. The chat
    opens only on Ask the AI.
-5. **Done.** Download backup, Open Odoo 19; the 12 checks are folded. Moving
+6. **Done.** Download backup, Open Odoo 19; the 12 checks are folded. Moving
    the live Odoo is a fresh backup through the same recipe.
 
 The same steps are tools on the factory's MCP server, so a member can do all
@@ -120,7 +127,7 @@ of it from Claude through MCP Pro as well.
 
 ### 3.5 The chat
 
-The chat in screen 4 is an agent inside the factory, not a separate product.
+The chat in screen 5 is an agent inside the factory, not a separate product.
 
 - **One set of tools, two doors.** The agent uses the same tools the
   factory serves on `/mcp`: read the log, query the working copy read-only,
@@ -128,7 +135,7 @@ The chat in screen 4 is an agent inside the factory, not a separate product.
   member's own Claude over MCP do exactly the same things.
 - **The model:** Claude, through the Anthropic API on our key, the same
   pattern as the admin's `agents/` (limits, a row per run). Sonnet for the
-  loop, a larger model only when a port of a custom module fails twice.
+  loop, a larger model only when a fix fails twice.
 - **The person decides.** The agent proposes a fix in plain words and adds it
   to the recipe only after a yes. It never writes to the source zip or the
   old Odoo; a fix takes effect only on the next run, on a copy.
@@ -137,19 +144,42 @@ The chat in screen 4 is an agent inside the factory, not a separate product.
   few rows involved, never a whole table. Model provider with no training on
   our data; the job deletes its chat with the rest.
 
+### 3.6 Edition and modules not from Odoo
+
+**Edition.** The upgrade keeps the backup's edition: Community stays
+Community, Enterprise stays Enterprise. Switching (Community to Enterprise or
+back) is only in the menu on the Upgrade button, never asked by default.
+
+**Modules not from Odoo** get their own step, before any hop. The check
+finds them in the backup; for each the tool needs the code of the target
+version, and we verify where it is:
+
+| Kind | Where the new code comes from | What the tool does |
+|---|---|---|
+| OCA | OCA, on PyPI and GitHub | fetches the target branch itself, asks nothing |
+| Apps store (a vendor's app) | the vendor | asks: Upload zip, Link GitHub repository, or Leave out this app |
+| Own code (written for this customer) | whoever wrote it | asks the same |
+
+The check on what the customer gives: the module is there, its manifest says
+the target version, it installs on a clean target Odoo, its own tests pass.
+Then it runs with the customer's data in the hops. We do not port code we do
+not own: a vendor's app is their code and licence, own code is the
+developer's. The AI fixes data and upgrade errors in the recipe, not modules.
+The tool screen for this step only appears when there are such modules.
+
 ## 4. Limits
 
 | Limit | v1 value | Why |
 |---|---|---|
 | Versions in | 16.0, 17.0, 18.0 | OpenUpgrade covers core in these hops |
 | Version out | 19.0 | what our hosting runs; 20 waits for OpenUpgrade |
-| Edition | Community only | Odoo's scripts are private, its service needs the customer's own contract |
+| Edition | the backup's own, Community first | Enterprise needs Odoo's private scripts and the customer's contract, see section 6 |
 | Size | zip up to 20 GiB | the hosting agent's import limit |
 | Time per job | 8 hours wall clock | one working day; a freeze must fit in an evening |
-| Tries | 5 fixes per hop, 3 ports per module | then a person |
+| Tries | 5 fixes per hop | then a person |
 | AI cost | €25 per job cap, logged per job | a fix loop must not run away |
 | Server cost | both servers removed at the end, hard stop 24 h after start | nothing left running |
-| What the agent may change | only the job's recipe and ported module code | never OpenUpgrade, Odoo or the source zip |
+| What the agent may change | only the job's recipe | never OpenUpgrade, Odoo or the source zip |
 | Data | stays in the job; only ids, model names and counts in logs and analytics | customer data never leaves the job |
 | Mail | test runs neutralized, always | a copy of a live Odoo must not send |
 | Not in v1 | Enterprise, 20, Apps store fetching, copy-across route | later, on demand |
@@ -173,8 +203,8 @@ A job passes only if all of these hold. The report shows each line.
 9. Every view of every installed model renders.
 10. Smoke flow in the test copy: quotation, sales order, delivery, invoice,
     payment, reconciled. Same for a purchase. Website pages answer 200.
-11. A ported custom module passes its own tests and an upgrade with the
-    customer's data.
+11. Every app the customer pointed to installs on the target and passes its
+    own tests and an upgrade with the customer's data.
 
 **Process:**
 12. A production run with the test's recipe passes without the agent.
@@ -195,9 +225,11 @@ A job passes only if all of these hold. The report shows each line.
    our hosting; the factory stays free and open.
 3. **Copy-across route (API to API)?** Default: not in v1. It loses posted
    accounting, mail history and ids; only for what in-place cannot do.
-4. **Enterprise later?** Default: only through Odoo's own CLI with the
-   customer's contract, and only if we may submit as an Odoo Partner.
-5. **Where do servers run?** Default: Hetzner, the OpenTofu module our
+4. **Where do servers run?** Default: Hetzner, the OpenTofu module our
    hosting already uses, project of its own so jobs cannot touch hosting.
-6. **Ported custom code goes where?** Default: a branch in the customer's
-   own repository (or the workspace's private repository at Pantalytics).
+5. **Own code nobody can port?** Default: the tool says so and the app can
+   be left out; a Pantalytics consultant can port it as paid work, outside
+   the tool.
+6. **Enterprise in v1?** Default: no. Detect it and keep it Enterprise, but
+   run it only once we may use Odoo's upgrade service as a partner with the
+   customer's contract (research.md). v1 runs Community.
