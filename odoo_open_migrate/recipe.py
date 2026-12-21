@@ -9,15 +9,69 @@ Kinds:
 - `sql`: SQL run in one transaction on the copy (`body` is the SQL).
 - `uninstall`: mark a module uninstalled before the hop (`body` is the name).
 - `rename`: a module renamed upstream (`body` is "old new").
+
+`validate` refuses what a person should never be asked to approve: a module
+name that is not one, and in an `sql` body a psql meta-command (a backslash
+outside a literal), server programs and files (`COPY ... PROGRAM`, `COPY` to
+or from a file, `lo_import`/`lo_export`, `pg_read_file` and its kin),
+`ALTER SYSTEM`, `CREATE EXTENSION` and `dblink`, each `bad_sql`. The body
+runs as the database's owner, so this is a text check in front of the real
+wall, which is the person who reads the fix and says yes. Words inside
+string literals count too: a DO block can EXECUTE them.
 """
 
 import json
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import sqltext
+
 KINDS = ("sql", "uninstall", "rename")
 WHEN = ("pre", "post")
+MAX_BODY = 100_000  # bytes; the body is one argument of `psql -c`
+MODULE = re.compile(r"^[a-z0-9_]+$")
+
+_FORBIDDEN = [
+    (re.compile(p, re.I | re.S), what)
+    for p, what in (
+        (r"\b(?:TO|FROM)\s+PROGRAM\b", "COPY ... PROGRAM runs a program on the server"),
+        (r"\bCOPY\b[^;]*?\b(?:TO|FROM)\s+(?:E?'|\$)", "COPY to or from a file"),
+        (r"\bALTER\s+SYSTEM\b", "ALTER SYSTEM changes the server"),
+        (r"\bCREATE\s+(?:OR\s+REPLACE\s+)?EXTENSION\b", "CREATE EXTENSION"),
+        (r"\blo_(?:import|export)\b", "lo_import and lo_export read and write server files"),
+        (r"\bpg_(?:read_file|read_binary_file|ls_dir|stat_file|file_write)\b", "server files"),
+        (r"\bdblink", "dblink reaches another database"),
+    )
+]
+
+
+class BadModuleName(ValueError):
+    pass
+
+
+def module_name(name: str) -> str:
+    """`name` stripped, or BadModuleName: Odoo's module names are [a-z0-9_]."""
+    name = name.strip()
+    if not MODULE.match(name):
+        raise BadModuleName(f"{name!r} is not a module name")
+    return name
+
+
+def sql_problem(body: str) -> str:
+    """Why an `sql` body is refused, or "" when it may be shown to a person."""
+    try:
+        parts = sqltext.split(body)
+    except sqltext.Unclosed as exc:
+        return str(exc)
+    if sqltext.has_backslash(parts):
+        return "a backslash outside a quoted string is a psql command, not SQL"
+    text = "".join(" " if kind == sqltext.COMMENT else part for kind, part in parts)
+    for pattern, what in _FORBIDDEN:
+        if pattern.search(text):
+            return f"{what}: not allowed in a fix"
+    return ""
 
 
 class BadFix(ValueError):
@@ -47,8 +101,18 @@ class Fix:
             raise BadFix("bad_kind", f"kind must be one of {', '.join(KINDS)}")
         if not self.body.strip():
             raise BadFix("empty_body", "a fix needs a body")
+        if len(self.body.encode()) > MAX_BODY:
+            raise BadFix("body_too_long", f"a fix body is at most {MAX_BODY} bytes")
         if self.kind == "rename" and len(self.body.split()) != 2:
             raise BadFix("bad_rename", "a rename is two module names: old new")
+        if self.kind in ("rename", "uninstall"):
+            try:
+                for name in self.body.split() if self.kind == "rename" else [self.body]:
+                    module_name(name)
+            except BadModuleName as exc:
+                raise BadFix("bad_module", str(exc)) from None
+        if self.kind == "sql" and (problem := sql_problem(self.body)):
+            raise BadFix("bad_sql", problem)
         if not self.why.strip():
             raise BadFix("no_why", "say in one sentence why the fix is needed")
 

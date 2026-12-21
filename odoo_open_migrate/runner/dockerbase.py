@@ -3,12 +3,17 @@
 Per job (job id = the job folder's name) everything carries the label
 `oom.job=<id>` and a name starting with `oom-<id>`:
 
-- network `oom-<id>-net`;
+- network `oom-<id>-net`, `--internal`: the containers reach each other by
+  name and nothing else (no way out to the internet or the worker's network);
 - container `oom-<id>-db`, PostgreSQL, its data on volume `oom-<id>-pg`, and
   the Odoo data volume `oom-<id>-data` mounted at `/var/lib/odoo`, so file
   copies (filestore snapshots) run inside it with `docker exec`;
 - container `oom-<id>-odoo`, the Odoo of one step (a hop, an uninstall, the
   demo database), removed when the step ends.
+
+Every `docker` call has a deadline: `CONTROL_TIMEOUT` unless the step names
+its own (a copy of a database, a chown, a hop). Past it the call is stopped
+and the step fails with its reason (`DockerTimeout`, a `RunError`).
 """
 
 import json
@@ -31,10 +36,17 @@ DATA = "/var/lib/odoo"
 FILESTORE = f"{DATA}/filestore"
 READER = "oom_reader"
 HOP_TIMEOUT = 8 * 3600
+CONTROL_TIMEOUT = 600  # docker inspect, rm, a short psql: seconds
+COPY_TIMEOUT = 2 * 3600  # a database and its filestore copied
+CHOWN_TIMEOUT = 3600
 DATA_DIR = Path(__file__).parent.parent / "data"
 _JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
 _SERIES = re.compile(r"^(\d+)\.0$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
+
+
+class DockerTimeout(RunError):
+    """A docker call that did not finish in time; the client was killed."""
 
 
 class DockerBase:
@@ -60,16 +72,17 @@ class DockerBase:
         *args: str,
         input: str | None = None,
         stdout=subprocess.PIPE,
-        timeout: float | None = None,
+        timeout: float = CONTROL_TIMEOUT,
         check: bool = True,
         reason: str = "docker_failed",
     ) -> subprocess.CompletedProcess:
-        """`docker <args>`. Output to `stdout` (a log file) or captured."""
+        """`docker <args>` within `timeout` seconds. Output to `stdout` (a log file) or captured."""
         captured = stdout is subprocess.PIPE
         try:
             proc = subprocess.run(
                 ["docker", *args],
                 input=input,
+                stdin=None if input is not None else subprocess.DEVNULL,
                 stdout=stdout,
                 stderr=subprocess.PIPE if captured else subprocess.STDOUT,
                 text=True,
@@ -77,6 +90,13 @@ class DockerBase:
             )
         except FileNotFoundError:
             raise RunError("docker_missing", "the docker command is not installed") from None
+        except subprocess.TimeoutExpired:
+            what = args[0] if args else "docker"
+            raise DockerTimeout(
+                reason, f"docker {what} did not finish within {int(timeout)} s"
+            ) from None
+        except OSError as exc:  # an argument too long for the kernel, among others
+            raise RunError(reason, f"docker could not be started ({exc.strerror})") from None
         if check and proc.returncode != 0:
             raise RunError(reason, last_line(proc.stderr or proc.stdout or ""))
         return proc
@@ -116,23 +136,43 @@ class DockerBase:
         *cmd: str,
         input: str | None = None,
         env: dict[str, str] | None = None,
+        user: str = "",
+        timeout: float = CONTROL_TIMEOUT,
         check: bool = True,
         reason: str = "docker_failed",
     ) -> subprocess.CompletedProcess:
         """A command in the job's PostgreSQL container."""
-        envs = [a for k, v in (env or {}).items() for a in ("-e", f"{k}={v}")]
+        flags = [a for k, v in (env or {}).items() for a in ("-e", f"{k}={v}")]
+        if user:
+            flags += ["--user", user]
+        if input is not None:
+            flags.insert(0, "-i")
         db = self.names(job_dir)["db"]
-        return self.docker("exec", "-i", *envs, db, *cmd, input=input, check=check, reason=reason)
+        return self.docker(
+            "exec", *flags, db, *cmd, input=input, timeout=timeout, check=check, reason=reason
+        )
 
-    def psql(self, job_dir: Path, db: str, sql: str, *, reason: str, single: bool = True) -> str:
-        """SQL as the owner, stopping at the first error; one transaction unless `single=False`."""
+    def psql(
+        self,
+        job_dir: Path,
+        db: str,
+        sql: str,
+        *,
+        reason: str,
+        single: bool = True,
+        timeout: float = CONTROL_TIMEOUT,
+    ) -> str:
+        """SQL as the owner, stopping at the first error; one transaction unless `single=False`.
+
+        The SQL goes as `psql -c`, which sends it to the server as it is: no
+        psql meta-command in it is read (readonly.py has the why)."""
         args = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-U", "odoo", "-d", db]
         if single:
             args.append("--single-transaction")
-        return self.exec(job_dir, *args, input=sql, reason=reason).stdout
+        return self.exec(job_dir, *args, "-c", sql, timeout=timeout, reason=reason).stdout
 
-    def sh(self, job_dir: Path, script: str, *, reason: str) -> None:
-        self.exec(job_dir, "sh", "-ec", script, reason=reason)
+    def sh(self, job_dir: Path, script: str, *, reason: str, timeout: float = CONTROL_TIMEOUT):
+        self.exec(job_dir, "sh", "-ec", script, timeout=timeout, reason=reason)
 
     def start(self, job_dir: Path) -> None:
         """The job's network, volumes and PostgreSQL, started once."""
@@ -144,7 +184,8 @@ class DockerBase:
         image = self.image(f"postgres:{self.postgres}")
         if self.docker("network", "inspect", n["net"], check=False).returncode != 0:
             self.docker(
-                "network", "create", "--label", n["label"], n["net"], reason="restore_failed"
+                *("network", "create", "--internal", "--label", n["label"], n["net"]),
+                reason="restore_failed",
             )
         for vol in (n["pg"], n["data"]):
             self.docker("volume", "create", "--label", n["label"], vol, reason="restore_failed")
@@ -178,15 +219,26 @@ class DockerBase:
         return set(out.split())
 
     def copy_db(self, job_dir: Path, source: str, target: str, *, reason: str) -> None:
-        """`target` becomes a copy of `source`, database and filestore."""
-        for sql in (
-            f'DROP DATABASE IF EXISTS "{target}" WITH (FORCE)',
-            f'CREATE DATABASE "{target}" TEMPLATE "{source}"',
-        ):
-            self.psql(job_dir, "postgres", sql, reason=reason, single=False)
+        """`target` becomes a copy of `source`, database and filestore.
+
+        The database file by file (`STRATEGY FILE_COPY`, PostgreSQL 15 on: no
+        WAL for every page, a 20 GiB database copies at disk speed). The
+        filestore as hard links (`cp -al`): Odoo names a file by its checksum
+        and never writes into one again, it only adds and removes files, so
+        a link is as good as a copy and costs no space.
+        """
+        create = f'CREATE DATABASE "{target}" TEMPLATE "{source}"'
+        if self._pg_major() >= 15:
+            create += " STRATEGY FILE_COPY"
+        for sql in (f'DROP DATABASE IF EXISTS "{target}" WITH (FORCE)', create):
+            self.psql(job_dir, "postgres", sql, reason=reason, single=False, timeout=COPY_TIMEOUT)
         fs = FILESTORE
-        script = f"rm -rf {fs}/{target}; mkdir -p {fs}/{source}; cp -a {fs}/{source} {fs}/{target}"
-        self.sh(job_dir, script, reason=reason)
+        script = f"rm -rf {fs}/{target}; mkdir -p {fs}/{source}; cp -al {fs}/{source} {fs}/{target}"
+        self.sh(job_dir, script, reason=reason, timeout=COPY_TIMEOUT)
+
+    def _pg_major(self) -> int:
+        match = re.match(r"\d+", self.postgres)
+        return int(match.group(0)) if match else 0
 
     def odoo(
         self,
@@ -202,9 +254,25 @@ class DockerBase:
         """`odoo <args>` in `image` on the job's network, output to the log; the exit code."""
         n = self.names(job_dir)
         # The images do not agree on the odoo user's uid (101 on 16 and 17, 100 on 18 and 19).
+        # Only what Odoo writes to is handed over: work's filestore, its sessions and addons
+        # folders, and the two folders it creates them in; not ref nor the snapshots.
+        mine = f"{FILESTORE}/work {DATA}/sessions {DATA}/addons"
+        chown = (
+            f"mkdir -p {mine} && chown odoo:odoo {DATA} {FILESTORE} && chown -R odoo:odoo {mine}"
+        )
         self.docker(
-            *("run", "--rm", "--label", n["label"], "-v", f"{n['data']}:{DATA}"),
-            *("--user", "root", "--entrypoint", "chown", image, "-R", "odoo:odoo", DATA),
+            *(
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--label",
+                n["label"],
+                "-v",
+                f"{n['data']}:{DATA}",
+            ),
+            *("--user", "root", "--entrypoint", "sh", image, "-ec", chown),
+            timeout=CHOWN_TIMEOUT,
             check=False,
         )
         self.docker("rm", "-f", n["odoo"], check=False)
@@ -231,7 +299,7 @@ class DockerBase:
         fh.flush()
         try:
             proc = self.docker(*cmd, input=input, stdout=fh, check=False, timeout=self.hop_timeout)
-        except subprocess.TimeoutExpired:
+        except DockerTimeout:
             self.docker("rm", "-f", n["odoo"], check=False)
             fh.write(f"ERROR oom: stopped after {self.hop_timeout} s\n")
             return -1

@@ -4,20 +4,29 @@ Nothing is unpacked on the worker's disk: `dump.sql` is piped into `psql`,
 the filestore goes in and out as a tar through `docker cp -`, and `pg_dump`
 is piped into the result zip. A 20 GiB backup needs its own size on disk
 once, not twice.
+
+Every stream has a deadline (`bounded`): past it the process is killed and
+the step fails with its reason. A stream that breaks (a pipe that closes, a
+zip member that does not inflate, a tar that ends early) fails the same way,
+with the process killed, never as a bare exception.
 """
 
 import contextlib
 import shutil
 import subprocess
 import tarfile
+import threading
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 from . import RunError
 from .logtail import redact
 
 CHUNK = 1 << 20
+# What a broken stream raises: pipes and files, tar, and a zip member that does not inflate.
+STREAM_ERRORS = (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile, zlib.error)
 
 
 def last_line(text: str) -> str:
@@ -32,17 +41,68 @@ def popen(cmd: list[str], **kwargs) -> subprocess.Popen:
         raise RunError("docker_missing", "the docker command is not installed") from None
 
 
-def pipe_in(cmd: list[str], source, fh, log: Path, reason: str) -> None:
-    """Copy `source` into the stdin of `cmd`; its output goes to the log."""
+def kill(proc: subprocess.Popen) -> None:
+    with contextlib.suppress(OSError):
+        proc.kill()
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        proc.wait(timeout=30)
+
+
+@contextlib.contextmanager
+def bounded(proc: subprocess.Popen, seconds: float, reason: str, what: str):
+    """Kill `proc` when the block (or the process) runs past `seconds`; a broken
+    stream or the deadline is RunError `reason`, with the process killed."""
+    fired = threading.Event()
+
+    def stop() -> None:
+        fired.set()
+        kill(proc)
+
+    timer = threading.Timer(seconds, stop)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    except RunError:
+        kill(proc)
+        raise
+    except STREAM_ERRORS as exc:
+        kill(proc)
+        if fired.is_set():
+            raise RunError(reason, f"{what} did not finish within {int(seconds)} s") from None
+        raise RunError(reason, f"{what} broke off ({type(exc).__name__})") from None
+    except BaseException:
+        kill(proc)
+        raise
+    finally:
+        timer.cancel()
+    if fired.is_set():
+        raise RunError(reason, f"{what} did not finish within {int(seconds)} s")
+
+
+def wait(proc: subprocess.Popen, seconds: float) -> int:
+    """The exit code; a process still running after `seconds` is killed (-9)."""
+    try:
+        return proc.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        kill(proc)
+        return -9
+
+
+def pipe_in(cmd: list[str], source, fh, log: Path, reason: str, seconds: float) -> None:
+    """Copy `source` into the stdin of `cmd`, within `seconds`; its output goes to the log."""
     fh.flush()
     proc = popen(cmd, stdin=subprocess.PIPE, stdout=fh, stderr=subprocess.STDOUT)
-    try:
-        with contextlib.suppress(BrokenPipeError):
-            shutil.copyfileobj(source, proc.stdin, CHUNK)
-    finally:
-        with contextlib.suppress(BrokenPipeError):
-            proc.stdin.close()
-    if proc.wait() != 0:
+    deadline = time.monotonic() + seconds
+    with bounded(proc, seconds, reason, cmd[4] if len(cmd) > 4 else cmd[0]):
+        try:
+            with contextlib.suppress(BrokenPipeError):
+                shutil.copyfileobj(source, proc.stdin, CHUNK)
+        finally:
+            with contextlib.suppress(BrokenPipeError):
+                proc.stdin.close()
+        rc = wait(proc, max(1.0, deadline - time.monotonic()))
+    if rc != 0:
         fh.flush()
         last = last_line(log.read_text(errors="replace"))
         raise RunError(reason, f"{cmd[4] if len(cmd) > 4 else cmd[0]} stopped: {redact(last)}")
@@ -78,6 +138,8 @@ def untar_filestore(stream, zf: zipfile.ZipFile) -> int:
     count = 0
     with tarfile.open(fileobj=stream, mode="r|") as tar:
         for member in tar:
+            if any(p in ("", ".", "..") for p in member.name.split("/")):
+                raise RunError("pack_failed", "the filestore has a path that leaves it")
             if not member.isfile() or "/" not in member.name:
                 continue
             rel = member.name.split("/", 1)[1]
@@ -88,9 +150,11 @@ def untar_filestore(stream, zf: zipfile.ZipFile) -> int:
     return count
 
 
-def dump_into(cmd: list[str], zf: zipfile.ZipFile, name: str, fh) -> int:
-    """Write the stdout of `cmd` into the zip as `name`; the exit code."""
+def dump_into(cmd: list[str], zf: zipfile.ZipFile, name: str, fh, seconds: float) -> int:
+    """Write the stdout of `cmd` into the zip as `name`, within `seconds`; the exit code."""
     proc = popen(cmd, stdout=subprocess.PIPE, stderr=fh)
-    with zf.open(name, "w", force_zip64=True) as out:
-        shutil.copyfileobj(proc.stdout, out, CHUNK)
-    return proc.wait()
+    deadline = time.monotonic() + seconds
+    with bounded(proc, seconds, "pack_failed", name):
+        with zf.open(name, "w", force_zip64=True) as out:
+            shutil.copyfileobj(proc.stdout, out, CHUNK)
+        return wait(proc, max(1.0, deadline - time.monotonic()))

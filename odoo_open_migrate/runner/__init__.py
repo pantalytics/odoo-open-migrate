@@ -45,8 +45,13 @@ class Runner(Protocol):
     ) -> HopResult:
         """Run one hop on `work`: pre fixes, OpenUpgrade, post fixes."""
 
-    def query(self, job_dir: Path, db: str, sql: str, limit: int = 50) -> list[dict]:
-        """Read-only SQL on `ref` or `work`, at most `limit` rows."""
+    def query(
+        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
+    ) -> list[dict]:
+        """Read-only SQL on `ref` or `work`, at most `limit` rows, within `timeout_ms`.
+
+        The 60 s default is for the agent and the MCP; the quality checks pass
+        their own. Past it: RunError `query_timeout`."""
 
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         """Write `work` as an Odoo backup zip for `version`."""

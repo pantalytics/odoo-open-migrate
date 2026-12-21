@@ -74,6 +74,20 @@ def test_hop_18_to_19(tmp_path):
             job, "ref", "SELECT count(*) AS n FROM res_partner WHERE name = 'Test Customer BV'"
         )
         assert rows == [{"n": 1}]
+        # The job's network is internal: a container on it reaches PostgreSQL by name, nothing out.
+        net, db = runner.names(job)["net"], runner.names(job)["db"]
+        probe = (
+            "import socket, sys\n"
+            f"socket.create_connection(({db!r}, 5432), 5).close()\n"
+            "try:\n    socket.create_connection(('1.1.1.1', 443), 5)\n"
+            "except OSError:\n    sys.exit(0)\nsys.exit(3)\n"
+        )
+        image = runner.image("odoo:19.0")
+        egress = runner.docker(
+            *("run", "--rm", "--network", net, "--entrypoint", "python3", image, "-c", probe),
+            check=False,
+        )
+        assert egress.returncode == 0, (egress.returncode, egress.stderr)
         step("snapshot", runner.snapshot, job, 0)
         result = step("hop 18.0 to 19.0", runner.hop, job, ("18.0", "19.0"), [], [], [], True)
         assert result.ok, result.error_tail

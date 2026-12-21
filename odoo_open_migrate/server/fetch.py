@@ -8,7 +8,8 @@ it. Redirects are followed here, at most three, each checked the same way.
 
 Refusals: `bad_url` (not https, or a host that is not public) and
 `fetch_failed` (anything else: DNS, TLS, a broken connection, a timeout, a
-status other than 200, too many redirects), each with a sentence. A zip
+status other than 200, too many redirects, a download that takes longer
+than `DEADLINE` from the first request), each with a sentence. A zip
 larger than the upload cap is `too_big` from its Content-Length, and the
 pipeline counts the bytes while they stream as well.
 """
@@ -17,6 +18,7 @@ import http.client
 import ipaddress
 import socket
 import ssl
+import time
 from collections.abc import Callable
 from pathlib import PurePosixPath
 from urllib.parse import unquote, urljoin, urlparse
@@ -25,6 +27,9 @@ from ..job import PipelineError
 from ..pipeline import TOO_BIG
 
 TIMEOUT = 60  # seconds per connect and per read
+DEADLINE = 2 * 3600  # seconds for the whole download, redirects included
+# NAT64 prefixes (RFC 6052, RFC 8215): the last 32 bits are an IPv4 address a gateway reaches.
+NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
 MAX_REDIRECTS = 3
 REDIRECTS = (301, 302, 303, 307, 308)
 ERRORS = (OSError, http.client.HTTPException, ValueError, UnicodeError)
@@ -42,6 +47,8 @@ def is_public(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
     if ip.version == 6 and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
+    elif ip.version == 6 and any(ip in net for net in NAT64):
+        ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return ip.is_global and not (
         ip.is_private
         or ip.is_loopback
@@ -84,17 +91,21 @@ class _Pinned(http.client.HTTPSConnection):
 
 
 class Stream:
-    """The response body, closing its connection with it."""
+    """The response body, closing its connection with it; reading stops at `deadline`."""
 
-    def __init__(self, response, conn=None):
+    def __init__(self, response, conn=None, deadline: float | None = None):
         self.response = response
         self.conn = conn
         self.status = response.status
+        self.deadline = deadline
 
     def getheader(self, name: str, default=None):
         return self.response.getheader(name, default)
 
     def read(self, n: int = -1) -> bytes:
+        if self.deadline is not None and time.monotonic() > self.deadline:
+            self.close()
+            raise failed(f"The download took longer than {DEADLINE // 3600} hours.")
         return self.response.read(n)
 
     def close(self) -> None:
@@ -127,6 +138,7 @@ def fetch(
     open_: Callable[[str, str, int, str], Stream] = open_pinned,
 ) -> tuple[str, Stream]:
     """(file name, the open body) of the zip behind `url`. Raises PipelineError."""
+    deadline = time.monotonic() + DEADLINE
     for _ in range(MAX_REDIRECTS + 1):
         parsed = urlparse(url)
         if parsed.scheme != "https":
@@ -157,5 +169,7 @@ def fetch(
         if length and length.isdigit() and int(length) > max_bytes:
             response.close()
             raise PipelineError("too_big", TOO_BIG, 413)
-        return PurePosixPath(unquote(parsed.path)).name or "backup.zip", response
+        stream = response if isinstance(response, Stream) else Stream(response)
+        stream.deadline = deadline
+        return PurePosixPath(unquote(parsed.path)).name or "backup.zip", stream
     raise failed(f"The link redirected more than {MAX_REDIRECTS} times.")

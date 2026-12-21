@@ -22,84 +22,33 @@ not fail the check. A count that differs is *explained*, and listed without
 failing, when a model with records only in the source is moved into it
 (`MOVES`: OpenUpgrade's `upgrade_analysis.txt` "renamed to" and "merged to"
 lines of each hop, plus the merges its scripts do); then the target must
-hold at least the records of both. Every other difference fails the check.
+hold at least the records of both. A model new in the target that
+records move into must hold at least the records moved there. Every other
+difference fails the check. `TECHNICAL` and `MOVES` are in compare_data.py.
+
+**Time.** The checks read every row of big tables, so they run with their
+own statement timeout (`CHECK_TIMEOUT_MS`), not the 60 s of the agent's
+queries; a table with more than `BIG_TABLE` rows is counted in a statement
+of its own. A check that still runs out of time reports `ok=None` with
+`check_timeout`: the job is not failed for a check that could not finish.
 """
 
 import re
 from pathlib import Path
 
+from .compare_data import MOVES, TECHNICAL
 from .recipe import Recipe
-from .runner import logtail
+from .runner import RunError, logtail
+
+__all__ = ["MOVES", "TECHNICAL", "Compare", "check", "quality"]
 
 BIG = 1_000_000
 CHUNK = 60
 BUCKET = 5000
+MAX_BUCKETS = 20  # check 5 looks into at most this many buckets that differ
+BIG_TABLE = 1_000_000  # rows (pg_class.reltuples): counted in a statement of its own
+CHECK_TIMEOUT_MS = 30 * 60 * 1000
 SHOW = 8
-
-# Rows the upgrade itself writes or rewrites, not data a customer entered.
-TECHNICAL = {
-    "ir.attachment",  # check 5
-    "ir.config_parameter",  # versions and neutralizing write keys
-    "ir.cron.trigger",
-    "ir.default",  # modules set defaults from code
-    "ir.logging",
-    "ir.model.constraint",
-    "ir.model.data",  # the xml ids themselves
-    "ir.model.fields",
-    "ir.model.fields.selection",
-    "ir.model.relation",
-    "ir.module.module.dependency",
-    "ir.profile",
-    "bus.bus",
-    "bus.presence",
-    "mail.tracking.value",  # follows its mail.message, which is counted
-    "res.users.apikeys",
-    "res.users.log",
-}
-
-# Models that a hop renames or merges into another, from OCA/OpenUpgrade's
-# upgrade_analysis.txt at the commits in data/*.json ("obsolete model X
-# (renamed to Y)" and "(merged to Y)", transient and abstract left out),
-# plus the merges done by its migration scripts (marked).
-MOVES = {
-    # 16.0 to 17.0
-    "hr.leave.stress.day": "hr.leave.mandatory.day",
-    "mail.channel": "discuss.channel",
-    "mail.channel.member": "discuss.channel.member",
-    "mail.channel.rtc.session": "discuss.channel.rtc.session",
-    "mailing.contact.subscription": "mailing.subscription",
-    "payment.icon": "payment.method",
-    "restaurant.printer": "pos.printer",
-    "repair.line": "stock.move",
-    # 17.0 to 18.0
-    "google.calendar.credentials": "res.users.settings",
-    "hr.applicant.skill": "hr.candidate.skill",
-    "l10n_es_edi_facturae_adm_centers.ac_role_type": "l10n_es_edi_facturae.ac_role_type",
-    "l10n_es_edi_facturae.certificate": "certificate.certificate",
-    "l10n_es_edi.certificate": "certificate.certificate",
-    "l10n_es_edi_verifactu.certificate": "certificate.certificate",
-    "mail.notification.web.push": "mail.push",
-    "mail.partner.device": "mail.push.device",
-    "mail.shortcode": "mail.canned.response",
-    "microsoft.calendar.credentials": "res.users.settings",
-    "mrp.document": "product.document",
-    "pos.combo": "product.combo",
-    "pos.combo.line": "product.combo.item",
-    # 18.0 to 19.0
-    "hr.contract": "hr.version",
-    "hr.attendance.overtime": "hr.attendance.overtime.line",
-    "hr.candidate": "hr.applicant",
-    "web_editor.converter.test": "html_editor.converter.test",
-    "web_editor.converter.test.sub": "html_editor.converter.test.sub",
-    "product.packaging": "product.uom",
-    "procurement.group": "stock.reference",
-    "stock.package_level": "stock.package.history",
-    "stock.quant.package": "stock.package",
-    "stock.valuation.layer": "product.value",
-    "hr.candidate.skill": "hr.applicant.skill",
-    "sale.order.option": "sale.order.line",  # script: sale_management post-migration
-    "sale.order.template.option": "sale.order.template.line",  # script, as above
-}
 
 _MODEL = re.compile(r"^[a-z0-9_.]+$")
 
@@ -143,20 +92,27 @@ class Compare:
         self._tables: dict[str, set[str]] = {}
         self._attached: dict[str, dict[str, str]] = {}
         self._models: dict[str, set[str]] = {}
+        self._rows: dict[str, dict[str, float]] = {}
 
     def q(self, db: str, sql: str, limit: int = BIG) -> list[dict]:
-        return self.runner.query(self.job_dir, db, sql, limit)
+        return self.runner.query(self.job_dir, db, sql, limit, timeout_ms=CHECK_TIMEOUT_MS)
 
     def tables(self, db: str) -> set[str]:
         if db not in self._tables:
             rows = self.q(
                 db,
-                "SELECT c.relname AS t FROM pg_class c "
+                "SELECT c.relname AS t, c.reltuples AS r FROM pg_class c "
                 "JOIN pg_namespace s ON s.oid = c.relnamespace "
                 "WHERE s.nspname = 'public' AND c.relkind = 'r'",
             )
             self._tables[db] = {r["t"] for r in rows}
+            self._rows[db] = {r["t"]: float(r.get("r") or 0) for r in rows}
         return self._tables[db]
+
+    def big(self, db: str, table: str) -> bool:
+        """PostgreSQL's estimate says the table has more than `BIG_TABLE` rows."""
+        self.tables(db)
+        return self._rows[db].get(table, 0) > BIG_TABLE
 
     def attached(self, db: str) -> dict[str, str]:
         """Tables whose rows hang on a record: table to the column naming the record's model."""
@@ -199,17 +155,20 @@ class Compare:
         """The customer's records per model (see the module's docstring)."""
         out: dict[str, int] = {}
         attached = self.attached(db)
-        for i in range(0, len(models), CHUNK):
-            parts = []
-            for m in models[i : i + CHUNK]:
-                table = m.replace(".", "_")
-                where = f"NOT {_owned(repr(m))}"
-                if table in attached:
-                    where += f" AND NOT {_parent_owned(attached[table])}"
-                parts.append(
-                    f"SELECT '{m}' AS model, count(*) AS n FROM \"{table}\" t WHERE {where}"
-                )
-            out.update({r["model"]: r["n"] for r in self.q(db, " UNION ALL ".join(parts))})
+
+        def part(m: str) -> str:
+            table = m.replace(".", "_")
+            where = f"NOT {_owned(repr(m))}"
+            if table in attached:
+                where += f" AND NOT {_parent_owned(attached[table])}"
+            return f"SELECT '{m}' AS model, count(*) AS n FROM \"{table}\" t WHERE {where}"
+
+        big = [m for m in models if self.big(db, m.replace(".", "_"))]
+        small = [m for m in models if m not in big]
+        groups = [small[i : i + CHUNK] for i in range(0, len(small), CHUNK)] + [[m] for m in big]
+        for group in groups:
+            rows = self.q(db, " UNION ALL ".join(part(m) for m in group))
+            out.update({r["model"]: r["n"] for r in rows})
         return out
 
     def records(self) -> dict:
@@ -235,6 +194,11 @@ class Compare:
                 explained.append(f"{line} (from {', '.join(sources)})")
             else:
                 bad.append(line)
+        # A destination new in the target: it holds at least what was moved into it.
+        for dest in sorted(set(into) & (work - ref)):
+            moved = sum(gone[s] for s in into[dest])
+            line = f"{dest} {moved} to {b.get(dest, 0)} (from {', '.join(into[dest])})"
+            (explained if b.get(dest, 0) >= moved else bad).append(line)
         detail = f"{len(ref & work)} models counted"
         if bad:
             detail += f"; {len(bad)} differ: {_few(bad)}"
@@ -329,12 +293,12 @@ class Compare:
         a, b = self.keyed("ref", buckets, ("b",)), self.keyed("work", buckets, ("b",))
         total = sum(r["n"] for r in a.values())
         missing, changed = [], []
-        for key, row in sorted(a.items()):
-            if b.get(key, {}).get("h") == row["h"]:
-                continue
+        differ = [key for key, row in sorted(a.items()) if b.get(key, {}).get("h") != row["h"]]
+        for key in differ[:MAX_BUCKETS]:
+            low = int(key[0]) * BUCKET  # a range, so the index on id is used
             rows = (
                 f"SELECT id, coalesce(checksum, '') AS c FROM ir_attachment t "
-                f"WHERE {ATTACHMENTS} AND id / {BUCKET} = {int(key[0])}"
+                f"WHERE t.id >= {low} AND t.id < {low + BUCKET} AND {ATTACHMENTS}"
             )
             old = {r["id"]: r["c"] for r in self.q("ref", rows)}
             new = {r["id"]: r["c"] for r in self.q("work", rows)}
@@ -345,8 +309,12 @@ class Compare:
             detail += f"; {len(missing)} missing: ids {_few(sorted(missing))}"
         if changed:
             detail += f"; {len(changed)} with another checksum: ids {_few(sorted(changed))}"
+        rest = len(differ) - MAX_BUCKETS
+        if rest > 0:
+            detail += f"; {rest} more ranges of {BUCKET} ids differ, not looked into"
         detail += "; files on disk are not opened in v1"
-        return check(5, "Attachments", not (missing or changed), detail)
+        ok = False if missing or changed else (None if rest > 0 else True)
+        return check(5, "Attachments", ok, detail)
 
     # -- 6 --------------------------------------------------------------------------
 
@@ -405,21 +373,23 @@ class Compare:
 
     @staticmethod
     def log(hop_logs: list[Path]) -> dict:
-        errors, warnings, missing = [], 0, []
+        errors, warnings, missing = 0, 0, []
+        shown: list[tuple[str, str]] = []
         for path in hop_logs:
             path = Path(path)
             if not path.exists():
                 missing.append(path.name)
                 continue
-            text = path.read_text(errors="replace")
-            errors += [(path.stem, line) for line in logtail.error_lines(text)]
-            warnings += len(logtail.warning_lines(text))
-        detail = f"{len(errors)} error lines, {warnings} warnings in {len(hop_logs)} hop logs"
+            n_errors, n_warnings, first = logtail.scan(path, keep=3)
+            errors += n_errors
+            warnings += n_warnings
+            shown += [(path.stem, line) for line in first]
+        detail = f"{errors} error lines, {warnings} warnings in {len(hop_logs)} hop logs"
         if missing:
             detail += f"; no log for {_few(missing)}"
         if errors:
-            shown = [f"{hop}: {logtail.redact(line)[:200]}" for hop, line in errors[:3]]
-            detail += "; first: " + " | ".join(shown)
+            lines = [f"{hop}: {logtail.redact(line)[:200]}" for hop, line in shown[:3]]
+            detail += "; first: " + " | ".join(lines)
         return check(7, "Upgrade log", not errors and not missing and bool(hop_logs), detail)
 
     def modules(self) -> dict:
@@ -450,7 +420,7 @@ class Compare:
             elif state != "installed":
                 lost.append(f"{name} ({state})")
         installed = sum(1 for s in work.values() if s == "installed")
-        detail = f"{installed} modules installed"
+        detail = f"{installed} apps installed"
         if pending:
             detail += f"; pending: {_few(pending)}"
         if lost:
@@ -459,21 +429,32 @@ class Compare:
             detail += f"; renamed or merged by the hop: {_few(gone)}"
         if dropped:
             detail += f"; left out by the recipe: {_few(sorted(dropped))}"
-        return check(8, "Modules installed", not (pending or lost), detail)
+        return check(8, "Apps installed", not (pending or lost), detail)
 
 
 def quality(runner, job_dir: Path, hop_logs: list[Path]) -> list[dict]:
     """Checks 1 to 10 of docs/plan.md section 5, in order."""
     c = Compare(runner, job_dir)
+    steps = [
+        (1, "Records per model", c.records),
+        (2, "Trial balance", c.trial_balance),
+        (3, "Open receivables and payables", c.open_items),
+        (4, "Stock", c.stock),
+        (5, "Attachments", c.attachments),
+        (6, "Users, groups and companies", c.users),
+        (7, "Upgrade log", lambda: c.log(hop_logs)),
+        (8, "Apps installed", c.modules),
+    ]
+    out = []
+    for n, name, run in steps:
+        try:
+            out.append(run())
+        except RunError as exc:
+            if exc.reason != "query_timeout":
+                raise
+            out.append(check(n, name, None, "check_timeout"))
     return [
-        c.records(),
-        c.trial_balance(),
-        c.open_items(),
-        c.stock(),
-        c.attachments(),
-        c.users(),
-        c.log(hop_logs),
-        c.modules(),
+        *out,
         check(9, "Every view renders", None, "not run in v1"),
         check(10, "Smoke flow", None, "not run in v1"),
     ]

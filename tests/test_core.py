@@ -102,3 +102,68 @@ def test_job_store_refuses_odd_ids(tmp_path):
         store.get("../etc")
     with pytest.raises(NoJob):
         store.get("abc")
+
+
+def _sql_fix(body):
+    return Fix(hop="18.0 to 19.0", when="pre", kind="sql", body=body, why="test")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "UPDATE a SET b = 1; \\! id",
+        "\\c postgres",
+        "SELECT 1 \\gexec",
+        "COPY res_partner TO PROGRAM 'curl example.com'",
+        "copy res_partner from program 'id'",
+        "COPY res_partner TO '/tmp/partners.csv'",
+        "COPY (SELECT 1) TO E'/tmp/x'",
+        "ALTER SYSTEM SET log_statement = 'none'",
+        "CREATE EXTENSION dblink",
+        "create or replace extension x",
+        "SELECT lo_import('/etc/passwd')",
+        "SELECT lo_export(1, '/tmp/x')",
+        "SELECT pg_read_file('/etc/passwd')",
+        "SELECT pg_ls_dir('/')",
+        "SELECT pg_read_binary_file('/x')",
+        "SELECT * FROM dblink('host=x', 'SELECT 1') AS t(a int)",
+        "DO $$ BEGIN EXECUTE 'COPY x TO ''/tmp/f'''; END $$",
+        "UPDATE a SET b = 'unclosed",
+    ],
+)
+def test_sql_fix_bodies_refused(body):
+    with pytest.raises(BadFix) as err:
+        _sql_fix(body).validate()
+    assert err.value.reason == "bad_sql"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "UPDATE res_partner SET comment = E'line\\nnext' WHERE id = 1",
+        "UPDATE res_partner SET name = '\\! not a command'",
+        "DELETE FROM ir_ui_view WHERE key = 'website.copy_to_program_page'",
+        "UPDATE x SET y = 1 -- copy to the right column",
+        "COPY_TEMPLATE_TO_X",
+    ],
+)
+def test_sql_fix_bodies_allowed(body):
+    _sql_fix(body).validate()
+
+
+@pytest.mark.parametrize(
+    "kind, body",
+    [("rename", "old new;drop"), ("rename", "Old new"), ("uninstall", "a b"),
+     ("uninstall", "x'; DROP TABLE y; --")],
+)  # fmt: skip
+def test_module_names_checked_when_proposed(kind, body):
+    fix = Fix(hop="18.0 to 19.0", when="pre", kind=kind, body=body, why="test")
+    with pytest.raises(BadFix) as err:
+        fix.validate()
+    assert err.value.reason in ("bad_module", "bad_rename")
+
+
+def test_fix_body_too_long():
+    with pytest.raises(BadFix) as err:
+        _sql_fix("SELECT 1;" * 20_000).validate()
+    assert err.value.reason == "body_too_long"

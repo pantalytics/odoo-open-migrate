@@ -96,6 +96,9 @@ NOT_PUBLIC = [
     "::ffff:127.0.0.1",
     "fd00::1",
     "224.0.0.1",
+    "64:ff9b::7f00:1",  # NAT64 of 127.0.0.1
+    "64:ff9b::a9fe:a9fe",  # NAT64 of 169.254.169.254
+    "64:ff9b:1::a00:5",  # local-use NAT64 of 10.0.0.5
 ]
 
 
@@ -235,3 +238,18 @@ def test_mcp_read_log_is_redacted(server):
     text = text_of(call(server, "migrate_read_log", job=job.id))
     assert "Jansen" not in text and "'?'" in text
     assert '"res_partner"' in text  # names stay
+
+
+def test_nat64_of_a_public_address_is_public():
+    assert fetch_mod.is_public("64:ff9b::5db8:d70e")  # 93.184.215.14
+
+
+def test_a_download_past_the_deadline_is_fetch_failed(monkeypatch):
+    net = Net({"files.example": [PUBLIC]}, {("files.example", "/b.zip"): Response(200, b"zip")})
+    clock = iter([0.0, fetch_mod.DEADLINE - 1, fetch_mod.DEADLINE + 1])
+    monkeypatch.setattr(fetch_mod.time, "monotonic", lambda: next(clock))
+    _name, stream = get(net, "https://files.example/b.zip")
+    assert stream.read(1) == b"z"
+    with pytest.raises(PipelineError) as exc:
+        stream.read(1)
+    assert exc.value.reason == "fetch_failed" and "2 hours" in str(exc.value)

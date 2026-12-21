@@ -3,6 +3,13 @@
 import subprocess
 
 
+def sql_of(cmd, input=None):
+    cmd = list(cmd)
+    if "psql" in cmd and "-c" in cmd[cmd.index("psql") :]:
+        return cmd[len(cmd) - 1 - cmd[::-1].index("-c") + 1]
+    return input
+
+
 class FakeDocker:
     def __init__(self):
         self.calls: list[dict] = []
@@ -28,7 +35,8 @@ class FakeDocker:
         return [c for c in self.calls if c["cmd"][1 : 1 + len(start)] == list(start)]
 
     def psql_inputs(self):
-        return [c["input"] for c in self.calls if "psql" in c["cmd"]]
+        """The SQL of each psql call: its `-c` argument (stdin only for a streamed dump)."""
+        return [sql_of(c["cmd"], c["input"]) for c in self.calls if "psql" in c["cmd"]]
 
     def odoo_runs(self):
         return [c for c in self.calls if "/usr/bin/odoo" in c["cmd"]]
