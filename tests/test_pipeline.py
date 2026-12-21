@@ -51,7 +51,7 @@ def test_upload_refuses_what_is_not_a_backup(make, tmp_path):
         ({"version": "18.0+e"}, "enterprise_not_yet"),
         ({"version": "17.2", "major_version": "saas~17.2"}, "saas_series"),
         ({"version": "15.0", "major_version": "15.0"}, "too_old"),
-        ({"version": "19.0", "major_version": "19.0"}, "too_new"),
+        ({"version": "19.0", "major_version": "19.0"}, "same_version"),
     ],
 )
 def test_backups_v1_does_not_take_end_failed(make, manifest, reason):

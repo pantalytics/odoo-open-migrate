@@ -24,8 +24,10 @@ def plan(source: int, target: int) -> list[tuple[str, str]]:
         raise NoWay("target_unsupported", f"{target}.0 is newer than {NEWEST}.0, the newest we run")
     if source < OLDEST:
         raise NoWay("too_old", f"{source}.0 is older than {OLDEST}.0")
-    if source >= target:
-        raise NoWay("too_new", f"{source}.0 is not older than {target}.0; Odoo has no downgrade")
+    if source == target:
+        raise NoWay("same_version", f"{source}.0 is already the target; nothing to upgrade")
+    if source > target:
+        raise NoWay("too_new", f"{source}.0 is newer than {target}.0; Odoo has no downgrade")
     return [(f"{v}.0", f"{v + 1}.0") for v in range(source, target)]
 
 
