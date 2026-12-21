@@ -19,7 +19,15 @@ from odoo_open_migrate.serveconf import AI_CAP_EUR, ConfigError, ServeConfig
 from odoo_open_migrate.server.api import create_app
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
-VARS = ("OOM_CACHE_DIR", "OOM_IMAGE_PREFIX", "OOM_AI_CAP_EUR", "OOM_TRUSTED_PROXIES", "OOM_GIT_SHA")
+VARS = (
+    "OOM_CACHE_DIR",
+    "OOM_IMAGE_PREFIX",
+    "OOM_AI_CAP_EUR",
+    "OOM_TRUSTED_PROXIES",
+    "OOM_GIT_SHA",
+    "OOM_JOB_MEMORY",
+    "OOM_JOB_CPUS",
+)
 
 
 # -- the settings ------------------------------------------------------------------------
@@ -28,6 +36,7 @@ VARS = ("OOM_CACHE_DIR", "OOM_IMAGE_PREFIX", "OOM_AI_CAP_EUR", "OOM_TRUSTED_PROX
 def test_nothing_set_is_the_defaults():
     conf = ServeConfig.from_env({})
     assert conf == ServeConfig(None, MIRROR, AI_CAP_EUR, [], None)
+    assert (conf.job_memory, conf.job_cpus) == ("12g", 6.0)
 
 
 def test_every_setting_is_read():
@@ -38,8 +47,11 @@ def test_every_setting_is_read():
             "OOM_AI_CAP_EUR": "12.5",
             "OOM_TRUSTED_PROXIES": "172.18.0.0/16, 10.0.0.7 ,::1",
             "OOM_GIT_SHA": SHA.upper(),
+            "OOM_JOB_MEMORY": "24G",
+            "OOM_JOB_CPUS": "3.5",
         }
     )
+    assert (conf.job_memory, conf.job_cpus) == ("24g", 3.5)
     assert conf.cache_dir == Path("/var/lib/oom/cache")
     assert conf.image_prefix == "registry.example.com:5000/odoo-mirror"
     assert conf.ai_cap_eur == 12.5
@@ -63,6 +75,13 @@ def test_every_setting_is_read():
         ("OOM_TRUSTED_PROXIES", "caddy", "bad_trusted_proxies"),
         ("OOM_TRUSTED_PROXIES", "10.0.0.1/8", "bad_trusted_proxies"),
         ("OOM_GIT_SHA", "main", "bad_git_sha"),
+        ("OOM_JOB_MEMORY", "lots", "bad_job_memory"),
+        ("OOM_JOB_MEMORY", "12", "bad_job_memory"),
+        ("OOM_JOB_MEMORY", "0g", "bad_job_memory"),
+        ("OOM_JOB_MEMORY", "100m", "bad_job_memory"),
+        ("OOM_JOB_CPUS", "0", "bad_job_cpus"),
+        ("OOM_JOB_CPUS", "all", "bad_job_cpus"),
+        ("OOM_JOB_CPUS", "inf", "bad_job_cpus"),
     ],
 )
 def test_a_value_that_does_not_fit_is_named(name, value, reason):
@@ -124,10 +143,13 @@ def test_serve_hands_the_settings_to_the_runner_and_the_ai(clean_env, tmp_path):
     clean_env.setenv("OOM_IMAGE_PREFIX", "registry.example.com/mirror")
     clean_env.setenv("OOM_AI_CAP_EUR", "7")
     clean_env.setenv("OOM_GIT_SHA", SHA)
+    clean_env.setenv("OOM_JOB_MEMORY", "8g")
+    clean_env.setenv("OOM_JOB_CPUS", "2")
     clean_env.setenv("ANTHROPIC_API_KEY", "sk-test")
     seen = run_serve(clean_env, ["--jobs", str(tmp_path / "jobs")])
     assert made["cache_dir"] == tmp_path / "cache"
     assert made["image_prefix"] == "registry.example.com/mirror"
+    assert (made["memory"], made["cpus"]) == ("8g", 2.0)
     assert made["mounts"] == (tmp_path / "jobs", tmp_path / "cache")
     pipeline = seen["app"].state.pipeline
     assert pipeline.agent.cap_eur == 7.0

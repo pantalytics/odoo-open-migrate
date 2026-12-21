@@ -37,6 +37,9 @@ DATA = "/var/lib/odoo"
 FILESTORE = f"{DATA}/filestore"
 READER = "oom_reader"
 HOP_TIMEOUT = 8 * 3600
+JOB_MEMORY = "12g"  # per job container; swap is held to the same, so none
+JOB_CPUS = 6.0
+JOB_PIDS = 4096
 CONTROL_TIMEOUT = 600  # docker inspect, rm, a short psql: seconds
 COPY_TIMEOUT = 2 * 3600  # a database and its filestore copied
 CHOWN_TIMEOUT = 3600
@@ -58,13 +61,34 @@ class DockerBase:
         postgres: str = "16",
         openupgradelib_commit: str = OPENUPGRADELIB_COMMIT,
         hop_timeout: int = HOP_TIMEOUT,
+        memory: str = JOB_MEMORY,
+        cpus: float = JOB_CPUS,
     ):
         self.cache = Path(cache_dir or Path.home() / ".cache" / "odoo-open-migrate")
         self.prefix = image_prefix.rstrip("/")
         self.postgres = postgres
         self.oulib_commit = openupgradelib_commit
         self.hop_timeout = hop_timeout
+        self.memory = memory
+        self.cpus = cpus
         self._docker_ok = False
+        self._ncpu: int | None = None
+
+    def limits(self) -> list[str]:
+        """What one job container may take: processes, memory (no swap), CPUs, no setuid gains.
+
+        Docker refuses more CPUs than the host has, so the CPUs are at most the host's.
+        """
+        if self._ncpu is None:
+            out = self.docker("info", "--format", "{{.NCPU}}", check=False).stdout or ""
+            self._ncpu = int(out.strip()) if out.strip().isdigit() else 0
+        cpus = min(self.cpus, self._ncpu) if self._ncpu else self.cpus
+        return [
+            *("--pids-limit", str(JOB_PIDS)),
+            *("--memory", self.memory, "--memory-swap", self.memory),
+            *("--cpus", f"{cpus:g}"),
+            *("--security-opt", "no-new-privileges"),
+        ]
 
     # -- docker -------------------------------------------------------------
 
@@ -225,6 +249,7 @@ class DockerBase:
         self.docker("rm", "-f", n["db"], check=False)
         self.docker(
             *("run", "-d", "--name", n["db"], "--network", n["net"], "--label", n["label"]),
+            *self.limits(),
             *("-e", "POSTGRES_USER=odoo", "-e", "POSTGRES_PASSWORD=odoo"),
             *("-v", f"{n['pg']}:/var/lib/postgresql/data", "-v", f"{n['data']}:{DATA}"),
             image,
@@ -328,6 +353,7 @@ class DockerBase:
                 "--network",
                 n["net"],
             ),
+            *self.limits(),
             *("-v", f"{n['data']}:{DATA}", *mounts, *extra),
             *("--entrypoint", "/usr/bin/odoo", image, *args),
         ]

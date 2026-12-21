@@ -9,6 +9,10 @@
   `X-Forwarded-*` headers count. Default none.
 - `OOM_GIT_SHA`: the commit the image was built from (build arg `GIT_SHA`),
   shown at `/version`. Default none (`null`).
+- `OOM_JOB_MEMORY`: the memory of each job container (PostgreSQL, Odoo), as
+  Docker writes it (`12g`, `8192m`), at least 1g; swap is held to the same.
+  Default `12g`.
+- `OOM_JOB_CPUS`: the CPUs of each job container, above 0. Default 6.
 
 A value that is set but does not fit is a `ConfigError` with a fixed reason,
 never the default.
@@ -22,13 +26,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .runner.dockerbase import MIRROR
+from .runner.dockerbase import JOB_CPUS, JOB_MEMORY, MIRROR
 
 AI_CAP_EUR = 25.0
 # A registry host (with an optional port) and a path, as Docker writes them: lower case.
 _COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
 _PREFIX = re.compile(rf"^{_COMPONENT}(?::[0-9]{{1,5}})?(?:/{_COMPONENT})*$")
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
+_MEMORY = re.compile(r"^([0-9]+)([mg])$")
 
 
 class ConfigError(Exception):
@@ -45,6 +50,8 @@ class ServeConfig:
     ai_cap_eur: float = AI_CAP_EUR
     trusted_proxies: list[str] = field(default_factory=list)
     commit: str | None = None
+    job_memory: str = JOB_MEMORY
+    job_cpus: float = JOB_CPUS
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "ServeConfig":
@@ -55,6 +62,8 @@ class ServeConfig:
             ai_cap_eur=_ai_cap(env.get("OOM_AI_CAP_EUR", "")),
             trusted_proxies=_proxies(env.get("OOM_TRUSTED_PROXIES", "")),
             commit=_commit(env.get("OOM_GIT_SHA", "")),
+            job_memory=_job_memory(env.get("OOM_JOB_MEMORY", "")),
+            job_cpus=_job_cpus(env.get("OOM_JOB_CPUS", "")),
         )
 
 
@@ -122,3 +131,32 @@ def _commit(value: str) -> str | None:
     if not _SHA.match(value):
         raise ConfigError("bad_git_sha", f"OOM_GIT_SHA must be a git commit, not {value!r}")
     return value
+
+
+def _job_memory(value: str) -> str:
+    value = value.strip().lower()
+    if not value:
+        return JOB_MEMORY
+    match = _MEMORY.match(value)
+    mib = int(match[1]) * (1024 if match[2] == "g" else 1) if match else 0
+    if mib < 1024:
+        raise ConfigError(
+            "bad_job_memory",
+            f"OOM_JOB_MEMORY must be at least 1g, written as 12g or 8192m, not {value!r}",
+        )
+    return value
+
+
+def _job_cpus(value: str) -> float:
+    value = value.strip()
+    if not value:
+        return JOB_CPUS
+    try:
+        cpus = float(value)
+    except ValueError:
+        cpus = math.nan
+    if not math.isfinite(cpus) or cpus <= 0:
+        raise ConfigError(
+            "bad_job_cpus", f"OOM_JOB_CPUS must be a number of CPUs above 0, not {value!r}"
+        )
+    return cpus

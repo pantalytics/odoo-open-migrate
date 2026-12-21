@@ -100,7 +100,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
         from .runner import RunError
         from .runner.docker import DockerRunner
 
-        runner = DockerRunner(cache_dir=conf.cache_dir, image_prefix=conf.image_prefix)
+        runner = DockerRunner(
+            cache_dir=conf.cache_dir,
+            image_prefix=conf.image_prefix,
+            memory=conf.job_memory,
+            cpus=conf.job_cpus,
+        )
         try:
             runner.check_docker()
             runner.check_mounts(Path(args.jobs), runner.cache)

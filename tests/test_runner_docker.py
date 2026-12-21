@@ -406,3 +406,33 @@ def test_query_output_that_is_not_json_is_query_failed(docker, runner, job):
     with pytest.raises(RunError) as err:
         runner.query(job, "work", "SELECT 1")
     assert err.value.reason == "query_failed"
+
+
+def limits_of(cmd):
+    return {
+        flag: cmd[cmd.index(flag) + 1]
+        for flag in ("--pids-limit", "--memory", "--memory-swap", "--cpus", "--security-opt")
+        if flag in cmd
+    }
+
+
+def test_job_containers_are_limited(docker, runner, job):
+    docker.on(has("inspect", "-f"), stdout="false\n")
+    runner.start(job)
+    runner.hop(job, ("18.0", "19.0"), [], [], [], True)
+    db = next(c["cmd"] for c in docker.calls if "run" in c["cmd"] and "-d" in c["cmd"])
+    want = {
+        "--pids-limit": "4096",
+        "--memory": "12g",
+        "--memory-swap": "12g",
+        "--cpus": "6",
+        "--security-opt": "no-new-privileges",
+    }
+    assert limits_of(db) == want
+    assert limits_of(docker.odoo_runs()[0]["cmd"]) == want
+    small = DockerRunner(cache_dir=job / "c", memory="4g", cpus=1.5)
+    assert small.limits()[small.limits().index("--cpus") + 1] == "1.5"
+    assert "4g" in small.limits()
+    docker.on(has("info", "{{.NCPU}}"), stdout="4\n")  # never more than the host has
+    host = DockerRunner(cache_dir=job / "c")
+    assert host.limits()[host.limits().index("--cpus") + 1] == "4"
