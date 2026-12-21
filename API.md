@@ -92,7 +92,115 @@ sentence beside it.
 | `version_unknown` | The manifest names no version we can read | refused |
 | `no_filestore` | No `filestore/` folder: attachments and images would not come | stop (exit 1) |
 
-## Worker HTTP API (planned)
+## The tool, the HTTP API and MCP (built)
+
+```
+python -m odoo_open_migrate serve [--jobs DIR] [--host 127.0.0.1] [--port 8070] [--fake] [--no-ai]
+```
+
+One process serves three doors onto the same pipeline (`pipeline.py`):
+the tool's screens at `/`, the HTTP API under `/api`, and the MCP server at
+`/mcp`. `--fake` runs the hops with `runner/fake.py` (no Docker; the hop
+`--fake-fail` names fails until a fix is approved, and a fixed AI proposes
+it), for trying the screens. `--no-ai` runs without the AI: a failed hop
+shows its error and log, and no fix is proposed. Without `--no-ai` the AI
+runs when `ANTHROPIC_API_KEY` is set.
+
+**Auth.** With `MIGRATE_TOKEN` set, every `/api` and `/mcp` request but
+`GET /api/health` wants `Authorization: Bearer <MIGRATE_TOKEN>`, compared in
+constant time (`401 unauthorized` otherwise). The screens take the token
+once from the link (`/#token=<token>`) and keep it for the browser session.
+Without `MIGRATE_TOKEN` there is no auth at all: **local use only**. `serve`
+refuses to listen on anything but a loopback address without a token
+(`no_token`, exit 2).
+
+**Errors** are JSON `{"reason": "<fixed word>", "detail": "<sentence>"}` with
+a 4xx status: 401 `unauthorized`, 404 `no_job` / `no_such_app` /
+`no_such_fix` / `no_log`, 409 `wrong_state` (the job is not in a state that
+takes the call) / `no_ai_key`, 422 for a body that does not fit
+(`bad_request`, `bad_json`, `no_file`, `one_source`, `target_unsupported`,
+`edition_change_not_yet`, `not_read_only`, `bad_db`, the refusals above, and
+a code source's own refusal).
+
+### Job states
+
+`uploaded` → `needs_code` (apps not from Odoo or OCA wait for code) →
+`ready` → `running` → `needs_fix` (a hop failed; the AI may propose a fix)
+→ `running` again after a yes → `done`. Or `failed` (refused, or a step no
+fix can help; `error.reason` says which) or `gave_up` (5 fixes on one hop
+did not help; a person takes over).
+
+Backups v1 does not upgrade end `failed` at upload, with the sentence in
+`error.detail`: `enterprise_not_yet`, `saas_series`, `too_old`, `too_new`,
+`no_filestore`.
+
+### Routes
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/health` | | `{"ok": true, "version": "0.1.0"}`, no auth |
+| `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job |
+| `GET /api/jobs/{id}` | | the job (below) |
+| `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet` |
+| `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module), or `{"github": "https://github.com/o/r@19.0"}`, or `{"leave_out": true}` | the job |
+| `POST /api/jobs/{id}/start` | | the job, `running` |
+| `POST /api/jobs/{id}/fixes/{fix}/approve` | | the job, `running`: the fix joins the recipe and the hop runs again from its snapshot |
+| `POST /api/jobs/{id}/fixes/{fix}/reject` | | the job, still `needs_fix`; the proposal is gone |
+| `POST /api/jobs/{id}/chat` | `{"text": "..."}` | `{"answer": "...", "job": {...}}` |
+| `GET /api/jobs/{id}/report` | | `{"job", "state", "error", "report"}` |
+| `GET /api/jobs/{id}/result` | | the upgraded zip (`<name>-odoo19.zip`), once `done` |
+
+The job, as `GET /api/jobs/{id}` answers it:
+
+```json
+{
+  "id": "3f9a0c1b2d4e", "filename": "acme.zip", "source": "16.0",
+  "edition": "community", "modules": 84, "state": "needs_fix",
+  "target": "19.0", "mode": "test",
+  "hops": ["16.0 to 17.0", "17.0 to 18.0", "18.0 to 19.0"],
+  "hop": "17.0 to 18.0", "done_hops": ["16.0 to 17.0"], "step": [2, 3],
+  "apps": [{"module": "x_custom_quote", "kind": "other", "state": "found",
+            "source": "https://github.com/o/r@19.0", "version": "19.0", "detail": ""}],
+  "error": {"reason": "hop_failed", "detail": "<the error in a few words>",
+            "hop": "17.0 to 18.0", "log_tail": "<last lines of the hop's log>"},
+  "tries": {"17.0 to 18.0": 0},
+  "report": {"not_analysed": [], "hops": [{"hop": "16.0 to 17.0", "ok": true, "seconds": 812.4, "log": "<path>"}],
+             "agent": {"busy": false}, "checks": [{"n": 7, "name": "...", "ok": true, "detail": ""}]},
+  "chat": [{"role": "person", "text": "..."}, {"role": "ai", "text": "..."}],
+  "proposal": {"id": "a1b2c3d4", "hop": "17.0 to 18.0", "when": "pre", "kind": "sql",
+               "body": "...", "why": "...", "by": "agent", "approved": false},
+  "fixes": [], "ai": true, "targets": ["19.0", "18.0", "17.0"],
+  "ai_cost_eur": 0.0, "created_at": "...", "updated_at": "..."
+}
+```
+
+`proposal` is the newest fix not yet approved for the hop the job stopped
+at. `report.agent.busy` is true while the AI is still looking. `checks` is
+the quality test (docs/plan.md section 5); `ok: null` means not run.
+
+### MCP tools (streamable HTTP at `/mcp`)
+
+The same calls as the routes, for a member's own AI (plan 3.5: one set of
+tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
+
+| Tool | Arguments | Does |
+|---|---|---|
+| `migrate_upload` | `url` (a link the worker can GET) or `data_base64`; `filename` | `POST /api/jobs` |
+| `migrate_status` | `job` | `GET /api/jobs/{id}` |
+| `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
+| `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
+| `migrate_start` | `job` | `.../start` |
+| `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log |
+| `migrate_query` | `job`, `sql`, `db` (`work` or `ref`) | one read-only `SELECT`, `WITH` or `EXPLAIN` |
+| `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
+| `migrate_approve_fix` | `job`, `fix_id` | `.../fixes/{fix}/approve`, only after the person said yes |
+| `migrate_report` | `job` | `.../report` |
+
+## Worker HTTP API for the platform (planned)
+
+The platform's own door: a job from two signed links instead of an
+upload. Not built yet; the routes above are the person's and the agent's
+door on the same worker.
 
 The worker listens on HTTPS only, with a key and a self-signed certificate
 the platform makes for it and pins, the same way as the hosting agent. Every

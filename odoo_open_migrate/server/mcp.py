@@ -1,0 +1,162 @@
+"""The MCP server at /mcp: the same steps as the API, as tools (plan 3.5).
+
+A member's own AI (through MCP Pro, or a self-hoster's client) does exactly
+what the tool's screens and the built-in agent do: upload, pick the target,
+point apps to their code, start, read the log, query read-only, propose a
+fix and approve it. Every tool calls the `Pipeline`; a refusal comes back as
+a tool error `<reason>: <sentence>`.
+"""
+
+import base64
+import binascii
+import functools
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlparse
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+
+from .. import __version__
+from ..job import NoJob
+from ..pipeline import Pipeline, PipelineError
+
+FETCH_TIMEOUT = 60
+LOCAL = TransportSecuritySettings(
+    allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", "testserver"],
+    allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
+)
+OPEN = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+
+
+def _guard(fn):
+    """Turn the pipeline's named refusals into tool errors."""
+
+    @functools.wraps(fn)
+    def call(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except PipelineError as exc:
+            raise ToolError(f"{exc.reason}: {exc.detail}") from None
+        except NoJob as exc:
+            raise ToolError(f"no_job: there is no job {exc.args[0]}") from None
+
+    return call
+
+
+def fetch(url: str) -> tuple[str, object]:
+    """Open an https (or http) link to a backup zip; the response streams into the job."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("https", "http"):
+        raise PipelineError("bad_url", "the backup link must be an http or https URL", 422)
+    try:
+        response = urllib.request.urlopen(url, timeout=FETCH_TIMEOUT)
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise PipelineError("fetch_failed", f"the link did not give a file ({exc})", 422) from None
+    return Path(parsed.path).name or "backup.zip", response
+
+
+def create_mcp(pipeline: Pipeline, *, protected: bool):
+    """The MCP server and its Starlette app (streamable HTTP, at /mcp)."""
+    server = MCPServer(
+        "odoo-open-migrate",
+        version=__version__,
+        instructions=(
+            "Upgrade an Odoo backup zip one major version at a time. Order: migrate_upload, "
+            "migrate_set_target, migrate_add_code for each app that needs code, migrate_start, "
+            "then poll migrate_status. On needs_fix: migrate_read_log, migrate_query, "
+            "migrate_propose_fix, and migrate_approve_fix once the person says yes."
+        ),
+    )
+
+    @server.tool()
+    @_guard
+    def migrate_upload(url: str = "", data_base64: str = "", filename: str = "") -> dict:
+        """Upload an Odoo backup zip: a link the worker can GET, or the zip as base64."""
+        if bool(url) == bool(data_base64):
+            raise PipelineError("one_source", "give url or data_base64, not both", 422)
+        if url:
+            name, stream = fetch(url)
+            with stream:
+                job = pipeline.upload(filename or name, stream)
+        else:
+            try:
+                data = base64.b64decode(data_base64, validate=True)
+            except (binascii.Error, ValueError):
+                raise PipelineError("bad_base64", "data_base64 is not base64", 422) from None
+            job = pipeline.upload(filename or "backup.zip", data)
+        return pipeline.view(job.id)
+
+    @server.tool()
+    @_guard
+    def migrate_status(job: str) -> dict:
+        """Where a job stands: state, hop, step, apps, error, the open fix proposal."""
+        return pipeline.view(job)
+
+    @server.tool()
+    @_guard
+    def migrate_set_target(job: str, target: str = "19.0", edition: str = "") -> dict:
+        """Pick the target version (one major per hop). The edition stays the backup's."""
+        pipeline.set_target(job, target, edition or None)
+        return pipeline.view(job)
+
+    @server.tool()
+    @_guard
+    def migrate_add_code(job: str, module: str, github: str = "", leave_out: bool = False) -> dict:
+        """Point an app to its target-version code (GitHub URL, repo@branch) or leave it out."""
+        pipeline.add_code(job, module, github=github or None, leave_out=leave_out)
+        return pipeline.view(job)
+
+    @server.tool()
+    @_guard
+    def migrate_start(job: str) -> dict:
+        """Start the upgrade once every app has code or is left out."""
+        pipeline.start(job)
+        return pipeline.view(job)
+
+    @server.tool()
+    @_guard
+    def migrate_read_log(job: str, hop: str = "", lines: int = 200) -> str:
+        """The last lines of a hop's log ("17.0 to 18.0"; default: the hop the job is at)."""
+        return pipeline.read_log(job, hop or None, lines)
+
+    @server.tool()
+    @_guard
+    def migrate_query(job: str, sql: str, db: str = "work") -> list[dict]:
+        """Read-only SQL on the copy being upgraded (work) or the backup as restored (ref)."""
+        return pipeline.query(job, db, sql)
+
+    @server.tool()
+    @_guard
+    def migrate_propose_fix(job: str, when: str, kind: str, body: str, why: str) -> dict:
+        """Propose a fix for the hop the job stopped at. Runs only after migrate_approve_fix.
+
+        when: pre | post. kind: sql (body is SQL), uninstall (body is a module),
+        rename (body is "old new"). why: one sentence for the person.
+        """
+        fix = pipeline.propose_fix(job, when=when, kind=kind, body=body, why=why)
+        return fix.__dict__
+
+    @server.tool()
+    @_guard
+    def migrate_approve_fix(job: str, fix_id: str) -> dict:
+        """Approve a proposed fix (only after the person said yes) and rerun its hop."""
+        pipeline.approve(job, fix_id)
+        return pipeline.view(job)
+
+    @server.tool()
+    @_guard
+    def migrate_report(job: str) -> dict:
+        """The report: per hop its outcome and time, and the quality checks once done."""
+        data = pipeline.view(job)
+        return {"job": job, "state": data["state"], "error": data["error"], **data["report"]}
+
+    app = server.streamable_http_app(
+        streamable_http_path="/mcp",
+        stateless_http=True,
+        json_response=True,
+        transport_security=OPEN if protected else LOCAL,
+    )
+    return server, app

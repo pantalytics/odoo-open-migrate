@@ -44,6 +44,12 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/backup.py` | Reads a backup zip's `manifest.json`: version, edition, installed modules; refuses a zip that is not Odoo's with a fixed reason |
 | `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and loads the shipped tables |
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `odoo_upgrade_service`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
+| `odoo_open_migrate/pipeline.py` | The orchestration: upload, target, code per app, the run in a thread, pause on a failed hop, the agent's proposal, approve and rerun from the hop's snapshot, pack |
+| `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
+| `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
+| `odoo_open_migrate/server/api.py` | FastAPI: `/api`, `/mcp` and the screens at `/`; bearer auth when `MIGRATE_TOKEN` is set |
+| `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
+| `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
 | `docs/spikes/` | Measured answers to questions the design depends on, each with what ran |
@@ -55,6 +61,7 @@ pip install -e ".[dev]"
 ruff format --check . && ruff check .
 pytest -q
 python -m odoo_open_migrate check <backup.zip> [--json]
+python -m odoo_open_migrate serve --fake   # the screens on http://127.0.0.1:8070, no Docker
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same on Python 3.12.

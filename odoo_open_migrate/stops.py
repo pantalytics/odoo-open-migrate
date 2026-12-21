@@ -1,0 +1,61 @@
+"""What stops a job before or during its run, said in words people read.
+
+The reasons are fixed words the platform and the screens branch on; the
+sentences beside them are for people (no codes, one or two sentences).
+"""
+
+import re
+
+from . import backup as backup_mod
+from . import hops as hops_mod
+
+
+def odoo(version: str) -> str:
+    """ "17.0" -> "Odoo 17", the way people say it."""
+    return f"Odoo {version.split('.')[0]}"
+
+
+def hop_words(hop: str) -> str:
+    """ "17.0 to 18.0" -> "Odoo 17 to 18"."""
+    a, b = hop.split(" to ")
+    return f"{odoo(a)} to {b.split('.')[0]}"
+
+
+def summary(tail: str) -> str:
+    """The error in a few words: the last ERROR line of a log, without the logger."""
+    lines = [ln.strip() for ln in tail.splitlines() if ln.strip()]
+    errors = [ln for ln in lines if "ERROR" in ln] or lines
+    if not errors:
+        return ""
+    line = errors[-1]
+    match = re.search(r"ERROR\s+\S+:\s*(.+)$", line) or re.search(r"ERROR:?\s*(.+)$", line)
+    text = match.group(1) if match else line
+    return text[:160]
+
+
+def refusal(b: backup_mod.Backup) -> tuple[str, str] | None:
+    """Why a readable backup still cannot go through v1, or None."""
+    if b.edition == backup_mod.ENTERPRISE:
+        return (
+            "enterprise_not_yet",
+            "Enterprise backups cannot be upgraded here yet. This version upgrades Odoo Community.",
+        )
+    if b.saas:
+        return (
+            "saas_series",
+            f"This backup is from Odoo Online ({b.series}), which cannot be upgraded here yet.",
+        )
+    if b.major < hops_mod.OLDEST:
+        return (
+            "too_old",
+            f"Odoo {b.major} is older than Odoo {hops_mod.OLDEST}, the oldest we take.",
+        )
+    if b.major >= hops_mod.NEWEST:
+        return ("too_new", f"This backup is on Odoo {b.major}. There is no newer Odoo to go to.")
+    if not b.has_filestore:
+        return (
+            "no_filestore",
+            "The backup has no filestore, so attachments would not come along. "
+            "Make the backup with the filestore included.",
+        )
+    return None
