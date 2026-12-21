@@ -2,7 +2,7 @@
 
 Status: design, 2026-12-17, for review. Nothing built. Evidence behind every
 choice: [research.md](research.md). Designs (backend architecture and the
-tool's four screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
+tool's five screens): [canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ),
 private to Rutger until shared.
 
 ## 1. Goal
@@ -92,28 +92,35 @@ branch for a module), and rerun the hop from its snapshot. Every fix lands in
 the job's **recipe**. After the tries (section 4) the job stops at
 `gave_up` with what is left, for a person (U6).
 
-### 3.4 The tool, four screens
+### 3.4 The tool, one step per screen
 
-A small tool of its own, less is more ([canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ)):
+A small tool of its own, Apple-simple, built to brand.pantalytics.com (Product
+UI, light mode, Murecho). Progressive disclosure: each screen asks one thing,
+the next appears only when the last is done
+([canvas](https://claude.ai/artifact/RZactwijcyCRwVitqiKVHQ), approved by
+Rutger 2026-12-21):
 
-1. **Drop the zip.** Drop Odoo's backup zip, pick the version to go to and
-   the edition (Enterprise shown, later), press Start the migration.
-2. **Analysis.** The backup is unpacked, the old Odoo runs as the reference,
-   a fresh Odoo for the target is set up. The modules are sorted: what comes
-   along, what the AI ports or writes, what needs you. Run the migration.
-3. **Refine and run again.** Left the run: steps, the error in plain words.
-   Right a chat with the AI: it proposes a fix, you say yes or ask for more,
-   the fix lands in the recipe, Run again starts from the last good step.
-4. **Done.** The 12 checks in short, Download the zip, open the copy, or run
-   it at Pantalytics. Moving the live Odoo is a fresh zip through the same
-   recipe.
+1. **Drop the backup.** A title and a drop zone with Choose backup. Nothing
+   else is asked. The menu on the button offers the uploader (the open-source
+   MCP Pro upload binary) for backups too big for a browser.
+2. **Uploaded.** A notification, Backup uploaded. The file shows with what we
+   found in it (Odoo 16 Community, 84 modules), then one button: Upgrade to
+   Odoo 19. Other target versions sit in the menu on that button; the edition
+   is read from the backup, not asked.
+3. **Upgrading.** One progress bar, Step 2 of 4. Silent when healthy; the
+   modules that need work are folded. We email when it is ready.
+4. **A question, only when needed.** When the AI needs a yes, the run pauses
+   and shows the problem in one line with Apply fix and Ask the AI. The chat
+   opens only on Ask the AI.
+5. **Done.** Download backup, Open Odoo 19; the 12 checks are folded. Moving
+   the live Odoo is a fresh backup through the same recipe.
 
 The same steps are tools on the factory's MCP server, so a member can do all
 of it from Claude through MCP Pro as well.
 
 ### 3.5 The chat
 
-The chat in screen 3 is an agent inside the factory, not a separate product.
+The chat in screen 4 is an agent inside the factory, not a separate product.
 
 - **One set of tools, two doors.** The agent uses the same tools the
   factory serves on `/mcp`: read the log, query the working copy read-only,
