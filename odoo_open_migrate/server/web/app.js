@@ -337,7 +337,7 @@ function screenDone(j) {
   return [
     h("div", { class: "done-mark" }, icon("check", 24, "#45a557", 2.4)),
     h("h1", {}, `Your ${odoo(j.target)} is ready`),
-    h("div", {}, h("button", { type: "button", class: "btn btn-primary", onclick: () => download(j) }, "Download backup")),
+    h("div", {}, h("button", { type: "button", class: "btn btn-primary", onclick: () => download(j) }, `Download ${odoo(j.target)} backup`)),
     checks.length ? fold(title, h("ul", { class: "rows" }, checks.map((c) => h("li", {},
       h("span", { class: "what" }, h("b", {}, c.name), c.ok === false && c.detail ? h("span", {}, sentence(c.detail)) : null),
       c.ok === null ? h("span", { class: "muted" }, "Not run") : badge(c.ok ? "ok" : "bad", c.ok ? "Passed" : "Failed"))))) : null,
