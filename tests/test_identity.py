@@ -183,6 +183,7 @@ def test_a_cookie_post_from_another_site_is_refused(client, idp):
 
 def test_bearer_tokens_on_api_and_mcp(client, idp):
     assert client.get("/api/health").json()["ok"] is True
+    assert client.get("/version").json() == {"version": "0.1.0", "commit": None}
     meta = client.get("/.well-known/oauth-protected-resource").json()
     assert meta["authorization_servers"] == [ISSUER]
 

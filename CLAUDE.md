@@ -54,6 +54,8 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/pipeline.py` | The orchestration: upload, target, code per app, the run in a thread, pause on a failed hop, the agent's proposal, approve and rerun from the hop's snapshot, pack |
 | `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
+| `odoo_open_migrate/serveconf.py` | `serve`'s settings besides OIDC: cache folder, image prefix, AI cap, trusted proxies, the image's commit; a named reason for a value that does not fit |
+| `Dockerfile`, `docs/deploy.md`, `.github/workflows/image.yml` | The server as a container on the host's Docker (same-path mounts, socket group), its run line, the image built on main and tags |
 | `odoo_open_migrate/server/api.py` | FastAPI: `/api`, `/mcp` and the screens at `/`; each job route sees only the caller's own jobs |
 | `odoo_open_migrate/server/identity.py` | Generic OIDC (Pantalytics configures its Zitadel): discovery, login with PKCE, ID token check, signed cookies, token introspection; `OOM_OIDC_*` settings |
 | `odoo_open_migrate/server/gate.py` | Who may in, chosen at startup: OIDC (session or bearer) or local (loopback only); the `/auth/*` routes |

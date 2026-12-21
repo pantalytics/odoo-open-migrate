@@ -18,6 +18,7 @@ and the step fails with its reason (`DockerTimeout`, a `RunError`).
 
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import time
@@ -106,6 +107,38 @@ class DockerBase:
             if self.docker("info", "--format", "{{.ServerVersion}}", check=False).returncode:
                 raise RunError("docker_missing", "the Docker daemon does not answer")
             self._docker_ok = True
+
+    def check_mounts(self, *folders: Path) -> None:
+        """The daemon sees each folder at the path this process sees it.
+
+        The job containers bind-mount folders under the jobs and cache folders by
+        their path here. In a container that talks to the host's daemon, each must
+        be mounted at the same path on the host (docs/deploy.md); a file written
+        here is read back through the daemon to prove it.
+        """
+        image = self.image(f"postgres:{self.postgres}")
+        for folder in folders:
+            path = Path(folder).resolve()
+            path.mkdir(parents=True, exist_ok=True)
+            token = secrets.token_hex(16)
+            probe = path / ".oom-mount-probe"
+            probe.write_text(token)
+            try:
+                proc = self.docker(
+                    # --mount, not -v: a path the host does not have is an error, not made
+                    *("run", "--rm", "--network", "none", "--mount"),
+                    f"type=bind,source={path},target=/probe,readonly",
+                    *("--entrypoint", "cat", image, "/probe/.oom-mount-probe"),
+                    check=False,
+                )
+            finally:
+                probe.unlink(missing_ok=True)
+            if proc.returncode != 0 or (proc.stdout or "").strip() != token:
+                raise RunError(
+                    "mount_mismatch",
+                    f"the Docker daemon does not see {path} as this process does: "
+                    "mount it at the same path on the host and in the container",
+                )
 
     def image(self, name: str) -> str:
         """`<prefix>/<name>`, pulled when it is not here yet."""

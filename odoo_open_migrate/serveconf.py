@@ -1,0 +1,124 @@
+"""What `serve` reads from the environment besides OIDC (identity.py).
+
+- `OOM_CACHE_DIR`: the runner's cache (OpenUpgrade checkouts), an absolute
+  path. Default `~/.cache/odoo-open-migrate`.
+- `OOM_IMAGE_PREFIX`: where Odoo's and PostgreSQL's images are pulled from.
+  Default `mirror.gcr.io/library`.
+- `OOM_AI_CAP_EUR`: the most the AI may spend on one job, in euros. Default 25.
+- `OOM_TRUSTED_PROXIES`: comma-separated addresses or networks whose
+  `X-Forwarded-*` headers count. Default none.
+- `OOM_GIT_SHA`: the commit the image was built from (build arg `GIT_SHA`),
+  shown at `/version`. Default none (`null`).
+
+A value that is set but does not fit is a `ConfigError` with a fixed reason,
+never the default.
+"""
+
+import ipaddress
+import math
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .runner.dockerbase import MIRROR
+
+AI_CAP_EUR = 25.0
+# A registry host (with an optional port) and a path, as Docker writes them: lower case.
+_COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
+_PREFIX = re.compile(rf"^{_COMPONENT}(?::[0-9]{{1,5}})?(?:/{_COMPONENT})*$")
+_SHA = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+class ConfigError(Exception):
+    def __init__(self, reason: str, detail: str):
+        super().__init__(f"{reason}: {detail}")
+        self.reason = reason
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class ServeConfig:
+    cache_dir: Path | None = None
+    image_prefix: str = MIRROR
+    ai_cap_eur: float = AI_CAP_EUR
+    trusted_proxies: list[str] = field(default_factory=list)
+    commit: str | None = None
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "ServeConfig":
+        env = os.environ if env is None else env
+        return cls(
+            cache_dir=_cache_dir(env.get("OOM_CACHE_DIR", "")),
+            image_prefix=_image_prefix(env.get("OOM_IMAGE_PREFIX", "")),
+            ai_cap_eur=_ai_cap(env.get("OOM_AI_CAP_EUR", "")),
+            trusted_proxies=_proxies(env.get("OOM_TRUSTED_PROXIES", "")),
+            commit=_commit(env.get("OOM_GIT_SHA", "")),
+        )
+
+
+def _cache_dir(value: str) -> Path | None:
+    value = value.strip()
+    if not value:
+        return None
+    if not Path(value).is_absolute():
+        raise ConfigError("bad_cache_dir", f"OOM_CACHE_DIR must be an absolute path, not {value!r}")
+    return Path(value)
+
+
+def _image_prefix(value: str) -> str:
+    value = value.strip().rstrip("/")
+    if not value:
+        return MIRROR
+    if not _PREFIX.match(value):
+        raise ConfigError(
+            "bad_image_prefix",
+            f"OOM_IMAGE_PREFIX must be a registry path such as {MIRROR}, not {value!r}",
+        )
+    return value
+
+
+def _ai_cap(value: str) -> float:
+    value = value.strip()
+    if not value:
+        return AI_CAP_EUR
+    try:
+        cap = float(value)
+    except ValueError:
+        cap = math.nan
+    if not math.isfinite(cap) or cap <= 0:
+        raise ConfigError(
+            "bad_ai_cap", f"OOM_AI_CAP_EUR must be a number of euros above 0, not {value!r}"
+        )
+    return cap
+
+
+def _proxies(value: str) -> list[str]:
+    out = []
+    for item in (p.strip() for p in value.split(",")):
+        if not item:
+            continue
+        if item == "*":
+            raise ConfigError(
+                "bad_trusted_proxies",
+                "OOM_TRUSTED_PROXIES may not be *: anyone could then say who they are; "
+                "name the proxy's address or network",
+            )
+        try:
+            out.append(str(ipaddress.ip_network(item)))
+        except ValueError:
+            raise ConfigError(
+                "bad_trusted_proxies",
+                f"OOM_TRUSTED_PROXIES: {item!r} is not an address or a network (10.0.0.0/8)",
+            ) from None
+    return out
+
+
+def _commit(value: str) -> str | None:
+    value = value.strip().lower()
+    if not value:
+        return None
+    if not _SHA.match(value):
+        raise ConfigError("bad_git_sha", f"OOM_GIT_SHA must be a git commit, not {value!r}")
+    return value

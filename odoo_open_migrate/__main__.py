@@ -62,15 +62,19 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     """The tool at /, the API at /api, MCP at /mcp. No OIDC: localhost only.
 
-    Without `--fake`, Docker must answer first (`docker_missing`, exit 2). One
-    line says when the AI is off, and why.
+    Without `--fake`, Docker must answer first (`docker_missing`, exit 2) and
+    see the jobs and cache folders at the paths this process sees them
+    (`mount_mismatch`). The rest of the settings: serveconf.py. One line says
+    when the AI is off, and why.
     """
+    from .serveconf import ConfigError, ServeConfig
     from .server.identity import OIDC, IdentityError, Settings, loopback
 
     try:
+        conf = ServeConfig.from_env()
         settings = Settings.from_env()
         oidc = OIDC(settings).discover() if settings else None
-    except IdentityError as exc:
+    except (ConfigError, IdentityError) as exc:
         print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
         return 2
     if oidc is None and not loopback(args.host):
@@ -96,20 +100,29 @@ def cmd_serve(args: argparse.Namespace) -> int:
         from .runner import RunError
         from .runner.docker import DockerRunner
 
-        runner = DockerRunner()
+        runner = DockerRunner(cache_dir=conf.cache_dir, image_prefix=conf.image_prefix)
         try:
             runner.check_docker()
+            runner.check_mounts(Path(args.jobs), runner.cache)
         except RunError as exc:
             print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
             return 2
-        agent = (
-            None if args.no_ai or not os.environ.get("ANTHROPIC_API_KEY") else Agent(cap_eur=25.0)
-        )
+        has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
+        agent = None if args.no_ai or not has_key else Agent(cap_eur=conf.ai_cap_eur)
     if agent is None:
         why = "--no-ai was given" if args.no_ai else "ANTHROPIC_API_KEY is not set"
         print(f"The AI is off: {why}. A failed hop shows its error, and no fix is proposed.")
-    app = create_app(Pipeline(JobStore(Path(args.jobs)), runner, agent), oidc)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    app = create_app(Pipeline(JobStore(Path(args.jobs)), runner, agent), oidc, commit=conf.commit)
+    # X-Forwarded-For/-Proto count only from OOM_TRUSTED_PROXIES; links and cookies follow
+    # OOM_BASE_URL either way, never a request header.
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="info",
+        proxy_headers=bool(conf.trusted_proxies),
+        forwarded_allow_ips=conf.trusted_proxies or None,
+    )
     return 0
 
 

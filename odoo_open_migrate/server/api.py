@@ -58,8 +58,13 @@ async def body_json(request: Request, *, empty_ok: bool = False) -> dict:
     return data
 
 
-def create_app(pipeline: Pipeline, oidc: OIDC | None = None) -> FastAPI:
-    """The worker's app: signed in through `oidc` (discovered), or local without it."""
+def create_app(
+    pipeline: Pipeline, oidc: OIDC | None = None, *, commit: str | None = None
+) -> FastAPI:
+    """The worker's app: signed in through `oidc` (discovered), or local without it.
+
+    `commit` is the git commit the image was built from, for `/version`.
+    """
     mcp_server, mcp_app = create_mcp(pipeline, protected=oidc is not None)
 
     @contextlib.asynccontextmanager
@@ -102,6 +107,10 @@ def create_app(pipeline: Pipeline, oidc: OIDC | None = None) -> FastAPI:
             "docker": pipeline.docker_ok(),
             "ai": pipeline.agent is not None,
         }
+
+    @app.get("/version")
+    def version():
+        return {"version": __version__, "commit": commit}
 
     @app.post("/api/jobs", status_code=201)
     async def upload(request: Request):

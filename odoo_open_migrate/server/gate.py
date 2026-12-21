@@ -1,7 +1,7 @@
 """The door: who may in, chosen once at startup (no fallbacks).
 
 - **OIDC** (`identity.OIDC` given): `/` and `/api` want a session (the
-  browser) or a bearer token, `/mcp` a bearer token; `/api/health`, the
+  browser) or a bearer token, `/mcp` a bearer token; `/api/health`, `/version`, the
   `/auth/*` routes and the protected-resource metadata are open. A browser
   without a session is sent to `/auth/login`.
 - **Local** (no OIDC): no sign-in, every request is `identity.LOCAL`. `serve`
@@ -23,7 +23,7 @@ from .identity import LOCAL, LOGIN_SECONDS, OIDC, SESSION_SECONDS, IdentityError
 
 SESSION_COOKIE = "oom_session"
 LOGIN_COOKIE = "oom_login"
-OPEN = ("/api/health", "/.well-known/oauth-protected-resource")
+OPEN = ("/api/health", "/version", "/.well-known/oauth-protected-resource")
 SAFE = ("GET", "HEAD", "OPTIONS")
 
 current: contextvars.ContextVar[Principal] = contextvars.ContextVar("principal", default=LOCAL)

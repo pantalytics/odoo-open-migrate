@@ -1,0 +1,148 @@
+# Running the migrate server as a container
+
+One always-on server runs the tool, the API and MCP (`serve`), behind a
+reverse proxy that ends TLS, with OIDC sign-in (API.md, "Auth"). The image
+holds the Docker command but no Docker daemon: the job containers (Odoo,
+PostgreSQL) run on the host's daemon, reached through its socket.
+
+The image: `ghcr.io/pantalytics/odoo-open-migrate:<commit>` (also `:main`
+for the latest main, and `:<tag>` for a release tag), built by
+`.github/workflows/image.yml` on every push to main and on tags.
+
+## What the server needs
+
+- **Docker** on the host, with the socket at `/var/run/docker.sock`.
+  Mounting the socket gives the container control over the host's Docker,
+  which is as good as root on the host: run nothing else on that server
+  that this should not reach.
+- **Disk.** Count about **10 times the largest backup** you will take, on
+  the disk that holds both the jobs folder and Docker's data root
+  (`/var/lib/docker`). The jobs folder holds the uploaded zip, the apps'
+  code, the logs and the result zip; Docker's volumes hold the job's
+  PostgreSQL and its filestores (the restored copy, the working copy and a
+  snapshot per hop, the filestores as hard links). The upload and the start
+  are refused with `no_disk` when the jobs folder's disk has less than the
+  zip's size times 3 plus the number of hops.
+- **Outbound HTTPS** to the image registry (`mirror.gcr.io` unless
+  `OOM_IMAGE_PREFIX` says otherwise), `github.com` (OpenUpgrade, apps' code),
+  `pypi.org` and `files.pythonhosted.org` (OCA apps), `api.anthropic.com`
+  (the AI) and the OIDC issuer. The job containers themselves get no way
+  out (an internal Docker network).
+
+## Same paths on the host and in the container
+
+The runner starts the Odoo containers with **bind mounts** of folders it
+sees under the jobs folder (the apps' code) and the cache folder (the
+OpenUpgrade checkouts), by their path in this container. The host's daemon
+reads that path on the host. So both folders must be mounted at the **same
+absolute path** on the host and in the container. The image uses
+`/var/lib/oom/jobs` and `/var/lib/oom/cache`; keep those on the host too.
+
+`serve` proves it at startup: it writes a file in each folder and reads it
+back through the daemon. A folder the daemon sees elsewhere stops `serve`
+with `mount_mismatch` (exit 2), before it takes any upload.
+
+The container runs as uid 10001 (user `oom`). Give it the host folders:
+
+```bash
+sudo mkdir -p /var/lib/oom/jobs /var/lib/oom/cache
+sudo chown -R 10001:10001 /var/lib/oom
+```
+
+## The docker socket's group
+
+The socket belongs to the host's `docker` group, whose id differs per
+host. Add that group to the container with `--group-add`:
+
+```bash
+stat -c %g /var/run/docker.sock   # for example 998
+```
+
+Without it, `serve` stops with `docker_missing` (permission denied on the
+socket).
+
+## Settings
+
+Put them in an env file readable by root only (`--env-file`); the secrets
+come from your secret store, never from the image.
+
+| Variable | Needed | What |
+|---|---|---|
+| `OOM_OIDC_ISSUER` | yes | The issuer URL, for example `https://id.example.com` |
+| `OOM_OIDC_CLIENT_ID` | yes | This app's OIDC client |
+| `OOM_OIDC_CLIENT_SECRET` | yes | Its secret |
+| `OOM_SESSION_SECRET` | yes | At least 32 characters; signs the session cookies |
+| `OOM_BASE_URL` | yes | The public URL, `https://migrate.example.com`. Sign-in redirects, the `Secure` cookie and the MCP resource are built from it, never from a request header |
+| `OOM_OIDC_AUDIENCE` | no | A value the bearer tokens' `aud` must hold |
+| `ANTHROPIC_API_KEY` | no | Turns the AI on; without it a failed hop shows its error and no fix |
+| `OOM_AI_CAP_EUR` | no | The most the AI may spend per job, in euros, above 0. Default 25 |
+| `OOM_TRUSTED_PROXIES` | no | Comma-separated addresses or networks of the reverse proxy; only their `X-Forwarded-For` and `X-Forwarded-Proto` count. Default none: the headers are ignored. `*` is refused |
+| `OOM_CACHE_DIR` | no | The cache, an absolute path. The image sets `/var/lib/oom/cache` |
+| `OOM_IMAGE_PREFIX` | no | Where Odoo's and PostgreSQL's images come from. Default `mirror.gcr.io/library` |
+
+A value that is set but does not fit stops `serve` with its reason (exit 2):
+`bad_cache_dir`, `bad_image_prefix`, `bad_ai_cap`, `bad_trusted_proxies`,
+`bad_git_sha`, or one of the OIDC reasons in API.md. Listening on anything
+but loopback without OIDC is `no_token`.
+
+## The run line
+
+```bash
+docker run -d --name odoo-open-migrate --restart unless-stopped \
+  --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /var/lib/oom/jobs:/var/lib/oom/jobs \
+  -v /var/lib/oom/cache:/var/lib/oom/cache \
+  -p 127.0.0.1:8070:8070 \
+  --env-file /etc/odoo-open-migrate.env \
+  ghcr.io/pantalytics/odoo-open-migrate:<commit>
+```
+
+The image's command is
+`python -m odoo_open_migrate serve --host 0.0.0.0 --port 8070 --jobs /var/lib/oom/jobs`.
+The port is published on the host's loopback only; the reverse proxy on
+the host forwards `https://migrate.example.com` to `127.0.0.1:8070`.
+Through a published port, the container sees the proxy's requests come from
+the Docker bridge's gateway (usually `172.17.0.1`): that is the address for
+`OOM_TRUSTED_PROXIES`. When the proxy runs in a container on a shared
+Docker network instead, name that network's range.
+
+The reverse proxy must pass long uploads (backups up to 20 GiB) without a
+body size limit or a short timeout.
+
+## Checks
+
+- `GET /api/health`: `{"ok", "version", "docker", "ai"}`, no sign-in. The
+  image's `HEALTHCHECK` calls it.
+- `GET /version`: `{"version": "0.1.0", "commit": "<40 hex>"}`, no sign-in;
+  `commit` is the build arg `GIT_SHA` (`null` when the image was built
+  without it). A deploy reads it to see the new image runs.
+
+## What is persistent
+
+| What | Where | Lose it and |
+|---|---|---|
+| Jobs: upload, code, logs, state, result | `/var/lib/oom/jobs` (host) | the jobs are gone |
+| The job databases and filestores | Docker volumes `oom-<job>-pg`, `oom-<job>-data` | a job in `needs_fix` cannot rerun; done jobs keep their result zip in the jobs folder |
+| OpenUpgrade checkouts | `/var/lib/oom/cache` (host) | fetched again on the next run |
+| Pulled Odoo and PostgreSQL images | the host's Docker | pulled again |
+
+The container itself holds nothing: replace it with a new image at any
+time between jobs. A job that was `running` when the container stopped is
+`failed` with `worker_restarted` when it is back (API.md, "Job states").
+
+## Building the image yourself
+
+```bash
+docker build -t odoo-open-migrate:local --build-arg GIT_SHA="$(git rev-parse HEAD)" .
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  --group-add "$(stat -c %g /var/run/docker.sock)" \
+  odoo-open-migrate:local docker info --format '{{.ServerVersion}}'
+```
+
+To try the screens without Docker or OIDC, on the host's loopback:
+
+```bash
+docker run --rm --network host odoo-open-migrate:local \
+  python -m odoo_open_migrate serve --fake --host 127.0.0.1
+```

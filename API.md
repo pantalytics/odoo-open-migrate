@@ -10,6 +10,11 @@ planned route.
 
 ## Where it runs
 
+v1 runs as one always-on server, the container in
+[docs/deploy.md](docs/deploy.md), behind the platform's reverse proxy and
+OIDC; it also holds the AI key. The worker per job below stays the later
+target.
+
 One worker server per job, made by the platform when an upgrade starts and
 destroyed when it ends, whatever the outcome. The worker holds no platform
 credential and no agent token; its only secrets are its OIDC client's (for
@@ -110,7 +115,13 @@ it), for trying the screens. `--no-ai` runs without the AI: a failed hop
 shows its error and log, and no fix is proposed. Without `--no-ai` the AI
 runs when `ANTHROPIC_API_KEY` is set; when it is off, `serve` says so and
 why in one line. Without `--fake`, Docker must answer at startup, else
-`serve` stops with `docker_missing` (exit 2).
+`serve` stops with `docker_missing` (exit 2), and the daemon must see the
+jobs and cache folders at the paths `serve` sees them (the job containers
+bind-mount them), else `mount_mismatch` (exit 2). As a container:
+[docs/deploy.md](docs/deploy.md), with the rest of the settings
+(`OOM_CACHE_DIR`, `OOM_IMAGE_PREFIX`, `OOM_AI_CAP_EUR`,
+`OOM_TRUSTED_PROXIES`; a value that does not fit is refused with its
+reason, exit 2).
 
 **Auth.** Identity is OpenID Connect, chosen once at startup, with no
 fallback between the two modes:
@@ -119,7 +130,7 @@ fallback between the two modes:
   Pantalytics points it at its Zitadel, so a person signs in with the same
   account as Odoo MCP Pro. The screens at `/` and every `/api` route want a
   session or a bearer token, `/mcp` wants a bearer token. Open:
-  `GET /api/health`, `/auth/*` and `GET /.well-known/oauth-protected-resource`
+  `GET /api/health`, `GET /version`, `/auth/*` and `GET /.well-known/oauth-protected-resource`
   (RFC 9728: this resource and its authorization server, for MCP clients).
 - **Local**, without `OOM_OIDC_ISSUER`: no sign-in, every job is owned by
   `local`, and `serve` refuses to listen on anything but a loopback address
@@ -232,6 +243,7 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 | Route | Body | Answer |
 |---|---|---|
 | `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set |
+| `GET /version` | | `{"version": "0.1.0", "commit": "<40 hex>"}`, no auth: the commit the image was built from (build arg `GIT_SHA`), `null` without it |
 | `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
 | `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job. Written to the job's folder while it arrives |
