@@ -30,7 +30,7 @@ def wheel() -> bytes:
 
 
 class EmptyDatabases(FakeRunner):
-    def query(self, job_dir, db, sql, limit=50):
+    def query(self, job_dir, db, sql, limit=50, timeout_ms=60_000):
         self.calls.append(("query", db))
         return []
 
