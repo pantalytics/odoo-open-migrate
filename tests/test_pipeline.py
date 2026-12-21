@@ -1,9 +1,13 @@
+import io
 import json
+import sys
 import zipfile
 
 import pytest
 from engine_fakes import Agent, backup_zip, install, module_zip
 
+import odoo_open_migrate.hops as hops_mod
+import odoo_open_migrate.pipeline as pipeline_mod
 from odoo_open_migrate.job import MAX_FIXES_PER_HOP, JobStore
 from odoo_open_migrate.pipeline import Pipeline, PipelineError
 from odoo_open_migrate.runner.fake import FakeRunner
@@ -240,3 +244,69 @@ def test_a_fix_the_person_asks_for_in_the_chat_becomes_the_proposal(make):
     )
     p.approve(job.id, proposal["id"])
     assert p.wait(job.id).state == "done"
+
+
+def test_a_damaged_zip_is_refused_and_leaves_no_job_folder(make, tmp_path):
+    data = bytearray(backup_zip())
+    i = data.index(b"PK\x01\x02")  # the central directory entry of manifest.json
+    data[i + 10 : i + 12] = (99).to_bytes(2, "little")  # a compression nobody has
+    with pytest.raises(PipelineError) as exc:
+        make().upload("x.zip", bytes(data))
+    assert (exc.value.reason, exc.value.status) == ("manifest_unreadable", 422)
+    assert not list((tmp_path / "jobs").iterdir())
+
+
+def test_a_backup_over_the_size_cap_is_refused_while_it_streams(make, tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline_mod, "MAX_BACKUP_BYTES", 1000)
+    monkeypatch.setattr(pipeline_mod, "CHUNK", 100)
+    for data in (b"x" * 1001, io.BytesIO(b"x" * 5000)):
+        with pytest.raises(PipelineError) as exc:
+            make().upload("big.zip", data)
+        assert (exc.value.reason, exc.value.status) == ("too_big", 413)
+    assert not list((tmp_path / "jobs").iterdir())
+
+
+def test_set_target_names_pypi_and_no_way_refusals(make, monkeypatch):
+    p = make()
+    job = p.upload("acme.zip", backup_zip())
+    sorter = sys.modules["odoo_open_migrate.modules"]
+
+    def down(*_args):
+        raise sorter.Unreachable("pypi_unreachable", "could not ask PyPI")
+
+    monkeypatch.setattr(sorter, "sort_apps", down)
+    with pytest.raises(PipelineError) as exc:
+        p.set_target(job.id, "19.0")
+    assert (exc.value.reason, exc.value.status) == ("pypi_unreachable", 503)
+
+    def no_way(*_args):
+        raise hops_mod.NoWay("too_new", "17.0 is not older than 17.0")
+
+    monkeypatch.setattr(hops_mod, "plan", no_way)
+    with pytest.raises(PipelineError) as exc:
+        p.set_target(job.id, "19.0")
+    assert (exc.value.reason, exc.value.status) == ("too_new", 422)
+    assert p.store.get(job.id).state == "uploaded"
+
+
+def test_a_restart_fails_running_jobs_and_clears_a_busy_agent(make):
+    p = make(fail_hop="16.0 to 17.0", agent=Agent())
+    running = ready_job(p)
+    paused = ready_job(p)
+    p.start(paused.id)
+    p.wait(paused.id)
+    job = p.store.get(running.id)
+    job.state, job.hop = "running", "16.0 to 17.0"
+    p.store.save(job)
+    job = p.store.get(paused.id)
+    job.report["agent"] = {"busy": True}
+    p.store.save(job)
+
+    again = Pipeline(p.store, FakeRunner(), Agent())
+    job = again.store.get(running.id)
+    assert (job.state, job.error.reason) == ("failed", "worker_restarted")
+    assert job.error.detail == "The worker restarted during the run. Start again."
+    job = again.store.get(paused.id)
+    assert job.state == "needs_fix"
+    assert job.report["agent"]["busy"] is False
+    assert job.report["agent"]["reason"] == "worker_restarted"

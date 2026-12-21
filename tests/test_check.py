@@ -41,11 +41,17 @@ def test_a_merged_module_is_followed_under_its_new_name(make_zip, manifest):
     assert verdict.covered
 
 
-def test_enterprise_goes_through_odoo(make_zip):
+def test_enterprise_goes_through_odoo_but_is_not_ready_in_v1(make_zip, capsys):
     result = run(make_zip, "enterprise_18.json")
     assert result.path == "odoo_upgrade_service"
-    assert result.ready
+    assert not result.ready
+    assert [r for r, _ in result.stops] == ["enterprise_not_yet"]
     assert result.modules == []
+    # the command line and the upload say the same
+    assert main(["check", str(make_zip("enterprise_18.json"))]) == 1
+    out = capsys.readouterr().out
+    assert "(enterprise_not_yet)" in out and "Not ready." in out
+    assert "Community.." not in out
 
 
 def test_saas_above_the_target_is_too_new(make_zip):

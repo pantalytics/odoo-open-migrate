@@ -10,7 +10,9 @@ installed module per hop:
   The modules are named; nothing is upgraded.
 - `odoo_upgrade_service`: Enterprise, 16 to 18. Odoo's own service upgrades
   Odoo's modules; it needs the database's subscription code, which the zip
-  does not show, so the service is what says yes or no.
+  does not show, so the service is what says yes or no. Not in v1: this
+  path always carries the stop `enterprise_not_yet`, so it is not ready
+  (the same refusal the upload gives, stops.py).
 - `too_new`: newer than the target, or a SaaS series (`saas~19.1`) above it.
   Odoo has no downgrade.
 - `too_old`: below the first version we upgrade from.
@@ -25,6 +27,7 @@ from dataclasses import dataclass, field
 
 from .backup import ENTERPRISE, Backup
 from .coverage import Hop, load_hop
+from .stops import ENTERPRISE_NOT_YET
 
 TARGET = 19
 OLDEST = 16
@@ -119,6 +122,7 @@ def check(backup: Backup, target: int = TARGET) -> Check:
         return result
     if backup.edition == ENTERPRISE:
         result.path = ODOO_SERVICE
+        result.stops.append(ENTERPRISE_NOT_YET)  # v1 runs Community only
         return result
     hops = [load_hop(v) for v in range(backup.major, target)]
     result.tables = [

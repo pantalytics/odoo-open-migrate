@@ -66,7 +66,7 @@ A refused zip answers `{"refused": "<reason>", "detail": "<sentence>"}`.
 | `same_version` | Already on the target major. Nothing to upgrade | yes |
 | `openupgrade` | Community 16 to 18; OpenUpgrade covers every installed module on every hop (`Done` or `Nothing to do`) | yes |
 | `not_yet` | Community 16 to 18; at least one module is not covered. `not_covered` names each with its first gap | no |
-| `odoo_upgrade_service` | Enterprise 16 to 18. Odoo's service upgrades Odoo's modules; whether the subscription is valid only Odoo can say | yes |
+| `odoo_upgrade_service` | Enterprise 16 to 18. Odoo's service upgrades Odoo's modules; whether the subscription is valid only Odoo can say. Not in v1: always with the stop `enterprise_not_yet`, as the upload refuses it | no (v1) |
 | `too_new` | Newer than the target, or a SaaS series above it (`saas~19.2`). Odoo has no downgrade | no |
 | `too_old` | Below 16.0 | no |
 | `saas_series` | An Odoo Online series between two majors (`saas~17.2`) | no |
@@ -84,13 +84,14 @@ sentence beside it.
 
 | Reason | When | Where |
 |---|---|---|
-| `not_a_zip` | The file is not a zip | refused (exit 2) |
+| `not_a_zip` | The file is not a zip, or its directory cannot be read | refused (exit 2) |
 | `no_manifest` | No `manifest.json` at the top | refused |
 | `no_dump` | No `dump.sql` at the top (a `.dump` custom-format backup is not this format) | refused |
-| `manifest_unreadable` | `manifest.json` is not a JSON object | refused |
+| `manifest_unreadable` | `manifest.json` is not a JSON object, or cannot be read from the zip (encrypted, damaged, a compression we cannot unpack) | refused |
 | `no_modules` | The manifest lists no installed modules | refused |
 | `version_unknown` | The manifest names no version we can read | refused |
 | `no_filestore` | No `filestore/` folder: attachments and images would not come | stop (exit 1) |
+| `enterprise_not_yet` | An Enterprise backup; v1 upgrades Community only | stop (exit 1) |
 
 ## The tool, the HTTP API and MCP (built)
 
@@ -120,7 +121,10 @@ a 4xx status: 401 `unauthorized`, 404 `no_job` / `no_such_app` /
 takes the call) / `no_ai_key`, 422 for a body that does not fit
 (`bad_request`, `bad_json`, `no_file`, `one_source`, `target_unsupported`,
 `edition_change_not_yet`, `not_read_only`, `bad_db`, the refusals above, and
-a code source's own refusal).
+a code source's own refusal), 413 `too_big` (a backup over 20 GiB, through
+any door), 503 `pypi_unreachable` (picking the target asks PyPI which apps
+are OCA's, and PyPI did not answer; try again). A refused upload leaves no
+job behind.
 
 ### Job states
 
@@ -128,7 +132,10 @@ a code source's own refusal).
 `ready` → `running` → `needs_fix` (a hop failed; the AI may propose a fix)
 → `running` again after a yes → `done`. Or `failed` (refused, or a step no
 fix can help; `error.reason` says which) or `gave_up` (5 fixes on one hop
-did not help; a person takes over).
+did not help; a person takes over). A job left `running` when the worker
+process restarted is `failed` with `worker_restarted` once it is back (the
+run's thread died with it; start again with a new upload), and a stale
+`report.agent.busy` is cleared with the same reason.
 
 Backups v1 does not upgrade end `failed` at upload, with the sentence in
 `error.detail`: `enterprise_not_yet`, `saas_series`, `too_old`, `too_new`,

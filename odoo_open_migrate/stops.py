@@ -9,6 +9,11 @@ import re
 from . import backup as backup_mod
 from . import hops as hops_mod
 
+ENTERPRISE_NOT_YET = (
+    "enterprise_not_yet",
+    "Enterprise backups cannot be upgraded here yet. This version upgrades Odoo Community.",
+)
+
 
 def odoo(version: str) -> str:
     """ "17.0" -> "Odoo 17", the way people say it."""
@@ -36,10 +41,7 @@ def summary(tail: str) -> str:
 def refusal(b: backup_mod.Backup) -> tuple[str, str] | None:
     """Why a readable backup still cannot go through v1, or None."""
     if b.edition == backup_mod.ENTERPRISE:
-        return (
-            "enterprise_not_yet",
-            "Enterprise backups cannot be upgraded here yet. This version upgrades Odoo Community.",
-        )
+        return ENTERPRISE_NOT_YET
     if b.saas:
         return (
             "saas_series",

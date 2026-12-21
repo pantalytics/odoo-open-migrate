@@ -27,6 +27,9 @@ from .stops import hop_words, odoo, refusal, summary
 
 READ_ONLY = re.compile(r"^\s*(select|with|explain)\b", re.IGNORECASE)
 LOG_LINES = 40
+MAX_BACKUP_BYTES = 20 * 1024**3  # plan section 4: a zip up to 20 GiB, for both doors
+CHUNK = 1 << 20
+RESTARTED = "The worker restarted during the run. Start again."
 
 
 def _dep(name: str):
@@ -43,6 +46,25 @@ class Pipeline(AgentSteps):
         self._locks_guard = threading.Lock()
         self._run_lock = threading.Lock()  # one run per worker
         self._threads: dict[str, threading.Thread] = {}
+        self._recover()
+
+    def _recover(self) -> None:
+        """A run's thread dies with the process: what it left running has failed."""
+        for job in self.store.all():
+            agent = job.report.get("agent")
+            stale = isinstance(agent, dict) and agent.get("busy")
+            if job.state != "running" and not stale:
+                continue
+            if job.state == "running":
+                job.state = "failed"
+                job.error = Error("worker_restarted", RESTARTED, job.hop)
+            if stale:
+                job.report["agent"] = {
+                    "busy": False,
+                    "reason": "worker_restarted",
+                    "detail": "The worker restarted while the AI was looking. Ask it again.",
+                }
+            self.store.save(job)
 
     # -- helpers ---------------------------------------------------------
 
@@ -79,20 +101,15 @@ class Pipeline(AgentSteps):
     # -- 1. upload ---------------------------------------------------------
 
     def upload(self, filename: str, data: bytes | BinaryIO) -> Job:
+        """Keep the zip and read it. A refused zip leaves no job folder behind."""
         job_id = self.store.new_id()
         folder = self.job_dir(job_id)
         folder.mkdir(parents=True)
-        zip_path = folder / "backup.zip"
-        with zip_path.open("wb") as out:
-            if isinstance(data, bytes | bytearray):
-                out.write(data)
-            else:
-                shutil.copyfileobj(data, out, 1 << 20)
         try:
-            b = backup_mod.read(zip_path)
-        except backup_mod.Refused as exc:
-            shutil.rmtree(folder)
-            raise PipelineError(exc.reason, exc.detail, 422) from None
+            b = self._keep_zip(folder / "backup.zip", data)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         name = Path(filename or "backup.zip").name
         job = Job(
             id=job_id, filename=name, source=b.series, edition=b.edition, modules=len(b.modules)
@@ -102,6 +119,28 @@ class Pipeline(AgentSteps):
             job.state = "failed"
             job.error = Error(*stop)
         return self.store.save(job)
+
+    @staticmethod
+    def _keep_zip(zip_path: Path, data: bytes | BinaryIO) -> "backup_mod.Backup":
+        too_big = PipelineError(
+            "too_big", "The backup is larger than 20 GiB, the most we take.", 413
+        )
+        if isinstance(data, bytes | bytearray):
+            if len(data) > MAX_BACKUP_BYTES:
+                raise too_big
+            zip_path.write_bytes(data)
+        else:
+            written = 0
+            with zip_path.open("wb") as out:
+                while chunk := data.read(CHUNK):
+                    written += len(chunk)
+                    if written > MAX_BACKUP_BYTES:
+                        raise too_big
+                    out.write(chunk)
+        try:
+            return backup_mod.read(zip_path)
+        except backup_mod.Refused as exc:
+            raise PipelineError(exc.reason, exc.detail, 422) from None
 
     # -- 2. target -----------------------------------------------------------
 
@@ -126,13 +165,18 @@ class Pipeline(AgentSteps):
                     422,
                 )
             job.target = f"{want}.0"
-            job.hops = [hops_mod.label(h) for h in hops_mod.plan(major, want)]
-            modules = backup_mod.read(self.job_dir(job_id) / "backup.zip").modules
             sorter = _dep("modules")
-            job.apps = sorter.sort_apps(modules, job.source, job.target)
-            job.report["not_analysed"] = sorter.odoo_modules_not_analysed(
-                modules, job.source, job.target
-            )
+            try:
+                job.hops = [hops_mod.label(h) for h in hops_mod.plan(major, want)]
+                modules = backup_mod.read(self.job_dir(job_id) / "backup.zip").modules
+                job.apps = sorter.sort_apps(modules, job.source, job.target)
+                job.report["not_analysed"] = sorter.odoo_modules_not_analysed(
+                    modules, job.source, job.target
+                )
+            except hops_mod.NoWay as exc:
+                raise PipelineError(exc.reason, exc.detail, 422) from None
+            except sorter.Unreachable as exc:
+                raise PipelineError(exc.reason, exc.detail, 503) from None
             self._code_state(job)
             return self.store.save(job)
 

@@ -56,6 +56,13 @@ class CodeRefused(Exception):
         self.detail = detail
 
 
+class Unreachable(Exception):
+    def __init__(self, reason, detail):
+        super().__init__(f"{reason}: {detail}")
+        self.reason = reason
+        self.detail = detail
+
+
 def sort_apps(modules, source, target):
     apps = []
     for name in sorted(modules):
@@ -152,7 +159,11 @@ class Agent:
 def install(monkeypatch):
     """Put the stand-ins where the pipeline imports them from."""
     for name, attrs in {
-        "modules": {"sort_apps": sort_apps, "odoo_modules_not_analysed": odoo_modules_not_analysed},
+        "modules": {
+            "sort_apps": sort_apps,
+            "odoo_modules_not_analysed": odoo_modules_not_analysed,
+            "Unreachable": Unreachable,
+        },
         "sources": {
             "from_zip": from_zip,
             "from_github": from_github,
