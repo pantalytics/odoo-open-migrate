@@ -144,6 +144,7 @@ def test_the_trial_hop_runs_our_scripts(docker, runner, job, tmp_path):
         "noupdate_changes.xml",
         "pre-migration.py",
         "post-migration.py",
+        "end-migration.py",
     }
 
 
