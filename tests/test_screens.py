@@ -172,3 +172,15 @@ def test_how_to_make_a_backup_names_three_hosts_and_links_their_guides():
     )
     assert "Download Options" in shown["text"] and "Download Backup" in shown["text"]
     assert "filestore" in shown["text"] and "\u2014" not in shown["text"]
+
+
+def test_start_waits_for_the_consent_box():
+    text = "I have the right to upload this backup."
+    ready = job(state="ready", targets=["19.0"], consent={"given": False, "text": text})
+    shown = render(ready)[0]
+    assert text in shown["text"] and shown["checkboxes"] == [False]
+    assert "Start upgrade" in shown["disabled"]
+    shown = render(ready, ui={"consent": {"j1": True}})[0]
+    assert shown["checkboxes"] == [True] and "Start upgrade" not in shown["disabled"]
+    given = render(job(state="ready", targets=["19.0"], consent={"given": True, "text": text}))[0]
+    assert given["checkboxes"] == [] and "Start upgrade" not in given["disabled"]

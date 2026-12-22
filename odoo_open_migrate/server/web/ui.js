@@ -7,6 +7,7 @@ const ui = {
   job: null, jobJson: null, busy: false, alert: null, upload: null, fresh: false,
   menu: null, menuFocus: false, focusNext: null, chat: false, dialog: false, downloading: false,
   folds: {}, logs: {}, drafts: {}, rowError: {}, recent: null, removing: null, support: null,
+  consent: {}, // job id -> the box above Start is ticked in this tab
 };
 
 // -- elements ----------------------------------------------------------------------

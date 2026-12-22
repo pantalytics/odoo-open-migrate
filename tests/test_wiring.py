@@ -80,7 +80,7 @@ def test_upload_to_done_with_the_real_modules(tmp_path, monkeypatch):
     }
     p.add_code(job.id, "x_custom_quote", zip_data=module_zip("x_custom_quote"))
     assert p.add_code(job.id, "x_theme", leave_out=True).state == "ready"
-    p.start(job.id, "19.0")
+    p.start(job.id, "19.0", consent=True, door="screen")
     job = p.wait(job.id)
     assert job.state == "done", job.error
     assert [c["n"] for c in job.report["checks"]] == list(range(1, 11))

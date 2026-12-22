@@ -12,6 +12,7 @@ from typing import BinaryIO
 
 from . import backup as backup_mod
 from . import hops as hops_mod
+from . import precheck
 from .job import Error, Job, PipelineError
 from .runner import RunError
 from .stops import refusal
@@ -142,6 +143,10 @@ class UploadSteps:
             owner=owner,
         )
         stop = refusal(b)
+        if not stop:
+            stop = self._dry_run(zip_path)
+            job.report["check"] = precheck.refused(stop) if stop else precheck.passed()
+            stop = (stop.reason, stop.detail) if stop else None
         if stop:
             job.state = "failed"
             job.error = Error(*stop)
@@ -151,6 +156,15 @@ class UploadSteps:
         with self._locks_guard:
             self._uploading.pop(job_id, None)
         return job
+
+    @staticmethod
+    def _dry_run(zip_path: Path) -> RunError | None:
+        """dump.sql through the restore's filter, no psql (precheck.py); the refusal or None."""
+        try:
+            precheck.scan(zip_path)
+        except RunError as exc:
+            return exc
+        return None
 
     # -- remove ------------------------------------------------------------
 

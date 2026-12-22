@@ -71,6 +71,8 @@ p { margin: 0; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .row-actions.center { align-items: center; gap: 12px; }
 .row-actions.end { justify-content: flex-end; }
+.consent { display: flex; align-items: flex-start; gap: 10px; max-width: 60ch; line-height: 1.5; cursor: pointer; }
+.consent input { width: 16px; height: 16px; margin: 3px 0 0; flex-shrink: 0; accent-color: var(--accent); border-radius: 4px; }
 
 /* Buttons: 36px, radius 6px, weight 500. Accent only for the one primary action. */
 .btn {

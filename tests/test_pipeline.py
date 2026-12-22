@@ -103,14 +103,14 @@ def test_add_code_moves_to_ready_and_refusals_are_named(make):
     assert p.add_code(job.id, "x_theme", zip_data=module_zip("x_theme")).state == "needs_code"
     assert p.add_code(job.id, "x_custom_quote", leave_out=True).state == "ready"
     with pytest.raises(PipelineError) as exc:
-        p.start(p.upload("b.zip", backup_zip()).id)
+        p.start(p.upload("b.zip", backup_zip()).id, consent=True, door="screen")
     assert exc.value.reason == "wrong_state"
 
 
 def test_a_clean_run_is_done_with_checks_and_a_19_zip(make):
     p = make()
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert job.state == "done", job.error
     assert job.done_hops == job.hops
@@ -135,7 +135,7 @@ def test_a_production_run_switches_back_on_what_was_on_before_packing(make):
     saved = p.store.get(job.id)
     saved.mode = "production"
     p.store.save(saved)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert job.state == "done", job.error
     assert p.runner.calls.index(("reactivate",)) < p.runner.calls.index(("pack", "19.0"))
@@ -153,7 +153,7 @@ def test_a_job_refused_at_the_upload_keeps_no_zip(make, tmp_path):
 def test_the_log_is_read_from_its_end(make, tmp_path):
     p = make()
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     log = tmp_path / "big.log"
     log.write_text("".join(f"line {i}\n" for i in range(100_000)))
@@ -170,7 +170,7 @@ def test_a_failed_hop_pauses_the_agent_proposes_a_yes_reruns_from_its_snapshot(m
     agent = Agent()
     p = make(fail_hop="17.0 to 18.0", agent=agent)
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert job.state == "needs_fix"
     assert job.hop == "17.0 to 18.0"
@@ -197,7 +197,7 @@ def test_a_failed_hop_pauses_the_agent_proposes_a_yes_reruns_from_its_snapshot(m
 def test_without_an_ai_key_it_pauses_without_a_proposal(make):
     p = make(fail_hop="16.0 to 17.0")
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert job.state == "needs_fix"
     assert "x_old_ref" in job.error.log_tail
@@ -211,7 +211,7 @@ def test_without_an_ai_key_it_pauses_without_a_proposal(make):
 def test_reject_drops_the_proposal_and_stays_paused(make):
     p = make(fail_hop="16.0 to 17.0", agent=Agent())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     fix = p.view(job.id)["proposal"]
     assert p.reject(job.id, fix["id"]).state == "needs_fix"
@@ -224,7 +224,7 @@ def test_reject_drops_the_proposal_and_stays_paused(make):
 def test_it_gives_up_after_the_tries_per_hop(make):
     p = make(fail_hop="16.0 to 17.0", agent=Agent())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     p.runner.stubborn = True
     for _ in range(MAX_FIXES_PER_HOP):
@@ -239,7 +239,7 @@ def test_it_gives_up_after_the_tries_per_hop(make):
 def test_chat_and_agent_tools(make):
     p = make(fail_hop="16.0 to 17.0", agent=Agent())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     assert p.chat(job.id, "Why?") == "I looked at 1 row(s). Why?"
     chat = p.store.get(job.id).chat
@@ -264,7 +264,7 @@ def test_the_agents_cost_and_chat_turns_are_kept_on_the_saved_job(make):
     agent = Agent()
     p = make(fail_hop="16.0 to 17.0", agent=agent)
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert job.ai_cost_eur == Agent.COST
     assert job.chat == [{"role": "ai", "text": "Add the missing column back. Shall I?"}]
@@ -278,7 +278,7 @@ def test_a_fix_the_person_asks_for_in_the_chat_becomes_the_proposal(make):
     agent = Agent(propose_none=True, fix_in_chat=True)
     p = make(fail_hop="16.0 to 17.0", agent=agent)
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     assert p.view(job.id)["proposal"] is None
     assert p.chat(job.id, "Please fix it.") == "Add the missing column back. Shall I?"
@@ -339,7 +339,7 @@ def test_a_restart_fails_running_jobs_and_clears_a_busy_agent(make):
     p = make(fail_hop="16.0 to 17.0", agent=Agent())
     running = ready_job(p)
     paused = ready_job(p)
-    p.start(paused.id)
+    p.start(paused.id, consent=True, door="screen")
     p.wait(paused.id)
     job = p.store.get(running.id)
     job.state, job.hop = "running", "16.0 to 17.0"
@@ -361,7 +361,7 @@ def test_a_restart_fails_running_jobs_and_clears_a_busy_agent(make):
 def test_the_run_fetches_oca_apps_before_the_restore(make):
     p = make()
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     assert p.wait(job.id).state == "done"
     assert (p.job_dir(job.id) / "code" / "web_responsive" / "web_responsive").is_dir()
     assert p.runner.calls[0] == ("restore",)
@@ -376,7 +376,7 @@ def test_an_oca_app_that_cannot_be_fetched_fails_the_run_with_its_reason(make, m
     monkeypatch.setattr(oca, "fetch", fails)
     p = make()
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert (job.state, job.error.reason) == ("failed", "oca_fetch_failed")
     assert "web_responsive" in job.error.detail
@@ -387,7 +387,7 @@ def test_a_found_app_without_its_code_folder_stops_the_run(make):
     p = make()
     job = ready_job(p)
     shutil.rmtree(p.job_dir(job.id) / "code" / "x_custom_quote")
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert (job.state, job.error.reason) == ("failed", "code_missing")
     assert "x_custom_quote" in job.error.detail

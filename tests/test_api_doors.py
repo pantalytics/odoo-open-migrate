@@ -55,7 +55,8 @@ def paused(client, pipeline):
     client.post(f"/api/jobs/{jid}/target", json={"target": "19.0"})
     client.post(f"/api/jobs/{jid}/apps/x_theme", json={"leave_out": True})
     client.post(f"/api/jobs/{jid}/apps/x_custom_quote", json={"leave_out": True})
-    assert client.post(f"/api/jobs/{jid}/start", json={"target": "19.0"}).status_code == 200
+    r = client.post(f"/api/jobs/{jid}/start", json={"target": "19.0", "consent": True})
+    assert r.status_code == 200, r.text
     pipeline.wait(jid)
     return jid
 

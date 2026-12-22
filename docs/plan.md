@@ -115,6 +115,12 @@ Rutger 2026-12-21):
    bucket in parts, the server only signs, then copies the file into the
    job and deletes it from the bucket. Without a bucket the backup comes in
    as multipart, as before (API.md, "Uploads through a bucket").
+   Once the zip is in, a check runs before anything can act on it: the
+   backup is read, and `dump.sql` goes through the restore's own filter as
+   a dry run, with no database and no container (`precheck.py`). A dump
+   with a psql command, a COPY to or from a program or an extension we do
+   not install is refused there, with the filter's own word, instead of in
+   the first hop. The restore's isolation stays the real boundary.
    Under the drop zone, with or without a bucket, How do I make a backup?
    opens the clicks per host (Odoo.sh, Odoo Online, Cloudpepper), each
    checked against the host's own docs (docs/spikes/backup_howto_sources.md).
@@ -125,7 +131,15 @@ Rutger 2026-12-21):
 3. **New code, only when needed.** Apps not from Odoo or OCA are listed
    (2 apps need new code). Each has Add code: upload a zip, link a GitHub
    repository (a small dialog), or leave the app out; each choice can be
-   changed. Start upgrade once each has one.
+   changed. Start upgrade once each has one. Above Start, once per job, a
+   checkbox the person ticks: "I have the right to upload this backup, and I
+   am responsible for what is in it." (a draft for legal review, the owner
+   sets the words; `consent.py`). Start stays off until it is ticked, and a
+   job with no such apps comes here too for that one tick. Only the person
+   on the screen can tick it: over MCP, `migrate_start` hands the AI the
+   job's link to give them (decided 2026-12-21: "after upload a check runs,
+   and only when it passes may anything act; and the user ticks a box that
+   they are responsible").
 4. **Upgrading.** One progress bar, Step n of the hops. Silent when healthy;
    the apps that need care are folded. The page can be closed: the job is on
    the start page.
