@@ -22,6 +22,7 @@ from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError
 from . import fetch as fetch_mod
 from . import gate
+from .links import Links
 
 LOCAL = TransportSecuritySettings(
     allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", "testserver"],
@@ -52,8 +53,12 @@ def _owner() -> str:
     return gate.current.get().sub
 
 
-def create_mcp(pipeline: Pipeline, *, protected: bool):
-    """The MCP server and its Starlette app (streamable HTTP, at /mcp)."""
+def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: bool):
+    """The MCP server and its Starlette app (streamable HTTP, at /mcp).
+
+    `links` makes the signed links; the routes that read them need the same one.
+    """
+    links = links or Links(pipeline)
 
     def mine(job: str) -> str:
         pipeline.mine(job, _owner())
@@ -65,14 +70,17 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
         "odoo-open-migrate",
         version=__version__,
         instructions=(
-            "Upgrade an Odoo backup zip one major version at a time. Order: migrate_upload, "
+            "Upgrade an Odoo backup zip one major version at a time. Order: migrate_upload_link "
+            "(the backup is on the person's own computer: they send it themselves) or "
+            "migrate_upload (it is at a public link), "
             "migrate_set_target, migrate_add_code for each app that needs code, migrate_start, "
             "then poll migrate_status. After upload the backup is checked in the background "
             "(status says checking: true); while it is, migrate_start answers checking, so "
             "poll migrate_status until checking is false and start again. On needs_fix: "
             "migrate_read_log, migrate_query, "
             "migrate_propose_fix, and migrate_approve_fix once the person says yes. "
-            "On failed with retryable true: migrate_retry."
+            "On failed with retryable true: migrate_retry. On done: migrate_handover gives "
+            "the program that builds a new server a link to the upgraded zip."
         ),
     )
 
@@ -112,6 +120,17 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
                 raise PipelineError("bad_base64", "data_base64 is not base64", 422) from None
             job = pipeline.upload(filename or "backup.zip", data, _owner())
         return pipeline.view(job.id)
+
+    @server.tool()
+    @_guard
+    def migrate_upload_link(filename: str = "") -> dict:
+        """A link for a backup zip on the person's own computer. The person sends the file
+        themselves, never through you: give them `curl` or `page_url`, as `afterwards` says.
+
+        `upload_url` takes one PUT, started within 15 minutes, and makes a job of theirs. It
+        is a secret: whoever has it can upload as this person. filename: the zip's name.
+        """
+        return links.upload_link(_owner(), filename)
 
     @server.tool()
     @_guard
@@ -187,6 +206,16 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
         """Approve a proposed fix (only after the person said yes) and rerun its hop."""
         pipeline.approve(mine(job), fix_id, door="mcp", sub=_owner())
         return pipeline.view(job)
+
+    @server.tool()
+    @_guard
+    def migrate_handover(job: str) -> dict:
+        """A link to a done job's upgraded zip, for the program that fills a new Odoo server.
+
+        `url` works for 2 hours, more than once, without signing in. It is a secret: whoever
+        has it can download the whole database. Pass it to that program only.
+        """
+        return links.handover(_owner(), job)
 
     @server.tool()
     @_guard

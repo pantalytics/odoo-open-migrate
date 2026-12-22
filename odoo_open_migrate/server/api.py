@@ -30,7 +30,7 @@ from .. import __version__
 from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from ..sources import MAX_BYTES as CODE_MAX_BYTES
-from . import bucket_upload, gate
+from . import bucket_upload, gate, links
 from .identity import OIDC
 from .mcp import create_mcp
 from .upload import SLACK, content_length, receive_file
@@ -75,7 +75,8 @@ def create_app(
     `bucket` is where the browser uploads a backup (`bucket_upload.py`); without
     it the multipart upload at `POST /api/jobs` is the only way in.
     """
-    mcp_server, mcp_app = create_mcp(pipeline, protected=oidc is not None)
+    signed = links.Links(pipeline, oidc, bucket=bucket is not None)
+    mcp_server, mcp_app = create_mcp(pipeline, signed, protected=oidc is not None)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -246,10 +247,9 @@ def create_app(
     def result(job_id: str, request: Request):
         job = pipeline.mine(job_id, gate.who(request).sub)
         path = pipeline.result(job_id)
-        stem = Path(job.filename).stem
-        name = f"{stem}-odoo{job.target.split('.')[0]}.zip"
-        return FileResponse(path, media_type="application/zip", filename=name)
+        return FileResponse(path, media_type="application/zip", filename=job.result_name)
 
+    links.install(app, pipeline, signed)
     bucket_upload.install(app, pipeline, bucket, oidc)
     app.router.routes.extend(mcp_app.routes)
     app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

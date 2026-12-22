@@ -65,6 +65,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/server/identity.py` | Generic OIDC (Pantalytics configures its Zitadel): discovery, login with PKCE, ID token check, signed cookies, token introspection; `OOM_OIDC_*` settings |
 | `odoo_open_migrate/server/gate.py` | Who may in, chosen at startup: OIDC (session or bearer) or local (loopback only); the `/auth/*` routes |
 | `odoo_open_migrate/server/fetch.py` | `migrate_upload(url=...)`: https only, public addresses only (checked per redirect, at most 3, connection pinned to the checked address), `fetch_failed` otherwise |
+| `odoo_open_migrate/server/links.py` | Signed links that need no sign-in: one PUT of a backup (`migrate_upload_link`), the result zip for 2 hours (`migrate_handover`); each kind its own key, `/api/links/*` |
 | `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
 | `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
@@ -75,7 +76,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/compare.py`, `compare_records.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; check 1's look at the records themselves when a count differs; the per-hop rename and merge tables |
 | `odoo_open_migrate/compare_stock.py` | Quality check 4: stock quantities, the value of the moves and the cost prices |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
-| `odoo_open_migrate/server/upload.py` | Streams a multipart upload into the job folder with the cap enforced |
+| `odoo_open_migrate/server/upload.py` | Streams a multipart upload, or a PUT's body, into the job folder with the cap enforced |
 | `odoo_open_migrate/deviations/`, `docs/deviations.md` | Our own steps on a hop, one SQL file each after OpenUpgrade (`<name>.pre.sql` runs before it), with where each stands upstream; a recipe leaves one out with a `skip` fix |
 | `docs/screens/` | Screenshots of every screen state at 1440 and 390 wide |
 | `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |

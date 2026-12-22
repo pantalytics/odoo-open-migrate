@@ -1,4 +1,4 @@
-"""A file sent as multipart, written to the job's folder while it arrives.
+"""A file sent as multipart, or as the body itself, written to the job's folder as it arrives.
 
 Starlette's own form parser spools a file to the system's temporary folder
 first; a 10 GiB backup would sit there whole before the job saw a byte. This
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from python_multipart.multipart import MultipartParser, MultipartState, parse_options_header
 from starlette.concurrency import run_in_threadpool
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 
 from ..job import PipelineError
 
@@ -19,6 +19,7 @@ FLUSH = 1 << 20  # write to disk in pieces of about 1 MiB
 SLACK = 1 << 20  # what the multipart frame may add to a Content-Length
 MAX_HEADER_COUNT = 8  # headers in one part; a browser sends two or three
 MAX_HEADER_SIZE = 4096  # bytes in one part's header line
+BROKE_OFF = "the upload broke off before the end; send it again"
 
 
 def content_length(request: Request) -> int | None:
@@ -28,6 +29,31 @@ def content_length(request: Request) -> int | None:
 
 def no_file(what: str) -> PipelineError:
     return PipelineError("no_file", f"send {what} as the multipart field file", 422)
+
+
+async def receive_body(request: Request, dest: Path, cap: int, too_big: PipelineError) -> None:
+    """Write the request body itself to `dest` (a PUT, `curl -T`).
+
+    The bytes are counted as they come, so a chunked body meets the cap too:
+    more than `cap` raises `too_big` (the caller removes `dest`).
+    """
+    size, buf = 0, bytearray()
+    out = await run_in_threadpool(dest.open, "wb")
+    try:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > cap:
+                raise too_big
+            buf.extend(chunk)
+            if len(buf) >= FLUSH:
+                await run_in_threadpool(out.write, bytes(buf))
+                buf.clear()
+        if buf:
+            await run_in_threadpool(out.write, bytes(buf))
+    except ClientDisconnect:
+        raise PipelineError("bad_request", BROKE_OFF, 422) from None
+    finally:
+        await run_in_threadpool(out.close)
 
 
 async def receive_file(
@@ -110,9 +136,7 @@ async def receive_file(
             raise broken from None
         if parser.state != MultipartState.END or (state["found"] and not meta["file_ended"]):
             # The closing delimiter never came: a dropped connection, not a smaller file.
-            raise PipelineError(
-                "bad_request", "the upload broke off before the end; send it again", 422
-            )
+            raise PipelineError("bad_request", BROKE_OFF, 422)
         if buf:
             await run_in_threadpool(out.write, bytes(buf))
     finally:

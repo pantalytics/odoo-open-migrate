@@ -55,7 +55,7 @@ NO_UPLOAD = "There is no such upload. Upload the backup again."
 REFUSED = "This upload cannot be used. Upload the backup again."
 UNREACHABLE = "The upload storage did not answer. Try again in a minute."
 INCOMPLETE = "The backup did not arrive whole from the upload storage. Upload it again."
-TOKEN_IN_PATH = re.compile(r"(/api/uploads/)[^/?#\s]+(/s3)")
+TOKEN_IN_PATH = re.compile(r"(/api/uploads/)[^/?#\s]+(/s3)|(/api/links/\w+/)[^/?#\s]+")
 
 
 def owner_prefix(sub: str) -> str:
@@ -64,11 +64,14 @@ def owner_prefix(sub: str) -> str:
 
 
 class HideUploadTokens(logging.Filter):
-    """An access log line shows `/api/uploads/<token>/s3/...`, never the token itself."""
+    """An access log line shows `/api/uploads/<token>/s3/...` or `/api/links/upload/<token>`
+    (links.py), never the token itself."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         def hide(value):
-            return TOKEN_IN_PATH.sub(r"\1<token>\2", value) if isinstance(value, str) else value
+            if not isinstance(value, str):
+                return value
+            return TOKEN_IN_PATH.sub(lambda m: f"{m[1] or m[3]}<token>{m[2] or ''}", value)
 
         record.msg = hide(record.msg)
         if isinstance(record.args, tuple):
