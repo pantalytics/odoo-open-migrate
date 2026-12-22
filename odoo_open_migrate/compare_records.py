@@ -7,8 +7,9 @@ upgrade keeps a record's id, so the ids tell which records really went and
 which are new.
 """
 
-from .compare_data import HOP_MAKES, PARENTS
+from .compare_data import HOP_MAKES, KEPT_ASIDE, MADE_OF, MADE_WITH_PARENT, PARENTS
 
+TABLES = {"ir.actions.server": "ir_act_server"}  # not named after the model
 MOST = 5000  # ids in one statement; a model with more of them stays a difference
 
 
@@ -23,15 +24,28 @@ def explain(cmp, model: str, before: int, after: int) -> str | None:
     made = (work - ref) - _present(cmp, "ref", model, work - ref)
     why = []
     if gone:
-        with_parent = _went_with_parent(cmp, model, gone)
-        if with_parent != gone:
+        aside = _kept_aside(cmp, model, gone)
+        with_parent = _went_with_parent(cmp, model, gone - aside)
+        if aside | with_parent != gone:
             return None
-        why.append(f"{len(gone)} went with a {PARENTS[model][0]} of Odoo's own")
+        if aside:
+            why.append(f"{len(aside)} the target has no place for, kept in {KEPT_ASIDE[model][0]}")
+        if with_parent:
+            why.append(f"{len(with_parent)} went with a {PARENTS[model][0]} of Odoo's own")
     if made:
-        if model not in HOP_MAKES:
+        if model in HOP_MAKES:
+            why.append(f"{len(made)} made by the hop")
+        elif model in MADE_WITH_PARENT and _parent_of_module(cmp, "work", model, made) == made:
+            why.append(f"{len(made)} made with a {PARENTS[model][0]} of Odoo's own")
+        elif model in MADE_OF and _made_of(cmp, model, made) == made:
+            why.append(f"{len(made)} made of {MADE_OF[model][0]}")
+        else:
             return None
-        why.append(f"{len(made)} made by the hop")
     return ", ".join(why) or "the same records, a module's xml id came or went"
+
+
+def _table(model: str) -> str:
+    return TABLES.get(model, model.replace(".", "_"))
 
 
 def _ids(rows: list[dict]) -> set[int]:
@@ -43,28 +57,59 @@ def _in(ids: set[int]) -> str:
 
 
 def _customer_ids(cmp, db: str, model: str) -> set[int]:
-    table = model.replace(".", "_")
+    table = _table(model)
     return _ids(cmp.q(db, f'SELECT t.id FROM "{table}" t WHERE {cmp.customers(db, model)}'))
 
 
 def _present(cmp, db: str, model: str, ids: set[int]) -> set[int]:
     if not ids:
         return set()
-    table = model.replace(".", "_")
+    table = _table(model)
     return _ids(cmp.q(db, f'SELECT t.id FROM "{table}" t WHERE t.id IN ({_in(ids)})'))
 
 
 def _went_with_parent(cmp, model: str, gone: set[int]) -> set[int]:
     """Of `gone`, the lines of a record a module owned that is gone as well."""
-    if model not in PARENTS:
-        return set()
+    parents = _module_parents(cmp, "ref", model, gone)
+    left = _present(cmp, "work", PARENTS[model][0], set(parents.values())) if parents else set()
+    return {i for i, parent in parents.items() if parent not in left}
+
+
+def _parent_of_module(cmp, db: str, model: str, ids: set[int]) -> set[int]:
+    return set(_module_parents(cmp, db, model, ids))
+
+
+def _module_parents(cmp, db: str, model: str, ids: set[int]) -> dict[int, int]:
+    """Of `ids`, the lines of a record a module owns, and that record."""
+    if model not in PARENTS or not ids:
+        return {}
     parent, column = PARENTS[model]
     table = model.replace(".", "_")
     rows = cmp.q(
-        "ref",
-        f'SELECT t.id, t."{column}" AS parent FROM "{table}" t WHERE t.id IN ({_in(gone)}) '
+        db,
+        f'SELECT t.id, t."{column}" AS parent FROM "{table}" t WHERE t.id IN ({_in(ids)}) '
         f"AND EXISTS (SELECT 1 FROM ir_model_data d JOIN ir_module_module mm "
         f"ON mm.name = d.module WHERE d.model = '{parent}' AND d.res_id = t.\"{column}\")",
     )
-    left = _present(cmp, "work", parent, {r["parent"] for r in rows})
-    return {r["id"] for r in rows if r["parent"] not in left}
+    return {r["id"]: r["parent"] for r in rows}
+
+
+def _kept_aside(cmp, model: str, gone: set[int]) -> set[int]:
+    """Of `gone`, the rows a hop took out on purpose and that are in its own table."""
+    if model not in KEPT_ASIDE or KEPT_ASIDE[model][0] not in cmp.tables("work"):
+        return set()
+    table, what = KEPT_ASIDE[model]
+    return _ids(
+        cmp.q("work", f'SELECT t.id FROM "{table}" t WHERE t.id IN ({_in(gone)}) AND ({what})')
+    )
+
+
+def _made_of(cmp, model: str, made: set[int]) -> set[int]:
+    """Of `made`, the rows a hop made of the records of another model."""
+    if MADE_OF[model][0] in cmp.models("work"):
+        return set()
+    table = model.replace(".", "_")
+    what = MADE_OF[model][1]
+    return _ids(
+        cmp.q("work", f'SELECT t.id FROM "{table}" t WHERE t.id IN ({_in(made)}) AND ({what})')
+    )
