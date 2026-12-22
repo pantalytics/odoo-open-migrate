@@ -27,6 +27,7 @@ records move into must hold at least the records moved there. A count that
 differs while the records themselves are all there (compare_records.py) is
 listed too. Every other difference fails the check. A move that carries only some rows (`PARTIAL`)
 is listed and not counted. `TECHNICAL`, `MOVES` and `PARTIAL` are in compare_data.py.
+Check 4 is in compare_stock.py.
 
 **Time.** The checks read every row of big tables, so they run with their
 own statement timeout (`CHECK_TIMEOUT_MS`), not the 60 s of the agent's
@@ -38,6 +39,7 @@ of its own. A check that still runs out of time reports `ok=None` with
 import re
 from pathlib import Path
 
+from . import compare_stock
 from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
 from .compare_records import explain
 from .recipe import Recipe
@@ -263,42 +265,20 @@ class Compare:
     def open_items(self) -> dict:
         sql = (
             "SELECT l.company_id, l.partner_id, a.account_type, "
-            "round(sum(l.amount_residual), 2)::text AS residual "
+            "round(sum(l.amount_residual), 2)::text AS residual, "
+            # An item too far paid hides one still open in the sum, not in this.
+            "round(sum(abs(l.amount_residual)), 2)::text AS items "
             "FROM account_move_line l JOIN account_account a ON a.id = l.account_id "
             "WHERE l.parent_state = 'posted' "
             "AND a.account_type IN ('asset_receivable', 'liability_payable') "
-            "GROUP BY 1, 2, 3 HAVING round(sum(l.amount_residual), 2) <> 0"
+            "GROUP BY 1, 2, 3 HAVING round(sum(abs(l.amount_residual)), 2) <> 0"
         )
         key = ("company_id", "partner_id", "account_type")
         models = ("account.move.line", "account.account")
         return self._same(3, "Open receivables and payables", models, sql, key, "open balances")
 
     def stock(self) -> dict:
-        sql = (
-            "SELECT product_id, location_id, round(sum(quantity), 4)::text AS qty "
-            "FROM stock_quant GROUP BY 1, 2 HAVING round(sum(quantity), 4) <> 0"
-        )
-        result = self._same(
-            4, "Stock", ("stock.quant",), sql, ("product_id", "location_id"), "quantities"
-        )
-        if not self.present("stock.quant"):
-            return result
-        layer = "stock_valuation_layer"
-        if self.present("stock.valuation.layer"):
-            value = self._same(
-                4,
-                "Stock",
-                ("stock.valuation.layer",),
-                f"SELECT company_id, product_id, round(sum(value), 2)::text AS value "
-                f"FROM {layer} GROUP BY 1, 2",
-                ("company_id", "product_id"),
-                "product values",
-            )
-            result["ok"] = result["ok"] and value["ok"]
-            result["detail"] += f"; value: {value['detail']}"
-        elif "stock.valuation.layer" in self.models("ref"):
-            result["detail"] += "; value not compared: stock.valuation.layer is not in the target"
-        return result
+        return compare_stock.stock(self)
 
     # -- 5 --------------------------------------------------------------------------
 

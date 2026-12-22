@@ -362,7 +362,7 @@ nothing else can spend it; both go once the AI answered, and `ai_cost_eur`
 keeps what it really cost.
 `report.agent.calls` logs every tool call the AI made (`tool`, the `sql`
 or `hop`, `is_error`; never the rows).
-`report.hops[].own_steps` names our own standard steps this job runs after
+`report.hops[].own_steps` names our own standard steps this job runs around
 OpenUpgrade on that hop (docs/deviations.md); a `skip` fix leaves one out for this job.
 `report.approvals` says who said yes to which fix: `door` is `screen` (a
 session, or local use), `api` (a bearer token) or `mcp`, `sub` the person.

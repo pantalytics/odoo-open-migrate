@@ -25,6 +25,12 @@ TECHNICAL = {
     "res.users.log",
 }
 
+_NOT_ON_A_MODULES_RECORD = (
+    "NOT EXISTS (SELECT 1 FROM mail_message mm JOIN ir_model_data md "
+    "ON md.model = mm.model AND md.res_id = mm.res_id JOIN ir_module_module mo "
+    "ON mo.name = md.module WHERE mm.id = t.mail_message_id)"
+)
+
 # Of these models only some rows are the customer's (SQL on the row `t`); the rest
 # comes with a localization (docs/spikes/tax_tags_19.md).
 ONLY = {
@@ -36,6 +42,9 @@ ONLY = {
         "ON rm.name = rd.module WHERE rd.model = 'account.report.line' "
         "AND rd.res_id = t.report_line_id)"
     ),
+    # Mails about a record of a module go with it, like the chatter they belong to.
+    "mail.mail": _NOT_ON_A_MODULES_RECORD,
+    "mail.notification": _NOT_ON_A_MODULES_RECORD,
 }
 
 # Rows OpenUpgrade adds itself: more of them, by exactly that many, is explained.
@@ -51,6 +60,8 @@ ADDED = {
 HOP_MAKES = {
     "ir.sequence": "true",  # the numbering of a warehouse's new operation types
     "account.payment.term.line": "true",  # the line a payment term without lines gets
+    "uom.uom": "true",  # 19.0: a unit of measure per packaging
+    "mail.message": "true",  # lines in the chatter of what a hop changes
     # stock 18.0 post-migration: quality control, storage and cross dock, per warehouse.
     "stock.picking.type": (
         "EXISTS (SELECT 1 FROM stock_warehouse w WHERE t.id::text IN (to_jsonb(w)->>'qc_type_id', "

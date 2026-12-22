@@ -73,6 +73,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
 | `odoo_open_migrate/compare.py`, `compare_records.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; check 1's look at the records themselves when a count differs; the per-hop rename and merge tables |
+| `odoo_open_migrate/compare_stock.py` | Quality check 4: stock quantities, the value of the moves and the cost prices |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
 | `odoo_open_migrate/server/upload.py` | Streams a multipart upload into the job folder with the cap enforced |
 | `odoo_open_migrate/deviations/`, `docs/deviations.md` | Our own steps on a hop, one SQL file each after OpenUpgrade (`<name>.pre.sql` runs before it), with where each stands upstream; a recipe leaves one out with a `skip` fix |

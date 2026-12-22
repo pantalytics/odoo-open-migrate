@@ -5,9 +5,6 @@ OOM_DOCKER=1 pytest tests/integration/test_steps_17_sql.py   (about ten seconds)
 
 import json
 import os
-import subprocess
-import time
-import uuid
 
 import pytest
 
@@ -20,37 +17,13 @@ pytestmark = [
 STEPS = {d.name: d for d in deviations.for_hop("16.0 to 17.0")}
 
 
-@pytest.fixture(scope="module")
-def server():
-    name = f"oom-steps17-{uuid.uuid4().hex[:8]}"
-    image = "mirror.gcr.io/library/postgres:16.16"
-    run = ["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=x", image]
-    subprocess.run(run, check=True, capture_output=True)
-    try:
-        for _ in range(60):
-            probe = ["docker", "exec", name, "psql", "-h", "127.0.0.1", "-U", "postgres", "-c", ""]
-            if subprocess.run([*probe], capture_output=True, env=os.environ).returncode == 0:
-                break
-            time.sleep(0.5)
-        yield name
-    finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
-
-
 @pytest.fixture
-def psql(server):
-    db = f"t{uuid.uuid4().hex[:8]}"
-
-    def run(sql, base=db):
-        cmd = ["docker", "exec", server, "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"]
-        cmd += ["-U", "postgres", "-d", base, "--single-transaction", "-c", sql]
-        out = subprocess.run(cmd, capture_output=True, text=True)
+def psql(sql):
+    def run(text):
+        out = sql(text)
         assert out.returncode == 0, out.stderr
         return out.stdout.strip(), out.stderr
 
-    subprocess.run(
-        ["docker", "exec", server, "createdb", "-U", "postgres", db], check=True, timeout=60
-    )
     return run
 
 

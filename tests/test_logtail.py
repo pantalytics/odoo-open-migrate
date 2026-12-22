@@ -122,3 +122,9 @@ def test_a_refused_delete_without_that_word_stays_an_error(tmp_path):
         assert errors == text.count(" ERROR ") == len(first) and kept == 0
     errors, _warnings, _first, _own, kept = _scan(tmp_path, REFUSED + REFUSED + KEPT)
     assert (errors, kept) == (1, 1)
+
+
+def test_a_company_without_a_chart_is_no_error_an_unknown_chart_is(tmp_path):
+    row = "2026-12-22 13:00:00,000 1 ERROR work OpenUpgrade: chart template %s unknown (x)\n"
+    assert _scan(tmp_path, row % "False")[:2] == (0, 1)
+    assert _scan(tmp_path, row % "nl")[:2] == (1, 0)

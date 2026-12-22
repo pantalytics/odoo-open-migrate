@@ -31,6 +31,8 @@ OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
 # An older Odoo logs the statement bare, a newer one as b'...'.
 _DELETE = re.compile(r"""bad query: (?:b?['"])?DELETE FROM "(\w+)" WHERE id IN \(([\d, ]+)\)""")
 _KEPT = re.compile(r"Could not delete obsolete record with ids \[([\d, ]+)\] of model ([\w.]+):")
+# A company without a chart of accounts (a branch, an empty demo company) has none to load.
+_NO_CHART = re.compile(r" OpenUpgrade: chart template False unknown ")
 _ERROR = re.compile(r"\b(ERROR|CRITICAL)\b|^Traceback ")
 _QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"")
 _NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}(?:\.[a-z0-9_]{1,63}){0,8}$")
@@ -138,11 +140,11 @@ def warning_lines(text: str) -> list[str]:
 
 
 def _is_error(row: str) -> bool:
-    return " ERROR " in row or " CRITICAL " in row
+    return (" ERROR " in row or " CRITICAL " in row) and not _NO_CHART.search(row + " ")
 
 
 def _is_warning(row: str) -> bool:
-    return " WARNING " in row
+    return " WARNING " in row or bool(_NO_CHART.search(row + " "))
 
 
 def _rows(table: str, ids: str) -> tuple[str, frozenset[str]]:

@@ -122,6 +122,48 @@ ALL = (
         why="Journal items and taxes stay on the old VAT tags, so the VAT return is empty.",
         upstream="https://github.com/OCA/OpenUpgrade/issues/6200",
     ),
+    Deviation(
+        name="exchange_partial_19",
+        hop="18.0 to 19.0",
+        why="A paid invoice with an exchange difference is open again, its amount counted twice.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="stock_value_19",
+        hop="18.0 to 19.0",
+        why="Goods that left have a negative value, so later costs and returns are wrong.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="uom_factor_19",
+        hop="18.0 to 19.0",
+        why="A box of 10 becomes 0.1 unit; an imported unit loses its reference unit.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="sale_options_19",
+        hop="18.0 to 19.0",
+        why="Optional products count in the total of every order that has them.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="purchase_lock_19",
+        hop="18.0 to 19.0",
+        why="Purchase orders are locked by the company's setting, not as they were.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="hr_contract_19",
+        hop="18.0 to 19.0",
+        why="A cancelled or draft contract can become the employee's present one.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="fiscal_position_19",
+        hop="18.0 to 19.0",
+        why="A fiscal position can give another tax than it did; the step names them.",
+        upstream="not offered yet",
+    ),
 )
 
 
