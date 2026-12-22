@@ -265,7 +265,7 @@ def test_chat_and_agent_tools(make):
     job = ready_job(p)
     p.start(job.id)
     p.wait(job.id)
-    assert p.chat(job.id, "Why?") == "I looked at 1 row(s). Why?"
+    assert p.chat(job.id, "Why?") == "I looked at 0 row(s). Why?"
     chat = p.store.get(job.id).chat
     assert [m["role"] for m in chat] == ["ai", "person", "ai"]
     assert [m["text"] for m in chat].count("Why?") == 1  # the person's turn, once

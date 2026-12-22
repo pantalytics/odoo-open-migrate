@@ -20,8 +20,10 @@ spent waiting for a person in `needs_fix` does not count. Past it the run
 stops with `too_long`, checked before and after every hop.
 """
 
+import logging
 import threading
 import time
+import traceback
 from pathlib import Path
 
 from . import compare as compare_mod
@@ -52,6 +54,8 @@ RETRYABLE = frozenset(
 RESUME = {"snapshot": "snapshot", "hop": "rollback", "finish": "finish"}
 TOO_LONG = "The upgrade ran longer than 8 hours, the most one job may take."
 KEEP_STATES = ("running", "needs_fix")  # the states whose containers a sweep leaves alone
+
+log = logging.getLogger(__name__)
 
 
 class RunSteps:
@@ -161,6 +165,12 @@ class RunSteps:
             except RunError as exc:
                 self._fail(job_id, exc.reason, exc.detail, at["step"])
             except Exception as exc:  # the thread must never leave a job running
+                at_code = traceback.extract_tb(exc.__traceback__)[-1]
+                # Where, never the message: it can hold a value from the backup.
+                log.error(
+                    "job %s: %s at %s:%s",
+                    *(job_id, type(exc).__name__, Path(at_code.filename).name, at_code.lineno),
+                )
                 self._fail(
                     job_id,
                     "worker_error",
