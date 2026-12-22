@@ -11,6 +11,11 @@ not come along visibly: the **KvK and OIN numbers on contacts** (see
 "Findings"). So `l10n_nl` is not a blocker, but "not analysed" stays the
 honest status in the check until the KvK point is handled.
 
+**Correction, 2026-12-22: the VAT return does not survive.** This spike did
+not compare it. On 18.0 to 19.0 every box ends up empty, in the Netherlands
+and in Belgium: [tax_tags_19.md](tax_tags_19.md). Until that is repaired, "not
+a blocker" above does not hold for a company that files VAT returns.
+
 ## What ran
 
 `docs/spikes/l10n_nl.sh <workdir>` on one machine (4 vCPU, 15 GB), Docker
