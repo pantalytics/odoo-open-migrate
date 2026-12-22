@@ -1,8 +1,12 @@
 import json
+import subprocess
 import zipfile
 from pathlib import Path
 
 import pytest
+from fake_docker import FakeDocker, has
+
+from odoo_open_migrate.runner.docker import DockerRunner
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -55,3 +59,26 @@ def checked_uploads(request, monkeypatch):
         return self.wait_check(job.id)
 
     monkeypatch.setattr(Pipeline, "finish_upload", finish_and_wait)
+
+
+@pytest.fixture
+def docker(monkeypatch):
+    fake = FakeDocker()
+    fake.on(has("inspect", "-f"), stdout="true\n")  # the job's PostgreSQL runs
+    monkeypatch.setattr(subprocess, "run", fake.run)
+    return fake
+
+
+@pytest.fixture
+def runner(tmp_path, monkeypatch):
+    r = DockerRunner(cache_dir=tmp_path / "cache")
+    monkeypatch.setattr(r, "openupgrade", lambda a, b: tmp_path / "ou")
+    monkeypatch.setattr(r, "openupgradelib", lambda: tmp_path / "oulib")
+    return r
+
+
+@pytest.fixture
+def job(tmp_path):
+    folder = tmp_path / "abc123"
+    folder.mkdir()
+    return folder

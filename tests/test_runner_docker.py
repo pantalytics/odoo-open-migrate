@@ -2,10 +2,9 @@ import json
 import subprocess
 
 import pytest
-from fake_docker import FakeDocker, sql_of
+from fake_docker import fix, has, sql_of
 
 from odoo_open_migrate import deviations
-from odoo_open_migrate.recipe import Fix
 from odoo_open_migrate.runner import RunError, fixes
 from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.dockerbase import DATA_DIR, OPENUPGRADELIB_COMMIT
@@ -14,42 +13,8 @@ OWN = "OWNER odoo "  # every job database belongs to the owner, not the superuse
 FC = "STRATEGY FILE_COPY"
 
 
-def has(*words):
-    return lambda cmd, inp: all(w in cmd for w in words)
-
-
 def fed(text):
     return lambda cmd, inp: text in (sql_of(cmd, inp) or "")
-
-
-@pytest.fixture
-def docker(monkeypatch):
-    fake = FakeDocker()
-    fake.on(has("inspect", "-f"), stdout="true\n")  # the job's PostgreSQL runs
-    monkeypatch.setattr(subprocess, "run", fake.run)
-    return fake
-
-
-@pytest.fixture
-def runner(tmp_path, monkeypatch):
-    r = DockerRunner(cache_dir=tmp_path / "cache")
-    monkeypatch.setattr(r, "openupgrade", lambda a, b: tmp_path / "ou")
-    monkeypatch.setattr(r, "openupgradelib", lambda: tmp_path / "oulib")
-    return r
-
-
-@pytest.fixture
-def job(tmp_path):
-    folder = tmp_path / "abc123"
-    folder.mkdir()
-    return folder
-
-
-def fix(kind, body, when="pre", fid=None):
-    f = Fix(hop="18.0 to 19.0", when=when, kind=kind, body=body, why="test", approved=True)
-    if fid:
-        f.id = fid
-    return f
 
 
 def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
@@ -473,45 +438,3 @@ def test_job_containers_are_limited(docker, runner, job):
     docker.on(has("info", "{{.NCPU}}"), stdout="4\n")  # never more than the host has
     host = DockerRunner(cache_dir=job / "c")
     assert host.limits()[host.limits().index("--cpus") + 1] == "4"
-
-
-def test_a_recipe_leaves_our_own_step_out(docker, runner, job):
-    own = deviations.for_hop("18.0 to 19.0")[0]
-    post = [fix("skip", own.name, when="post"), fix("sql", "UPDATE c SET d = 2;", when="post")]
-    result = runner.hop(job, ("18.0", "19.0"), [], post, [], False)
-    assert result.ok, result.error_tail
-    assert own.sql() not in docker.psql_inputs() and "UPDATE c SET d = 2;" in docker.psql_inputs()
-    assert f"own step {own.name} left out by the recipe" in result.log.read_text()
-
-
-def test_leaving_a_step_out_leaves_out_both_its_parts(docker, runner, job):
-    (own,) = [d for d in deviations.ALL if d.name == "purchase_lock_19"]
-    result = runner.hop(job, ("18.0", "19.0"), [], [fix("skip", own.name, when="post")], [], False)
-    assert result.ok, result.error_tail
-    assert not {own.sql(), own.pre_sql()} & set(docker.psql_inputs())
-
-
-def test_our_own_steps_run_on_their_hop_only(docker, runner, job):
-    assert runner.hop(job, ("17.0", "18.0"), [], [], [], False).ok
-    assert deviations.for_hop("18.0 to 19.0")[0].sql() not in docker.psql_inputs()
-
-
-def test_the_part_before_openupgrade_runs_first_and_a_skip_leaves_both_out(docker, runner, job):
-    own = next(d for d in deviations.for_hop("16.0 to 17.0") if d.pre_sql() and d.sql())
-    pre = [fix("sql", "UPDATE a SET b = 1;")]
-    result = runner.hop(job, ("16.0", "17.0"), pre, [], [], False)
-    assert result.ok, result.error_tail
-    log = result.log.read_text()
-    order = [
-        f"own step {own.name}, before",
-        "pre fix",
-        "oom: openupgrade",
-        f"own step {own.name}\n",
-    ]
-    places = [log.index(words) for words in order]
-    assert places == sorted(places)
-    inputs = docker.psql_inputs()
-    assert inputs.count(own.pre_sql()) == inputs.count(own.sql()) == 1
-    docker.calls.clear()
-    assert runner.hop(job, ("16.0", "17.0"), [], [fix("skip", own.name, when="post")], [], False).ok
-    assert own.pre_sql() not in docker.psql_inputs() and own.sql() not in docker.psql_inputs()
