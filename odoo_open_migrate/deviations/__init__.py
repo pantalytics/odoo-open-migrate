@@ -33,6 +33,30 @@ class Deviation:
 
 ALL = (
     Deviation(
+        name="payments_18",
+        hop="17.0 to 18.0",
+        why="An internal transfer lands in the other bank's journal, and no payment is 'paid'.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="stock_dest_18",
+        hop="17.0 to 18.0",
+        why="A finished stock move, or one of a repair, gets the destination of its transfer.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="company_values_18",
+        hop="17.0 to 18.0",
+        why="Values per company are lost for fields without a script, or set for all companies.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="sale_analytic_18",
+        hop="17.0 to 18.0",
+        why="An open sales order loses its analytic account, so its invoice has none.",
+        upstream="not offered yet",
+    ),
+    Deviation(
         name="tax_tags_19",
         hop="18.0 to 19.0",
         why="Journal items and taxes stay on the old VAT tags, so the VAT return is empty.",

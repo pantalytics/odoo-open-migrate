@@ -26,6 +26,54 @@ So there are three places for a repair, from general to one database:
 
 ## Our own steps
 
+The four steps of 17.0 to 18.0 were measured on a 17.0 database with a case of each
+(`tests/integration/test_steps_18.py`), against what 18.0's own code computes.
+
+### `payments_18`
+
+- **Hop:** 17.0 to 18.0
+- **Upstream:** not offered yet
+- **Why:** 18.0 stores the journal and the state on the payment itself.
+  OpenUpgrade fills the journal of an internal transfer with its destination, so
+  both payments of a transfer swap banks. It looks for `payment_state = 'paid'` on
+  the payment's own entry, which only an invoice has, so every payment stays
+  "in process", also one that is matched with the bank.
+- **What it does:** takes the journal from the journal entry, and sets `paid` by
+  the rule of 18.0: matched, or all its invoices are paid.
+
+### `stock_dest_18`
+
+- **Hop:** 17.0 to 18.0
+- **Upstream:** not offered yet
+- **Why:** OpenUpgrade gives every move the destination of its transfer or its
+  operation type. A scrap from a receipt then went to stock, and a part taken out
+  in a repair went to production. The stock today is right, the stock of a past
+  date and the moves report are not. An open repair would put its parts in the
+  wrong place.
+- **What it does:** moves that are done, and moves of a repair, get back the
+  destination they had in 17.0. A move still to do keeps OpenUpgrade's.
+
+### `company_values_18`
+
+- **Hop:** 17.0 to 18.0
+- **Upstream:** not offered yet
+- **Why:** 18.0 keeps a value per company on the record instead of in
+  `ir.property`. OpenUpgrade has no script for the subcontracting location of a
+  vendor (nor for `l10n_vn_edi_symbol`), and skips a record's value that was set
+  for all companies at once (imports and data files make those).
+- **What it does:** fills what is missing, for every company-dependent field of
+  any app. A value that did arrive is left alone.
+
+### `sale_analytic_18`
+
+- **Hop:** 17.0 to 18.0
+- **Upstream:** not offered yet
+- **Why:** 17.0 has an analytic account on the sales order and puts it on each
+  invoice. 18.0 only looks at the order line, and OpenUpgrade leaves the account
+  behind: an open order would be invoiced without it.
+- **What it does:** adds the account, for 100%, to the lines that are not fully
+  invoiced or cancelled, as 17.0 would have done on the invoice.
+
 ### `tax_tags_19`
 
 - **Hop:** 18.0 to 19.0
