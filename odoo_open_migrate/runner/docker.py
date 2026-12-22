@@ -18,7 +18,8 @@ mail servers off in `ref` before `work` is copied from it, with the rows
 that were on kept in `active_before.json` for `reactivate`.
 
 1. neutralize, when asked (fixes.py says what that does);
-2. the approved pre fixes, in the order given (fixes.py says how each kind runs);
+2. the part of our own steps that must run before OpenUpgrade (deviations/), then
+   the approved pre fixes, in the order given (fixes.py says how each kind runs);
 3. OpenUpgrade: the spike's command line (docs/spikes/l10n_nl.md) on the
    target series' image, with OpenUpgrade at the commit pinned in
    `data/<from>-<to>.json`, openupgradelib at a pinned commit, and the
@@ -176,6 +177,11 @@ class DockerRunner(DockerBase):
         steps = []
         if neutralize:
             steps.append(("neutralize", lambda fh: self._sql(job_dir, fixes.NEUTRALIZE_SQL, fh)))
+        skipped = {f.body.strip() for f in [*fixes_pre, *fixes_post] if f.kind == "skip"}
+        ours = [d for d in deviations.for_hop(f"{source} to {target}") if d.name not in skipped]
+        for own in ours:
+            if sql := own.pre_sql():
+                steps.append((f"own step {own.name}, before", self._own(job_dir, sql)))
         for fix in fixes_pre:
             steps.append((f"pre fix {fix.id} ({fix.kind})", self._fix(job_dir, fix, old, [])))
         steps.append(
@@ -184,10 +190,9 @@ class DockerRunner(DockerBase):
                 lambda fh: self._upgrade(job_dir, new, ou, oulib, addons, neutralize, fh),
             )
         )
-        skipped = {f.body.strip() for f in [*fixes_pre, *fixes_post] if f.kind == "skip"}
-        for own in deviations.for_hop(f"{source} to {target}"):
-            if own.name not in skipped:
-                steps.append((f"own step {own.name}", self._own(job_dir, own.sql())))
+        for own in ours:
+            if sql := own.sql():
+                steps.append((f"own step {own.name}", self._own(job_dir, sql)))
         for fix in fixes_post:
             steps.append((f"post fix {fix.id} ({fix.kind})", self._fix(job_dir, fix, new, addons)))
         if neutralize:

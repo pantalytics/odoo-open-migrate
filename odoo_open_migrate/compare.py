@@ -393,19 +393,22 @@ class Compare:
 
     @staticmethod
     def log(hop_logs: list[Path]) -> dict:
-        errors, warnings, missing, own = 0, 0, [], []
+        errors, warnings, kept, missing, own = 0, 0, 0, [], []
         shown: list[tuple[str, str]] = []
         for path in hop_logs:
             path = Path(path)
             if not path.exists():
                 missing.append(path.name)
                 continue
-            n_errors, n_warnings, first, by_hand = logtail.scan(path, keep=3)
+            n_errors, n_warnings, first, by_hand, n_kept = logtail.scan(path, keep=3)
+            kept += n_kept
             own += by_hand
             errors += n_errors
             warnings += n_warnings
             shown += [(path.stem, line) for line in first]
         detail = f"{errors} error lines, {warnings} warnings in {len(hop_logs)} hop logs"
+        if kept:
+            detail += f"; {kept} obsolete records kept, something still refers to them"
         if missing:
             detail += f"; no log for {_few(missing)}"
         if errors:

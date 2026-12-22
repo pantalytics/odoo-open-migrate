@@ -26,6 +26,10 @@ BEFORE = 5
 BLOCK = 1 << 16
 OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
 
+# An obsolete record Odoo wants to delete while something still refers to it: PostgreSQL
+# refuses, OpenUpgrade says so and keeps the record. Nothing is lost.
+_DELETE = re.compile(r'bad query: DELETE FROM "(\w+)" WHERE id IN \(([\d, ]+)\)')
+_KEPT = re.compile(r"Could not delete obsolete record with ids \[([\d, ]+)\] of model ([\w.]+):")
 _ERROR = re.compile(r"\b(ERROR|CRITICAL)\b|^Traceback ")
 _QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"")
 _NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}(?:\.[a-z0-9_]{1,63}){0,8}$")
@@ -140,19 +144,46 @@ def _is_warning(row: str) -> bool:
     return " WARNING " in row
 
 
-def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str], list[str]]:
+def _rows(table: str, ids: str) -> tuple[str, frozenset[str]]:
+    return table.replace(".", "_"), frozenset(re.findall(r"\d+", ids))
+
+
+def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str], list[str], int]:
     """One pass over a log: (error lines, warning lines, the first `keep` error lines,
-    the warnings of our own steps, deviations/)."""
-    errors = warnings = 0
+    the warnings of our own steps (deviations/), obsolete records kept).
+
+    A refused DELETE counts as an error unless the next warning is OpenUpgrade's own
+    that it kept those very rows; then it counts as records kept."""
+    errors = warnings = kept = 0
     first: list[str] = []
     own: list[str] = []
+    refused: tuple[str, tuple[str, frozenset[str]]] | None = None
+
+    def error(row: str) -> None:
+        nonlocal errors
+        errors += 1
+        if len(first) < keep:
+            first.append(row)
+
     for row in _file_rows(path):
         if _is_error(row):
-            errors += 1
-            if len(first) < keep:
-                first.append(row)
+            if refused:
+                error(refused[0])
+            delete = _DELETE.search(row)
+            refused = (row, _rows(*delete.groups())) if delete else None
+            if not delete:
+                error(row)
         elif _is_warning(row):
             warnings += 1
+            if refused:
+                said = _KEPT.search(row)
+                if said and _rows(said.group(2), said.group(1)) == refused[1]:
+                    kept += len(refused[1][1])
+                else:
+                    error(refused[0])
+                refused = None
         elif row.startswith(OWN_WARNING):
             own.append(row.split(": ", 2)[-1].strip())
-    return errors, warnings, first, own
+    if refused:
+        error(refused[0])
+    return errors, warnings, first, own, kept

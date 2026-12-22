@@ -456,3 +456,23 @@ def test_a_recipe_leaves_our_own_step_out(docker, runner, job):
 def test_our_own_steps_run_on_their_hop_only(docker, runner, job):
     assert runner.hop(job, ("17.0", "18.0"), [], [], [], False).ok
     assert deviations.for_hop("18.0 to 19.0")[0].sql() not in docker.psql_inputs()
+
+
+def test_the_part_before_openupgrade_runs_first_and_a_skip_leaves_both_out(docker, runner, job):
+    own = next(d for d in deviations.for_hop("16.0 to 17.0") if d.pre_sql() and d.sql())
+    pre = [fix("sql", "UPDATE a SET b = 1;")]
+    result = runner.hop(job, ("16.0", "17.0"), pre, [], [], False)
+    assert result.ok, result.error_tail
+    log = result.log.read_text()
+    order = [
+        f"own step {own.name}, before",
+        "pre fix",
+        "oom: openupgrade",
+        f"own step {own.name}\n",
+    ]
+    places = [log.index(words) for words in order]
+    assert places == sorted(places)
+    assert own.pre_sql() in docker.psql_inputs() and own.sql() in docker.psql_inputs()
+    docker.calls.clear()
+    assert runner.hop(job, ("16.0", "17.0"), [], [fix("skip", own.name, when="post")], [], False).ok
+    assert own.pre_sql() not in docker.psql_inputs() and own.sql() not in docker.psql_inputs()
