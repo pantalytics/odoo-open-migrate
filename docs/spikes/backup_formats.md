@@ -38,6 +38,19 @@ same way and assumes the format does not change with the edition.
 No customer data from that download is in this repository; the test fixture
 (`tests/test_backup_dump.py`) is written by hand with made-up rows.
 
+### A setting PostgreSQL 16 does not know (measured 2026-12-22)
+
+A Cloudpepper download of an almost empty **Odoo 18.0 Community** database
+passed the check after upload and then stopped in the restore:
+`unrecognized configuration parameter "transaction_timeout"`. Its dump.sql
+had `SET transaction_timeout = 0;`, a setting from PostgreSQL 17 on, while
+its header said server and pg_dump 16.16. A stock pg_dump 16.16
+(`postgres:16`) does not write that line; where it came from is not known.
+
+`dumpguard.py` now takes exactly that line out. 0 means no limit, which is
+the default. Any other value still stops the restore. With the line out the
+same zip went 18.0 to 19.0, checks 1 to 8 passed and the result restored.
+
 ## Odoo.sh (docs read, not measured)
 
 https://www.odoo.com/documentation/19.0/administration/odoo_sh/getting_started/branches.html,
