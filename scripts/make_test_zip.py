@@ -1,8 +1,9 @@
 """Make a filled Odoo Community backup zip, to try the tool with by hand.
 
-    python scripts/make_test_zip.py <out.zip> [16.0 | 18.0]
+    python scripts/make_test_zip.py <out.zip> [16.0 | 18.0 | 19.0]
 
-18.0 is the default; 16.0 goes through all three hops.
+18.0 is the default; 16.0 goes through all three hops; 19.0 is for the hop to
+20.0, which is off by default (docs/spikes/hop_19_20.md).
 
 Needs Docker. Odoo's demo data with sales, purchase, stock, accounting,
 project, website and l10n_nl (docs/plan.md, "The test set"), plus records of
@@ -28,6 +29,8 @@ from odoo import Command, fields
 company, today, nl = env.ref('COMPANY'), fields.Date.today(), env.ref('base.nl')
 env = env(context=dict(env.context, allowed_company_ids=company.ids))
 assert company.CHART, company.name
+if not env['stock.warehouse'].search([('company_id', '=', company.id)]):  # 19.0 makes none
+    env['stock.warehouse'].create({'name': 'NL', 'code': 'NL', 'company_id': company.id})
 
 def tax(kind):
     return env['account.tax'].search([('company_id', '=', company.id), ('amount', '=', 21),
@@ -87,7 +90,7 @@ env['website.page'].create({'name': 'Test page', 'url': '/test-page', 'type': 'q
     'arch': '<t t-name="website.test_page"><t t-call="website.layout">'
             '<div id="wrap"><h1>Test page</h1></div></t></t>'})
 env['res.users'].create({'name': 'Test Clerk', 'login': 'clerk@example.com',
-    'groups_id': [Command.set([env.ref('base.group_user').id,
+    'GROUPS': [Command.set([env.ref('base.group_user').id,
                                env.ref('sales_team.group_sale_salesman').id])]})
 env.cr.commit()
 print('OOM made', invoices.mapped('amount_total'), bill.amount_total, product.qty_available)
@@ -100,12 +103,21 @@ WORDS = {
         "CHART": "chart_template_id",
         "STORABLE": "'detailed_type': 'product'",
         "DONE": "{'quantity_done': move.product_uom_qty}",
+        "GROUPS": "groups_id",
     },
     "18.0": {
         "COMPANY": "base.demo_company_nl",
         "CHART": "chart_template == 'nl'",
         "STORABLE": "'type': 'consu', 'is_storable': True",
         "DONE": "{'quantity': move.product_uom_qty, 'picked': True}",
+        "GROUPS": "groups_id",
+    },
+    "19.0": {
+        "COMPANY": "base.demo_company_nl",
+        "CHART": "chart_template == 'nl'",
+        "STORABLE": "'type': 'consu', 'is_storable': True",
+        "DONE": "{'quantity': move.product_uom_qty, 'picked': True}",
+        "GROUPS": "group_ids",
     },
 }
 
