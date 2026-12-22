@@ -16,9 +16,9 @@ from .job import Error, Job, PipelineError
 from .runner import RunError
 from .stops import refusal
 
-MAX_BACKUP_BYTES = 20 * 1024**3  # plan section 4: a zip up to 20 GiB, for both doors
+MAX_BACKUP_BYTES = 10 * 1024**3  # plan section 4: a zip up to 10 GiB, for both doors
 CHUNK = 1 << 20
-TOO_BIG = "The backup is larger than 20 GiB, the most we take."
+TOO_BIG = "The backup is larger than 10 GiB, the most we take."
 NO_DISK = "The worker has too little free disk for this backup. Try again later."
 # The disk a run needs, as a multiple of the zip: the zip, ref, work and a snapshot per hop.
 DISK_FACTOR = 3
@@ -168,10 +168,14 @@ class UploadSteps:
                 )
             if self._agent_busy(job):
                 raise PipelineError("ai_busy", "the AI is working on this job; try again shortly")
-            try:
-                self.runner.cleanup(self.job_dir(job_id))
-            except RunError as exc:
-                raise PipelineError(exc.reason, exc.detail, 503) from None
-            shutil.rmtree(self.job_dir(job_id))
+            self._remove(job_id)
         with self._locks_guard:
             self._locks.pop(job_id, None)
+
+    def _remove(self, job_id: str) -> None:
+        """Containers and volumes, then the folder; call it holding the job's lock."""
+        try:
+            self.runner.cleanup(self.job_dir(job_id))
+        except RunError as exc:
+            raise PipelineError(exc.reason, exc.detail, 503) from None
+        shutil.rmtree(self.job_dir(job_id))

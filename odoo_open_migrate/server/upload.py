@@ -1,7 +1,7 @@
 """A file sent as multipart, written to the job's folder while it arrives.
 
 Starlette's own form parser spools a file to the system's temporary folder
-first; a 20 GiB backup would sit there whole before the job saw a byte. This
+first; a 10 GiB backup would sit there whole before the job saw a byte. This
 reads the request body as it comes, writes the one file field straight to
 where the pipeline wants it, and stops at the size cap as soon as it is
 passed. Disk writes run in the thread pool, so the server keeps answering.

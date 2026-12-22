@@ -56,6 +56,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/pipeline.py` | The orchestration: upload, target, code per app, the run in a thread, pause on a failed hop, the agent's proposal, approve and rerun from the hop's snapshot, pack |
 | `odoo_open_migrate/precheck.py` | The check after upload: dump.sql through the restore's filter as a dry run (no psql, no container); `report.check`, `check_not_passed` |
 | `odoo_open_migrate/checksteps.py` | The check after upload in the background: at most 2 at a time, `report.check` busy then ok or the job failed; started on start for a job from before it, again at startup and on retry of `check_timed_out` |
+| `odoo_open_migrate/expiry.py` | Every job goes `KEEP_DAYS` (7) after it was last touched, as `delete` removes it; not while running or checked. At startup (`_sweep`) and hourly on one thread (`start_expiry`); the job's `delete_at` |
 | `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
 | `odoo_open_migrate/serveconf.py` | `serve`'s settings besides OIDC: cache folder, image prefix, AI cap, trusted proxies, the image's commit; a named reason for a value that does not fit |

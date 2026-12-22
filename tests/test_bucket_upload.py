@@ -135,7 +135,7 @@ def test_a_backup_goes_through_the_bucket_into_a_job(client, bucket, pipeline):
     answer = client.post("/api/uploads").json()
     assert set(answer) == {"token", "endpoint", "max_bytes"}
     assert answer["endpoint"] == f"/api/uploads/{answer['token']}/s3"
-    assert answer["max_bytes"] == 20 * 1024**3
+    assert answer["max_bytes"] == 10 * 1024**3
 
     data = backup_zip()
     key = put_object(client, answer, data)
@@ -205,7 +205,7 @@ def test_over_the_cap_is_too_big_and_deleted(pipeline, bucket, monkeypatch):
         bucket.put(key, backup_zip())
         r = from_upload(client, token, key)
     assert (r.status_code, r.json()["reason"]) == (413, "too_big")
-    assert "20 GiB" in r.json()["detail"]
+    assert "10 GiB" in r.json()["detail"]
     assert gone(bucket, key)
     assert pipeline.store.all("local") == []
 

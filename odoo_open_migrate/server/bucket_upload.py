@@ -17,7 +17,7 @@ and the multipart upload at `POST /api/jobs` is the way in, as before.
   `POST /api/jobs` answers it.
 
 Every token of one person has the same key prefix, `jobs/<16 hex of
-sha256(sub)>/`, so the signer's budget (`max_total_bytes`, 20 GiB) counts all
+sha256(sub)>/`, so the signer's budget (`max_total_bytes`, 10 GiB) counts all
 they have in the bucket, not one token's share.
 
 The token is signed with a secret derived from `OOM_SESSION_SECRET`, so any

@@ -151,6 +151,11 @@ def test_mcp_upload_and_status_over_http(client, pipeline):
     assert pipeline.store.get(job["id"]).filename == "acme.zip"
     assert pipeline.store.get(job["id"]).owner == "local"
 
+    rpc["params"] = {"name": "migrate_status", "arguments": {"job": job["id"]}}
+    result = client.post("/mcp", json=rpc, headers=headers).json()["result"]
+    status = json.loads(result["content"][0]["text"])
+    assert status["delete_at"] > status["updated_at"]
+
     rpc["params"] = {"name": "migrate_status", "arguments": {"job": "nope99"}}
     result = client.post("/mcp", json=rpc, headers=headers).json()["result"]
     assert result["isError"]

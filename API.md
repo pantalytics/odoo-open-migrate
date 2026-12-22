@@ -223,7 +223,7 @@ closing delimiter: no job is left; `bad_json`, `no_file`, `empty_file` (a
 0-byte upload), `one_source`, `target_unsupported`,
 `edition_change_not_yet`, `not_read_only`, `query_failed`, `bad_db`, the
 refusals above, and a code source's own refusal), 413 `too_big` (a backup
-over 20 GiB through any door, refused as soon as the `Content-Length` or
+over 10 GiB through any door, refused as soon as the `Content-Length` or
 the bytes so far say so; an app's zip over 200 MB; `data_base64` over 64
 MiB), 503 `pypi_unreachable` (picking the target asks PyPI which apps are
 OCA's, and PyPI did not answer; try again), 507 `no_disk` (the worker's
@@ -303,7 +303,7 @@ gVisor) stays the boundary; this gate is in front of it.
 | `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
 | `POST /api/jobs` | multipart, field `file`: the backup zip | `201` the job. Written to the job's folder while it arrives |
-| `POST /api/uploads` | | `{"token", "endpoint": "/api/uploads/<token>/s3", "max_bytes"}`: a token for one backup into the bucket, for the caller only, 20 GiB, 24 hours. `409 too_many_jobs` when the caller has 3 open jobs; `404 no_bucket` without a bucket |
+| `POST /api/uploads` | | `{"token", "endpoint": "/api/uploads/<token>/s3", "max_bytes"}`: a token for one backup into the bucket, for the caller only, 10 GiB, 24 hours. `409 too_many_jobs` when the caller has 3 open jobs; `404 no_bucket` without a bucket |
 | `POST /api/uploads/check` | `{"size": <bytes>}`: the file just chosen | `{"ok": true}`, or the refusal `from-upload` would give for that size now: `413 too_big`, `507 no_disk`, `409 too_many_jobs`. Nothing is made; the screen asks it before the upload starts. `404 no_bucket` without a bucket |
 | `POST /api/uploads/{token}/s3/{put,create,part,list,complete,abort}` | the library's | the library's signing routes: a presigned URL per S3 request, which the browser sends to the bucket itself |
 | `POST /api/jobs/from-upload` | `{"token", "key", "name"}`: the token, the object's key and the file's name, from the drop zone's `file-upload:done` | `201` the job. The object is copied from the bucket into the job's folder |
@@ -343,7 +343,7 @@ The job, as `GET /api/jobs/{id}` answers it:
   "proposal": {"id": "a1b2c3d4", "hop": "17.0 to 18.0", "when": "pre", "kind": "sql",
                "body": "...", "why": "...", "by": "agent", "approved": false},
   "fixes": [], "ai": true, "targets": ["19.0", "18.0", "17.0"], "retryable": false,
-  "checking": false,
+  "checking": false, "delete_at": "<iso time>",
   "ai_cost_eur": 0.0, "created_at": "...", "updated_at": "..."
 }
 ```
@@ -361,6 +361,11 @@ keeps what it really cost.
 or `hop`, `is_error`; never the rows).
 `report.approvals` says who said yes to which fix: `door` is `screen` (a
 session, or local use), `api` (a bearer token) or `mcp`, `sub` the person.
+`delete_at` is when the job goes: 7 days after it was last touched
+(`updated_at`: made, or saved on a state change, a fix or a chat), whatever
+its state. The worker removes it as `DELETE` does (folder with backup and
+result zip, containers, volumes) at startup and then every hour; a job
+`running` or being checked at that moment waits for the next round.
 `retryable` is true on a `failed` job that `retry` takes. `checks` is the
 quality test (docs/plan.md section 5); `ok: null` means not run
 (`detail` "not run in v1") or not finished (`detail` `check_timeout`).
@@ -377,8 +382,8 @@ as multipart and `POST /api/jobs` is the only upload; with some set it stops
 with `misconfigured` (exit 2), naming what is missing.
 
 1. `POST /api/uploads` gives the caller a token: their `sub`, their key
-   prefix `jobs/<the first 16 hex of sha256(sub)>/`, 20 GiB, 24 hours. All of
-   a person's tokens share that prefix, so the 20 GiB is what they may hold
+   prefix `jobs/<the first 16 hex of sha256(sub)>/`, 10 GiB, 24 hours. All of
+   a person's tokens share that prefix, so the 10 GiB is what they may hold
    in the bucket at once, however many tokens they ask for (`over_budget`
    past it). The upload token's key is derived from `OOM_SESSION_SECRET`
    (random per process in local mode). A caller with 3 open jobs gets no
@@ -422,7 +427,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `migrate_upload` | `url` (a public https link the worker can GET) or `data_base64` (at most 64 MiB of text, else `too_big`: send a url); `filename` | `POST /api/jobs`. The link's host must resolve to public addresses only (no private, loopback, link-local or reserved address), checked again on each redirect (at most 3), else `bad_url`; any other failure to download is `fetch_failed`; over 20 GiB is `too_big`. At most 2 downloads by link at a time on a worker, a third is `busy` (try again in a few minutes); `too_many_jobs` as for the route |
+| `migrate_upload` | `url` (a public https link the worker can GET) or `data_base64` (at most 64 MiB of text, else `too_big`: send a url); `filename` | `POST /api/jobs`. The link's host must resolve to public addresses only (no private, loopback, link-local or reserved address), checked again on each redirect (at most 3), else `bad_url`; any other failure to download is `fetch_failed`; over 10 GiB is `too_big`. At most 2 downloads by link at a time on a worker, a third is `busy` (try again in a few minutes); `too_many_jobs` as for the route |
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
@@ -537,6 +542,11 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-22, jobs expire: every job, whatever its state, is removed 7 days
+  after it was last touched (not while running or being checked); the job
+  has `delete_at`, and `migrate_status` shows it. No platform change
+  follows: MCP Pro forwards `migrate_*` as they are.
 
 - 2026-12-22, the check after upload: new reasons `checking`,
   `check_not_passed` and `check_timed_out` (retryable), `report.check` and

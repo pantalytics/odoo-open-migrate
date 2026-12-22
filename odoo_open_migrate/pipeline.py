@@ -26,6 +26,7 @@ from . import sources as sources_mod
 from .agent import MAX_ROWS, capped
 from .agentsteps import AgentSteps, ai_working
 from .checksteps import MAX_CHECKS, CheckSteps, checking
+from .expiry import ExpirySteps, delete_at
 from .job import Error, Job, JobStore, NoJob, PipelineError, now
 from .recipe import BadFix, Fix
 from .runner import RunError, Runner, logtail, readonly
@@ -50,7 +51,7 @@ def _series(target: str) -> str:
         return str(target)
 
 
-class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps):
+class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
     def __init__(self, store: JobStore, runner: Runner, agent=None, *, clock=wall_clock):
         self.store = store
         self.runner = runner
@@ -140,6 +141,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps):
         reason = job.error.reason if job.error else ""
         data["retryable"] = job.state == "failed" and reason in RETRYABLE
         data["checking"] = checking(job)
+        data["delete_at"] = delete_at(job)
         return data
 
     def report(self, job_id: str) -> dict:

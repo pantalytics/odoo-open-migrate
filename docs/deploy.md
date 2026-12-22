@@ -22,7 +22,10 @@ for the latest main, and `:<tag>` for a release tag), built by
   PostgreSQL and its filestores (the restored copy, the working copy and a
   snapshot per hop, the filestores as hard links). The upload and the start
   are refused with `no_disk` when the jobs folder's disk has less than the
-  zip's size times 3 plus the number of hops.
+  zip's size times 3 plus the number of hops. Jobs do not pile up: each
+  one, with its zips and volumes, is removed 7 days after it was last
+  touched (at startup and then every hour; a running job waits), so the
+  disk does not fill.
 - **Outbound HTTPS** to the image registry (`mirror.gcr.io` unless
   `OOM_IMAGE_PREFIX` says otherwise), `github.com` (OpenUpgrade, apps' code),
   `pypi.org` and `files.pythonhosted.org` (OCA apps), `api.anthropic.com`
@@ -147,7 +150,7 @@ the Docker bridge's gateway (usually `172.17.0.1`): that is the address for
 `OOM_TRUSTED_PROXIES`. When the proxy runs in a container on a shared
 Docker network instead, name that network's range.
 
-The reverse proxy must pass long uploads (backups up to 20 GiB) without a
+The reverse proxy must pass long uploads (backups up to 10 GiB) without a
 body size limit or a short timeout. With a bucket the backup goes from the
 browser to the bucket and the proxy only sees small signing calls.
 

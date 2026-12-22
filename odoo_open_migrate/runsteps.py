@@ -94,7 +94,9 @@ class RunSteps:
                 self.store.save(job)
 
     def _sweep(self) -> None:
-        """At startup: remove what jobs that are not running or paused left behind."""
+        """At startup: jobs past their days go (`expiry.py`), then what jobs that are not
+        running or paused left behind."""
+        self.expire()
         for job in self.store.all():
             if job.state in KEEP_STATES:
                 continue
