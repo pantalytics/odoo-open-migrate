@@ -71,6 +71,7 @@ class DockerBase(Checkouts):
         memory: str = JOB_MEMORY,
         cpus: float = JOB_CPUS,
         runtime: str = "",
+        trial: bool = False,
     ):
         self.cache = Path(cache_dir or Path.home() / ".cache" / "odoo-open-migrate")
         self.prefix = image_prefix.rstrip("/")
@@ -80,6 +81,7 @@ class DockerBase(Checkouts):
         self.memory = memory
         self.cpus = cpus
         self.runtime = isolation.check_runtime_name(runtime)
+        self.trial = trial  # also run the hop to hops.TRIAL; no setting of `serve` sets it
         self._docker_ok = False
         self._ncpu: int | None = None
 

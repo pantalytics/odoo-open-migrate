@@ -86,7 +86,52 @@ HOP_MAKES = {
 
 # Lines that go when a hop removes the record they belong to, and that record came with
 # a module: 17.0 drops the 35 and 38 hour schedules where nothing refers to them.
-PARENTS = {"resource.calendar.attendance": ("resource.calendar", "calendar_id")}
+PARENTS = {
+    "resource.calendar.attendance": ("resource.calendar", "calendar_id"),
+    "ir.actions.server.history": ("ir.actions.server", "action_id"),
+}
+
+# Lines Odoo makes itself with a record of a module: the versions of the code of a
+# server action. The same line on a record of the customer's stays a difference.
+MADE_WITH_PARENT = {"ir.actions.server.history"}
+
+# Rows a hop takes out because the target has no such thing, and keeps in a table of its
+# own: model to that table and what the rows are (SQL on its row `t`). 20.0 has no lunch
+# lines and no titles for the two weeks (openupgrade_20, resource pre-migration).
+KEPT_ASIDE = {
+    "resource.calendar.attendance": (
+        "openupgrade_legacy_20_0_resource_calendar_attendance",
+        "t.day_period = 'lunch' OR t.display_type IS NOT NULL",
+    ),
+}
+
+# Rows a hop makes of something else: model to what of, and which rows those are (SQL on
+# the target's row `t`; through to_jsonb, as an older target has no such column).
+# 19.0 to 20.0, by the scripts in openupgrade_20.
+_SCRAP = "(to_jsonb({0}) ->> 'is_scrap')::bool AND to_jsonb({0}) ->> 'scrap_id' IS NOT NULL"
+MADE_OF = {
+    "account.account": (
+        "account.group",
+        "NOT t.active AND t.id IN "
+        "(SELECT (to_jsonb(c) ->> 'parent_id')::int FROM account_account c)",
+    ),
+    "payment.method": (
+        "payment.method, one per provider",
+        "to_jsonb(t) ->> 'provider_id' IS NOT NULL AND EXISTS "
+        "(SELECT 1 FROM payment_method o WHERE o.code = t.code AND o.id <> t.id)",
+    ),
+    "resource.calendar": (
+        "resources without one",
+        "to_jsonb(t) ->> 'calendar_type' = 'undefined' AND t.id IN "
+        "(SELECT calendar_id FROM resource_resource) "
+        "AND NOT EXISTS (SELECT 1 FROM resource_calendar_attendance a WHERE a.calendar_id = t.id)",
+    ),
+    "stock.move": ("draft stock.scrap", _SCRAP.format("t")),
+    "stock.move.line": (
+        "draft stock.scrap",
+        f"t.move_id IN (SELECT m.id FROM stock_move m WHERE {_SCRAP.format('m')})",
+    ),
+}
 
 # Models that a hop renames or merges into another, from OCA/OpenUpgrade's
 # upgrade_analysis.txt at the commits in data/*.json ("obsolete model X
@@ -130,6 +175,8 @@ MOVES = {
     "hr.candidate.skill": "hr.applicant.skill",
     "sale.order.option": "sale.order.line",  # script: sale_management post-migration
     "sale.order.template.option": "sale.order.template.line",  # script, as above
+    # 19.0 to 20.0, by a script in openupgrade_20
+    "website.base.unit": "product.base.unit",
 }
 
 # Moves that carry only some of the source's rows, so the destination's count

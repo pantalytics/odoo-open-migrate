@@ -129,6 +129,31 @@ def test_hop_command_line(docker, runner, job, tmp_path):
     assert docker.calls.index(chown[0]) < docker.calls.index(run)
 
 
+def test_a_hop_that_is_not_switched_on_is_refused(docker, runner, job):
+    with pytest.raises(RunError) as err:
+        runner.hop(job, ("19.0", "20.0"), [], [], [], True)
+    assert err.value.reason == "target_unsupported"
+    assert not docker.odoo_runs()
+
+
+def test_the_trial_hop_runs_our_scripts(docker, runner, job, tmp_path):
+    theirs = tmp_path / "ou" / "openupgrade_scripts" / "scripts" / "account" / "20.0.1.6"
+    theirs.mkdir(parents=True)
+    (theirs / "noupdate_changes.xml").write_text("<odoo/>")
+    runner.trial = True
+    runner.hop(job, ("19.0", "20.0"), [], [], [], True)
+    cmd = docker.odoo_runs()[0]["cmd"]
+    placed = job / "own_scripts"
+    assert "--upgrade-path=/own" in cmd and f"{placed}:/own:ro" in cmd
+    folder = placed / "account" / "20.0.1.6"
+    assert {f.name for f in folder.iterdir()} == {
+        "noupdate_changes.xml",
+        "pre-migration.py",
+        "post-migration.py",
+        "end-migration.py",
+    }
+
+
 def test_no_neutralize_in_production(docker, runner, job):
     runner.hop(job, ("18.0", "19.0"), [], [], [], False)
     assert fixes.NEUTRALIZE_SQL not in docker.psql_inputs()
@@ -300,7 +325,7 @@ def test_image_prefix_is_configurable(docker, tmp_path):
 
 def test_openupgrade_needs_a_pinned_commit(tmp_path):
     runner = DockerRunner(cache_dir=tmp_path)
-    for hop in (("15.0", "16.0"), ("19.0", "20.0"), ("saas~18.2", "19.0")):
+    for hop in (("15.0", "16.0"), ("20.0", "21.0"), ("saas~18.2", "19.0")):
         with pytest.raises(RunError) as err:
             runner.openupgrade(*hop)
         assert err.value.reason == "openupgrade_fetch_failed"
