@@ -133,15 +133,11 @@ Rutger 2026-12-21):
 3. **New code, only when needed.** Apps not from Odoo or OCA are listed
    (2 apps need new code). Each has Add code: upload a zip, link a GitHub
    repository (a small dialog), or leave the app out; each choice can be
-   changed. Start upgrade once each has one. Above Start, once per job, a
-   checkbox the person ticks: "I have the right to upload this backup, and I
-   am responsible for what is in it." (a draft for legal review, the owner
-   sets the words; `consent.py`). Start stays off until it is ticked, and a
-   job with no such apps comes here too for that one tick. Only the person
-   on the screen can tick it: over MCP, `migrate_start` hands the AI the
-   job's link to give them (decided 2026-12-21: "after upload a check runs,
-   and only when it passes may anything act; and the user ticks a box that
-   they are responsible").
+   changed. Start upgrade once each has one. While the backup is checked after
+   upload, Start waits (Checking your backup). There is no consent checkbox:
+   the terms of service a person accepts at sign-up cover it, and a box
+   would keep an AI from starting a job over MCP (decided 2026-12-22,
+   replacing the box of 2026-12-21; the check after upload stays).
 4. **Upgrading.** One progress bar, Step n of the hops. Silent when healthy;
    the apps that need care are folded. The page can be closed: the job is on
    the start page.

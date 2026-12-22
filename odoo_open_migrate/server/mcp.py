@@ -18,7 +18,6 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from .. import __version__
-from .. import consent as consent_mod
 from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError
 from . import fetch as fetch_mod
@@ -53,11 +52,8 @@ def _owner() -> str:
     return gate.current.get().sub
 
 
-def create_mcp(pipeline: Pipeline, *, protected: bool, base_url: str = ""):
-    """The MCP server and its Starlette app (streamable HTTP, at /mcp).
-
-    `base_url` is where the screens are: migrate_start's `consent_needed` gives the
-    person's link there (consent.py)."""
+def create_mcp(pipeline: Pipeline, *, protected: bool):
+    """The MCP server and its Starlette app (streamable HTTP, at /mcp)."""
 
     def mine(job: str) -> str:
         pipeline.mine(job, _owner())
@@ -71,13 +67,10 @@ def create_mcp(pipeline: Pipeline, *, protected: bool, base_url: str = ""):
         instructions=(
             "Upgrade an Odoo backup zip one major version at a time. Order: migrate_upload, "
             "migrate_set_target, migrate_add_code for each app that needs code, migrate_start, "
-            "then poll migrate_status. Before the first start the person confirms, once, on "
-            "the job's screen that they have the right to upload the backup and are "
-            "responsible for its contents; you cannot do that for them. After upload the "
-            "backup is checked in the background (status says checking: true); "
-            "migrate_start answers checking until that is done. When migrate_start "
-            "says consent_needed, give the person the link it names and wait until they "
-            "started it there. On needs_fix: migrate_read_log, migrate_query, "
+            "then poll migrate_status. After upload the backup is checked in the background "
+            "(status says checking: true); while it is, migrate_start answers checking, so "
+            "poll migrate_status until checking is false and start again. On needs_fix: "
+            "migrate_read_log, migrate_query, "
             "migrate_propose_fix, and migrate_approve_fix once the person says yes. "
             "On failed with retryable true: migrate_retry."
         ),
@@ -146,17 +139,10 @@ def create_mcp(pipeline: Pipeline, *, protected: bool, base_url: str = ""):
         """Start the upgrade once every app has code or is left out.
 
         target: the version you expect (for example 19.0); another is target_changed.
-        The first start needs the person's own yes on the job's screen (that they may
-        upload this backup and answer for its contents). An AI cannot give it: without
-        it this is consent_needed with the link to give the person. Once they ticked
-        the box and pressed Start there, the job runs; poll migrate_status.
+        While the backup is still checked after upload this answers checking: poll
+        migrate_status until checking is false, then start again.
         """
-        try:
-            pipeline.start(mine(job), target or None, door="mcp", sub=_owner())
-        except PipelineError as exc:
-            if exc.reason != consent_mod.NEEDED:
-                raise
-            raise ToolError(f"{exc.reason}: {consent_mod.for_ai(base_url, job)}") from None
+        pipeline.start(mine(job), target or None)
         return pipeline.view(job)
 
     @server.tool()

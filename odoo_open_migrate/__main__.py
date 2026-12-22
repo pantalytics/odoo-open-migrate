@@ -129,7 +129,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
         commit=conf.commit,
         support_url=conf.support_url,
         bucket=conf.upload_bucket,
-        base_url=f"http://{args.host}:{args.port}",
     )
     # X-Forwarded-For/-Proto count only from OOM_TRUSTED_PROXIES; links and cookies follow
     # OOM_BASE_URL either way, never a request header.

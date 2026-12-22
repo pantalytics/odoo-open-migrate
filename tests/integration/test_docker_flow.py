@@ -107,7 +107,7 @@ def test_broken_hop_fixed_after_a_yes(tmp_path):
     job = pipeline.set_target(job.id, "19.0")
     assert job.state == "ready", job.apps
     try:
-        pipeline.start(job.id, consent=True, door="screen")
+        pipeline.start(job.id)
         job = pipeline.wait(job.id, timeout=1800)
         print(f"--- first run: {job.state} at {job.hop}: {job.error and job.error.reason}")
         assert job.state == "needs_fix"

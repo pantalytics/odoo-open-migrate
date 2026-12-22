@@ -107,9 +107,7 @@ function actApp(module, path, body) {
 
 // Start says which version this tab saw; another tab may have changed it.
 function startJob(j) {
-  const body = { target: j.target };
-  if (ui.consent[j.id]) body.consent = true;
-  act("POST", `/jobs/${j.id}/start`, body, (err) => {
+  act("POST", `/jobs/${j.id}/start`, { target: j.target }, (err) => {
     if (err.reason !== "target_changed") return false;
     ui.alert = { kind: "warn", text: "The version was changed in another tab." };
     ui.busy = false; ui.jobJson = null; refresh();
@@ -121,8 +119,8 @@ async function pickTarget(target, autoStart) {
   ui.busy = true; ui.alert = null; render();
   try {
     let next = await api("POST", `/jobs/${j.id}/target`, { target });
-    // The first start waits for the person's tick above Start (consent), so no auto-start then.
-    if (autoStart && next.state === "ready" && !otherApps(next).length && !next.checking && consented(next)) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
+    // While the backup is checked after upload, no auto-start: Start waits for the check.
+    if (autoStart && next.state === "ready" && !otherApps(next).length && !next.checking) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
     ui.busy = false; ui.fresh = false; pushNext = true; setJobData(next); render();
   } catch (err) { fail(err); }
 }

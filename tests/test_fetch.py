@@ -231,7 +231,7 @@ def test_mcp_read_log_is_redacted(server):
     pipeline.set_target(job.id, "17.0")
     pipeline.add_code(job.id, "x_custom_quote", leave_out=True)
     pipeline.add_code(job.id, "x_theme", leave_out=True)
-    pipeline.start(job.id, consent=True, door="screen")
+    pipeline.start(job.id)
     pipeline.wait(job.id)
     log = pipeline.read_log(job.id)
     with open(pipeline.store.get(job.id).report["hops"][-1]["log"], "a") as out:

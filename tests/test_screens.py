@@ -174,22 +174,17 @@ def test_how_to_make_a_backup_names_three_hosts_and_links_their_guides():
     assert "filestore" in shown["text"] and "\u2014" not in shown["text"]
 
 
-def test_start_waits_for_the_consent_box():
-    text = "I have the right to upload this backup."
-    ready = job(state="ready", targets=["19.0"], consent={"given": False, "text": text})
-    shown = render(ready)[0]
-    assert text in shown["text"] and shown["checkboxes"] == [False]
-    assert "Start upgrade" in shown["disabled"]
-    shown = render(ready, ui={"consent": {"j1": True}})[0]
-    assert shown["checkboxes"] == [True] and "Start upgrade" not in shown["disabled"]
-    given = render(job(state="ready", targets=["19.0"], consent={"given": True, "text": text}))[0]
-    assert given["checkboxes"] == [] and "Start upgrade" not in given["disabled"]
+def test_a_ready_job_starts_without_a_box():
+    apps = [{"module": "x_theme", "kind": "other", "state": "left_out", "source": "", "detail": ""}]
+    shown = render(job(state="ready", targets=["19.0"], apps=apps))[0]
+    assert "Start upgrade" in shown["buttons"] and "Start upgrade" not in shown["disabled"]
+    assert "I have the right" not in shown["text"]
+    plain = render(job(state="ready", targets=["19.0"]))[0]  # no apps: the version menu starts it
+    assert "Upgrade to Odoo\xa019" in plain["buttons"] and not plain["disabled"]
 
 
 def test_while_the_backup_is_checked_nothing_starts():
-    text = "I have the right to upload this backup."
-    shown = render(job(state="ready", targets=["19.0"], checking=True,
-                       consent={"given": True, "text": text}))[0]  # fmt: skip
+    shown = render(job(state="ready", targets=["19.0"], checking=True))[0]
     assert "Checking your backup" in shown["text"] and "Start upgrade" in shown["disabled"]
     shown = render(job(state="uploaded", targets=["19.0"], checking=True))[0]
     assert "Checking your backup" in shown["text"]
