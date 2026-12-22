@@ -60,13 +60,13 @@ def refused(fn, *args, **kwargs) -> PipelineError:
 def test_a_failed_run_and_a_given_up_one_are_cleaned_up_a_paused_one_is_not(make):
     p = make(Runner(broken={"16.0 to 17.0": "pack_failed"}))
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     assert p.wait(job.id).state == "failed"
     assert p.runner.cleaned == [job.id]
 
     p = make(Runner(fail_hop="16.0 to 17.0", stubborn=True))
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     assert p.wait(job.id).state == "needs_fix"
     assert job.id not in p.runner.cleaned
     job = p.store.get(job.id)
@@ -85,7 +85,7 @@ def test_a_worker_error_is_cleaned_up(make):
 
     p = make(Broken())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     assert p.wait(job.id).error.reason == "worker_error"
     assert p.runner.cleaned == [job.id]
 
@@ -93,7 +93,7 @@ def test_a_worker_error_is_cleaned_up(make):
 def test_startup_cleans_restarted_and_finished_jobs_but_not_paused_ones(make):
     p = make(Runner(fail_hop="16.0 to 17.0"))
     paused = ready_job(p)
-    p.start(paused.id)
+    p.start(paused.id, consent=True, door="screen")
     p.wait(paused.id)
     running = ready_job(p)
     job = p.store.get(running.id)
@@ -119,7 +119,7 @@ def test_too_little_disk_refuses_the_upload_and_the_start(make, tmp_path):
     free[0] = 10**12
     job = ready_job(p)
     free[0] = 0
-    assert refused(p.start, job.id).reason == "no_disk"
+    assert refused(p.start, job.id, consent=True, door="screen").reason == "no_disk"
     assert p.store.get(job.id).state == "ready"
 
 
@@ -129,7 +129,7 @@ def test_too_little_disk_refuses_the_upload_and_the_start(make, tmp_path):
 def test_approve_takes_only_a_pending_fix_of_the_hop_and_not_while_the_ai_looks(make):
     p = make(Runner(fail_hop="16.0 to 17.0"), Agent())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     recipe = p.store.recipe(job.id)
     left_out = next(f for f in recipe.fixes if f.by == "person")
@@ -153,7 +153,7 @@ def test_approve_takes_only_a_pending_fix_of_the_hop_and_not_while_the_ai_looks(
 def test_approvals_say_who_said_yes_and_through_which_door(make):
     p = make(Runner(fail_hop="16.0 to 17.0"), Agent())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     fix = p.view(job.id)["proposal"]
     p.approve(job.id, fix["id"], door="mcp", sub="person-1")
@@ -172,7 +172,7 @@ def test_a_proposal_for_a_failure_the_job_left_behind_is_dropped(make):
 
     p = make(Runner(fail_hop="16.0 to 17.0"), Late())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert p.view(job.id)["proposal"] is None
     assert job.ai_cost_eur == Agent.COST  # what it spent is still counted
@@ -197,7 +197,7 @@ def test_an_uninstall_that_needs_an_earlier_fix_gets_it_first(make):
 
     p = make(NeedsSql(), Agent())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     assert p.wait(job.id).state == "needs_fix"
     proposal = p.view(job.id)["proposal"]
     assert proposal["kind"] == "sql"
@@ -216,7 +216,7 @@ def test_start_refuses_a_target_the_job_no_longer_has(make):
     job = ready_job(p)
     exc = refused(p.start, job.id, "18.0")
     assert (exc.reason, exc.status) == ("target_changed", 409)
-    assert p.start(job.id, "19").state == "running"
+    assert p.start(job.id, "19", consent=True, door="screen").state == "running"
     assert p.wait(job.id).state == "done"
 
 
@@ -251,7 +251,7 @@ def test_the_proposal_runs_without_holding_the_run_lock(make):
 
     p = make(Runner(fail_hop="16.0 to 17.0"), Checks())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     assert free == [True]
 
@@ -273,18 +273,18 @@ def test_a_retryable_failure_before_any_hop_goes_back_to_ready(make, monkeypatch
     monkeypatch.setattr(oca, "fetch", flaky)
     p = make()
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert (job.state, p.view(job.id)["retryable"]) == ("failed", True)
     assert p.retry(job.id).state == "ready"
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     assert p.wait(job.id).state == "done"
 
 
 def test_a_retryable_failure_after_a_hop_goes_on_from_the_last_snapshot(make):
     p = make(Runner(broken={"17.0 to 18.0": "docker_failed"}))
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert (job.state, job.error.reason, job.done_hops) == (
         "failed",
@@ -301,7 +301,7 @@ def test_a_retryable_failure_after_a_hop_goes_on_from_the_last_snapshot(make):
 def test_a_failure_a_retry_cannot_cure_is_refused(make):
     p = make(Runner(broken={"16.0 to 17.0": "pack_failed"}))
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     assert p.view(job.id)["retryable"] is False
     assert refused(p.retry, job.id).reason == "not_retryable"
@@ -320,7 +320,7 @@ def test_a_run_past_eight_hours_stops_with_too_long(make):
 
     p = make(clock=clock)
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     job = p.wait(job.id)
     assert (job.state, job.error.reason) == ("failed", "too_long")
     assert "8 hours" in job.error.detail
@@ -338,7 +338,7 @@ def test_query_uses_the_shared_rule_caps_rows_and_cells_and_waits_for_the_run(ma
 
     p = make(Rows(fail_hop="16.0 to 17.0"))
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     rows = p.query(job.id, "work", "-- look\nSELECT id, note FROM res_partner;")
     assert len(rows) == 20
@@ -369,6 +369,6 @@ def test_a_failing_query_is_a_named_refusal(make):
 def test_the_fake_agent_that_answers_text_only_still_chats(make):
     p = make(Runner(fail_hop="16.0 to 17.0"), FakeAgent())
     job = ready_job(p)
-    p.start(job.id)
+    p.start(job.id, consent=True, door="screen")
     p.wait(job.id)
     assert "x_old_ref" in p.chat(job.id, "Why?")

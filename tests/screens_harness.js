@@ -21,6 +21,8 @@ function walk(n, out) {
   if (!(n instanceof El)) return out;
   if (n.tag === "a") out.links.push({ text: text(n).trim(), href: n.attrs.href });
   if (n.tag === "button") out.buttons.push(text(n).trim());
+  if (n.tag === "button" && n.attrs["aria-disabled"] === "true") out.disabled.push(text(n).trim());
+  if (n.tag === "input" && n.attrs.type === "checkbox") out.checkboxes.push("checked" in n.attrs);
   n.kids.forEach((k) => walk(k, out));
   return out;
 }
@@ -37,7 +39,7 @@ vm.runInContext("var fetched = 0; function render() {} function cancelUpload() {
   if (input.call) {
     const root = new El("root");
     root.append(...[vm.runInContext(input.call, ctx)].flat().filter((n) => n != null));
-    out.push({ screen: input.call, text: text(root).replace(/\s+/g, " "), ...walk(root, { links: [], buttons: [] }), hidden: root.kids.filter((n) => "hidden" in n.attrs).length });
+    out.push({ screen: input.call, text: text(root).replace(/\s+/g, " "), ...walk(root, { links: [], buttons: [], disabled: [], checkboxes: [] }), hidden: root.kids.filter((n) => "hidden" in n.attrs).length });
   }
   for (const job of input.jobs) {
     ctx.job = job;
@@ -46,7 +48,7 @@ vm.runInContext("var fetched = 0; function render() {} function cancelUpload() {
     const [name, nodes] = vm.runInContext("screen(job)", ctx);
     const root = new El("root");
     root.append(...[nodes].flat().filter((n) => n != null));
-    out.push({ screen: name, text: text(root).replace(/\s+/g, " "), ...walk(root, { links: [], buttons: [] }) });
+    out.push({ screen: name, text: text(root).replace(/\s+/g, " "), ...walk(root, { links: [], buttons: [], disabled: [], checkboxes: [] }) });
   }
   process.stdout.write(JSON.stringify(out));
 })();

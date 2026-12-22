@@ -67,6 +67,7 @@ def create_app(
     commit: str | None = None,
     support_url: str | None = None,
     bucket: Bucket | None = None,
+    base_url: str = "",
 ) -> FastAPI:
     """The worker's app: signed in through `oidc` (discovered), or local without it.
 
@@ -74,8 +75,11 @@ def create_app(
     `support_url` where a person gets help, for the screens (`/api/health`).
     `bucket` is where the browser uploads a backup (`bucket_upload.py`); without
     it the multipart upload at `POST /api/jobs` is the only way in.
+    `base_url` is where the screens are without OIDC (with it, `OOM_BASE_URL`): the
+    link an AI hands the person to give their consent (consent.py).
     """
-    mcp_server, mcp_app = create_mcp(pipeline, protected=oidc is not None)
+    base = oidc.settings.base if oidc else base_url
+    mcp_server, mcp_app = create_mcp(pipeline, protected=oidc is not None, base_url=base)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -106,8 +110,22 @@ def create_app(
         return error(422, "bad_request", f"{where}: {first.get('msg', 'invalid')}")
 
     def door(request: Request) -> str:
-        """Who said yes, for the approvals: a bearer token is the API, else the screens."""
+        """Who said yes, for the approvals and the consent: a bearer token is the API,
+        else the screens (a signed-in session, or local use)."""
         return "api" if request.headers.get("authorization") else "screen"
+
+    def consent_door(request: Request) -> str:
+        """Who may say yes for the person: in local mode "local"; with OIDC only the
+        signed-in screen ("screen"): a session (no bearer token), a JSON body and the
+        site's own Origin, which a browser sets and a page elsewhere cannot."""
+        if oidc is None:
+            return "local"
+        if request.headers.get("authorization"):
+            return "api"
+        kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if kind != "application/json" or request.headers.get("origin") != oidc.settings.origin:
+            return "unverified"
+        return "screen"
 
     @app.get("/api/health")
     def health():
@@ -203,7 +221,18 @@ def create_app(
         await run_in_threadpool(mine, request, job_id)
         data = await body_json(request, empty_ok=True)
         want = data.get("target")
-        await run_in_threadpool(pipeline.start, job_id, str(want) if want else None)
+        yes = data.get("consent") is True
+        who = gate.who(request).sub
+        await run_in_threadpool(
+            functools.partial(
+                pipeline.start,
+                job_id,
+                str(want) if want else None,
+                consent=yes,
+                door=consent_door(request),
+                sub=who,
+            )
+        )
         return await run_in_threadpool(pipeline.view, job_id)
 
     @app.post("/api/jobs/{job_id}/retry")

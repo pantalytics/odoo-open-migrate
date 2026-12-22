@@ -20,11 +20,13 @@ from pathlib import Path
 from typing import BinaryIO
 
 from . import backup as backup_mod
+from . import consent as consent_mod
 from . import hops as hops_mod
 from . import modules as modules_mod
 from . import sources as sources_mod
 from .agent import MAX_ROWS, capped
 from .agentsteps import AgentSteps, ai_working
+from .checksteps import MAX_CHECKS, CheckSteps, checking
 from .job import Error, Job, JobStore, NoJob, PipelineError, now
 from .recipe import BadFix, Fix
 from .runner import RunError, Runner, logtail, readonly
@@ -49,7 +51,7 @@ def _series(target: str) -> str:
         return str(target)
 
 
-class Pipeline(UploadSteps, RunSteps, AgentSteps):
+class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps):
     def __init__(self, store: JobStore, runner: Runner, agent=None, *, clock=wall_clock):
         self.store = store
         self.runner = runner
@@ -60,6 +62,8 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
         self._run_lock = threading.Lock()  # one run per worker
         self._threads: dict[str, threading.Thread] = {}
         self._uploading: dict[str, str] = {}  # job id -> owner, while the zip comes in
+        self._check_slots = threading.BoundedSemaphore(MAX_CHECKS)  # checks at a time
+        self._checks: dict[str, threading.Thread] = {}  # job id -> its check, running
         self._recover()
 
     def _recover(self) -> None:
@@ -84,6 +88,7 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
                 )
             self.store.save(job)
         self._sweep()
+        self._resume_checks()
 
     # -- helpers ---------------------------------------------------------
 
@@ -135,6 +140,8 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
         data["targets"] = [f"{t}.0" for t in hops_mod.targets(int(major[1]))] if open_ else []
         reason = job.error.reason if job.error else ""
         data["retryable"] = job.state == "failed" and reason in RETRYABLE
+        data["checking"] = checking(job)
+        data["consent"] = {"given": consent_mod.given(job), "text": consent_mod.TEXT}
         return data
 
     def report(self, job_id: str) -> dict:
@@ -247,10 +254,23 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
 
     # -- 4. run ----------------------------------------------------------------
 
-    def start(self, job_id: str, target: str | None = None) -> Job:
-        """Start the run. `target` is the version the screen showed; another is refused."""
+    def start(
+        self,
+        job_id: str,
+        target: str | None = None,
+        *,
+        consent: bool = False,
+        door: str = "api",
+        sub: str = "local",
+    ) -> Job:
+        """Start the run. `target` is the version the screen showed; another is refused.
+
+        The check after upload must have passed (`check_not_passed`), and the person's
+        yes be on the job or given now on the screen (`consent`, `door`, `sub`; consent.py).
+        """
         with self.lock(job_id):
             job = self._job(job_id, "ready")
+            self._require_check(job)
             if not job.hops:
                 raise PipelineError("no_target", "pick the target version first")
             if target is not None and _series(target) != job.target:
@@ -259,6 +279,7 @@ class Pipeline(UploadSteps, RunSteps, AgentSteps):
                     f"This job now goes to {odoo(job.target)}, not {odoo(_series(target))}. "
                     "Reload to see it.",
                 )
+            consent_mod.take(job, consent, door, sub)
             size = (self.job_dir(job_id) / "backup.zip").stat().st_size
             self._disk(size * (DISK_FACTOR + len(job.hops)))
             self._leave_out_fixes(job)

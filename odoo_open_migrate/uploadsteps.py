@@ -142,6 +142,8 @@ class UploadSteps:
             owner=owner,
         )
         stop = refusal(b)
+        if not stop:
+            self._queue_check(job)  # dump.sql through the filter, in the background
         if stop:
             job.state = "failed"
             job.error = Error(*stop)
@@ -150,6 +152,8 @@ class UploadSteps:
         self.store.save(job)
         with self._locks_guard:
             self._uploading.pop(job_id, None)
+        if not stop:
+            self._spawn_check(job_id)
         return job
 
     # -- remove ------------------------------------------------------------

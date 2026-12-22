@@ -252,7 +252,7 @@ clock in all, the time waiting in `needs_fix` not counted
 
 A failure a retry can cure (`oca_fetch_failed`, `openupgrade_fetch_failed`,
 `image_pull_failed`, `docker_failed`, `worker_restarted`, `snapshot_failed`,
-`restore_failed`) has `retryable: true` on the job, and
+`restore_failed`, `check_timed_out`) has `retryable: true` on the job, and
 `POST /api/jobs/{id}/retry` takes it: back to `ready` (start again), or,
 when a hop had passed and the worker did not restart since, `running`
 again from where it broke (`report.snapshots_kept` says how: `snapshot`
@@ -267,6 +267,50 @@ marked found has no code folder on the worker).
 Backups v1 does not upgrade end `failed` at upload, with the sentence in
 `error.detail`: `enterprise_not_yet`, `saas_series`, `too_old`, `too_new`,
 `no_filestore`.
+
+**The check after upload.** Before anything can act on a backup, its
+`dump.sql` is read through the restore's own filter (`runner/dumpguard.py`)
+as a dry run: streamed to its end, no psql and no container (`precheck.py`).
+It runs in the background (`checksteps.py`), at most 2 at a time on a
+worker: the upload (multipart, bucket, `migrate_upload`) answers as soon as
+the zip is stored and read, with `report.check` `{"ok": null, "busy": true,
+"started_at"}` and `"checking": true` on the job, and the screen says
+"Checking your backup". It ends `{"ok": true, "checked_at"}`, or the job
+`failed` with the filter's own word and `report.check` `{"ok": false,
+"reason", "checked_at"}`, its zip removed: `dump_meta_command` (a psql
+command such as `\!`), `dump_bad_copy` (a COPY that is not pg_dump's `COPY
+... FROM stdin;`, for example `TO PROGRAM`), `extension_not_allowed`,
+`dump_custom_format`, `dump_unreadable` (a line over 8 MiB outside table
+data, a damaged entry, or an error the filter did not name). The bound is
+the restore's own, 8 hours: past it the job is `failed` with
+`check_timed_out`, which keeps the zip and is retryable (`retry` checks
+again). A job removed while it is checked stops its check. A check a
+restart cut off begins again at startup.
+
+Start refuses while the check runs (`409 checking`), and refuses a job
+whose check failed (`409 check_not_passed`). A job made before the check
+existed has no `report.check`: its start begins the check and answers
+`checking`; start again once `checking` is false. The isolation of the
+restore (the filter again, psql's restricted mode, a non-superuser owner,
+gVisor) stays the boundary; this gate is in front of it.
+
+**Consent before the first start.** A job does not start until the person
+confirmed, once per job, the sentence in the job's `consent.text` (a draft
+for legal review: "I have the right to upload this backup, and I am
+responsible for what is in it."). The screen shows it as a checkbox above
+Start; Start stays disabled until it is ticked, and its request carries
+`{"consent": true}`. It is recorded as `report.consent`: `{"text", "sub",
+"door", "at"}`, and no later start or retry of the job asks again.
+
+Who may record it: with OIDC only the signed-in screen (`door` `screen`):
+a session cookie, no bearer token, a JSON body (`Content-Type:
+application/json`) and an `Origin` header equal to `OOM_BASE_URL`'s origin;
+a missing Origin is refused for this. A bearer token (the API, MCP) never
+can. In local mode (no OIDC, loopback only, for self-hosters) nothing tells
+a person from a script on the same machine, so it is recorded with `door`
+`local`. Refusals, both `consent_needed`: `409` without `{"consent": true}`
+("Tick the box above Start on this job's screen first."), `403` when the
+request may not record it.
 
 ### Routes
 
@@ -285,7 +329,7 @@ Backups v1 does not upgrade end `failed` at upload, with the sentence in
 | `DELETE /api/jobs/{id}` | | `{"job": "<id>", "deleted": true}`: the job's containers and volumes and its folder (backup, copies, logs, result) are gone. Not while `running` or while the AI looks or chats (`409 wrong_state`) |
 | `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
 | `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
-| `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed` |
+| `POST /api/jobs/{id}/start` | `{"target": "19.0", "consent": true}`, both optional: the target the screen showed, and the person's tick (see "Consent before the first start") | the job, `running`; another target than the job's is `target_changed`; `checking`, `check_not_passed`, `consent_needed` as above |
 | `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states) |
 | `POST /api/jobs/{id}/fixes/{fix}/approve` | | the job, `running`: the fix joins the recipe and the hop runs again from its snapshot |
 | `POST /api/jobs/{id}/fixes/{fix}/reject` | | the job, still `needs_fix`; the proposal is gone |
@@ -311,11 +355,15 @@ The job, as `GET /api/jobs/{id}` answers it:
   "report": {"not_analysed": [], "hops": [{"hop": "16.0 to 17.0", "ok": true, "seconds": 812.4, "log": "<path>"}],
              "agent": {"busy": false, "calls": [{"tool": "query", "sql": "SELECT ...", "is_error": false}]},
              "approvals": [{"fix": "a1b2c3d4", "door": "screen", "sub": "<sub>", "at": "<iso time>"}],
+             "check": {"ok": true, "checked_at": "<iso time>"},
+             "consent": {"text": "<the sentence ticked>", "sub": "<sub>", "door": "screen" or "local", "at": "<iso time>"},
              "run_seconds": 1624.8, "checks": [{"n": 7, "name": "...", "ok": true, "detail": ""}]},
   "chat": [{"role": "person", "text": "..."}, {"role": "ai", "text": "..."}],
   "proposal": {"id": "a1b2c3d4", "hop": "17.0 to 18.0", "when": "pre", "kind": "sql",
                "body": "...", "why": "...", "by": "agent", "approved": false},
   "fixes": [], "ai": true, "targets": ["19.0", "18.0", "17.0"], "retryable": false,
+  "checking": false,
+  "consent": {"given": true, "text": "I have the right to upload this backup, and I am responsible for what is in it."},
   "ai_cost_eur": 0.0, "created_at": "...", "updated_at": "..."
 }
 ```
@@ -398,7 +446,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
-| `migrate_start` | `job`, `target` (optional, the version expected) | `.../start` |
+| `migrate_start` | `job`, `target` (optional, the version expected) | `.../start`. While the backup is checked it is `checking` (poll `migrate_status` until `checking` is false). It cannot give the person's consent: without one recorded it is `consent_needed` with a sentence that names the job's screen link (`OOM_BASE_URL` + `/#job=<id>`), where the person ticks the box and presses Start; the AI hands them the link. Once recorded (and on every later start) it starts as before |
 | `migrate_retry` | `job` | `.../retry` |
 | `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log, redacted line by line (quoted values out, names kept) |
 | `migrate_query` | `job`, `sql`, `db` (`work` or `ref`) | one read-only `SELECT` or `WITH` statement, the same rule as the AI's (`runner/readonly.py`); at most 20 rows, each value cut at 200 characters; not while `running` |
@@ -507,3 +555,13 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Send anything anywhere but the two links and, for Enterprise, Odoo's
   upgrade platform (`upgrade.odoo.com`), which Odoo's own script talks to.
 - Keep anything once the server is destroyed.
+
+## Contract changes
+
+- 2026-12-22, the check after upload and consent: new reasons
+  `checking`, `check_not_passed`, `check_timed_out` (retryable) and
+  `consent_needed`, the start body's `consent`, `report.check`,
+  `report.consent` and the job's `checking` and `consent`. The MCP tools
+  are the same; `migrate_start` gains the refusal `consent_needed`. No
+  platform change follows: MCP Pro forwards `migrate_*` as they are, and the
+  AI passes the tool's sentence (with the link) on to the person.

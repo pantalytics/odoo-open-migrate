@@ -54,6 +54,9 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/agentsteps.py` | The pipeline's agent steps: its proposal and the chat, with its cost and turns copied onto the saved job |
 | `odoo_open_migrate/uploadsteps.py` | The upload (a zip in, read, a job made; at most 3 open jobs a person) and removing a job |
 | `odoo_open_migrate/pipeline.py` | The orchestration: upload, target, code per app, the run in a thread, pause on a failed hop, the agent's proposal, approve and rerun from the hop's snapshot, pack |
+| `odoo_open_migrate/precheck.py` | The check after upload: dump.sql through the restore's filter as a dry run (no psql, no container); `report.check`, `check_not_passed` |
+| `odoo_open_migrate/checksteps.py` | The check after upload in the background: at most 2 at a time, `report.check` busy then ok or the job failed; started on start for a job from before it, again at startup and on retry of `check_timed_out` |
+| `odoo_open_migrate/consent.py` | The person's yes before the first start, once per job, from the signed-in screen only (session, JSON, own Origin), `local` in local mode (`report.consent`, `consent_needed`); its text is a draft for legal review |
 | `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
 | `odoo_open_migrate/serveconf.py` | `serve`'s settings besides OIDC: cache folder, image prefix, AI cap, trusted proxies, the image's commit; a named reason for a value that does not fit |
