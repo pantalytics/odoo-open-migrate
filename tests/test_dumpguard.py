@@ -181,6 +181,27 @@ EXT = "CREATE EXTENSION IF NOT EXISTS {} WITH SCHEMA {};\n"
 NOTE = "COMMENT ON EXTENSION {} IS 'x';\n"
 
 
+def test_the_setting_postgresql_16_does_not_know_is_taken_out():
+    preamble = b"SET lock_timeout = 0;\n%sSET row_security = off;\n"
+    for end in (b"\n", b"\r\n"):
+        out = run(preamble % (b"SET transaction_timeout = 0;" + end))
+        assert out.endswith(preamble % b"\n")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"SET transaction_timeout = 5;\n",
+        b"COPY public.t (a) FROM stdin;\nSET transaction_timeout = 0;\n\\.\n",
+        b"CREATE FUNCTION f() RETURNS void AS $$\nSET transaction_timeout = 0;\n$$ LANGUAGE sql;\n",
+        b"COMMENT ON TABLE t IS '\nSET transaction_timeout = 0;\n';\n",
+    ],
+    ids=["another value", "table data", "function body", "string"],
+)
+def test_that_setting_anywhere_else_passes_untouched(data):
+    assert run(data).endswith(data)
+
+
 def guarded(data: bytes, made=frozenset()) -> bytes:
     guard, out = GuardedDump(io.BytesIO(data), KEY, made), b""
     while part := guard.read(1 << 20):

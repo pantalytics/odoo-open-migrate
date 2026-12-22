@@ -20,7 +20,8 @@ Three layers, the first two here (docs/spikes/restore_isolation.md):
    on its line; any other COPY (`TO PROGRAM`, `FROM PROGRAM`, a server
    file) is `dump_bad_copy`. Data lines (between that header and the `\\.`
    line) pass untouched. Extensions: see `TRUSTED`, `MADE_BY_ADMIN` and
-   `ALWAYS_THERE`; any other is `extension_not_allowed`.
+   `ALWAYS_THERE`; any other is `extension_not_allowed`. The setting
+   `NEWER_SETTING` is taken out too.
 2. **psql's own restricted mode.** The stream starts with `\\restrict
    <random key>`: from there psql refuses every meta-command but
    `\\unrestrict` with that key, whatever this filter missed (a
@@ -96,6 +97,9 @@ _CREATE_EXT = re.compile(rb"CREATE\s+EXTENSION\b", re.I)
 _COMMENT_EXT = re.compile(rb"COMMENT\s+ON\s+EXTENSION\b", re.I)
 _SCS = b"standard_conforming_strings"
 _SCS_ON = b"SET standard_conforming_strings = on;"
+# pg_dump 17's preamble; PostgreSQL 16 does not know the setting and stops the restore.
+# 0 is "no limit", the default, so nothing is lost. Any other value is left to fail.
+NEWER_SETTING = b"SET transaction_timeout = 0;"
 PRESCAN = 16 * 1024**2  # pg_dump writes extensions before any table
 SENTENCE = (
     "dump.sql holds a psql command ({what}), which a backup made by Odoo or pg_dump "
@@ -180,6 +184,9 @@ class GuardedDump:
             word = word.lower()
             if word == b"copy":
                 return self._copy(line, col)
+            if word == b"set" and col == 0 and line.rstrip(b"\r\n") == NEWER_SETTING:
+                self._sql.reset()
+                return b"\n"
             if word == b"create" and _CREATE_EXT.match(line, col):
                 return self._extension(line, col, _EXT)
             if word == b"comment" and _COMMENT_EXT.match(line, col):
