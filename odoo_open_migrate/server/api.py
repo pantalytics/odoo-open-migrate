@@ -114,6 +114,19 @@ def create_app(
         else the screens (a signed-in session, or local use)."""
         return "api" if request.headers.get("authorization") else "screen"
 
+    def consent_door(request: Request) -> str:
+        """Who may say yes for the person: in local mode "local"; with OIDC only the
+        signed-in screen ("screen"): a session (no bearer token), a JSON body and the
+        site's own Origin, which a browser sets and a page elsewhere cannot."""
+        if oidc is None:
+            return "local"
+        if request.headers.get("authorization"):
+            return "api"
+        kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if kind != "application/json" or request.headers.get("origin") != oidc.settings.origin:
+            return "unverified"
+        return "screen"
+
     @app.get("/api/health")
     def health():
         return {
@@ -216,7 +229,7 @@ def create_app(
                 job_id,
                 str(want) if want else None,
                 consent=yes,
-                door=door(request),
+                door=consent_door(request),
                 sub=who,
             )
         )

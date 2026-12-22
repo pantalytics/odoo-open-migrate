@@ -117,7 +117,9 @@ Rutger 2026-12-21):
    as multipart, as before (API.md, "Uploads through a bucket").
    Once the zip is in, a check runs before anything can act on it: the
    backup is read, and `dump.sql` goes through the restore's own filter as
-   a dry run, with no database and no container (`precheck.py`). A dump
+   a dry run, with no database and no container (`precheck.py`), in the
+   background (the screen says Checking your backup), within the
+   restore's own 8 hours. A dump
    with a psql command, a COPY to or from a program or an extension we do
    not install is refused there, with the filter's own word, instead of in
    the first hop. The restore's isolation stays the real boundary.

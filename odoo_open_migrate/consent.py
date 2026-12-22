@@ -5,7 +5,10 @@ who uploaded it confirms `TEXT` with a checkbox above Start. It is recorded
 on the job as `report.consent` (`text`, `sub`, `door`, `at`) and asked for
 again on no later start or retry of that job.
 
-Only a signed-in screen session may record it (`door` "screen"). A bearer
+Only a signed-in screen session may record it (`door` "screen": the API
+checks the session, a JSON body and the site's own Origin). In local mode
+(no OIDC, loopback only, for self-hosters) nothing tells a person from a
+script on the same machine, so it is recorded as `door` "local". A bearer
 token is the API or an AI over MCP, and an AI cannot say yes for the person:
 its start without a recorded consent is refused `consent_needed`, and the
 MCP tool hands back the job's screen link where the person ticks the box.
@@ -18,6 +21,7 @@ from .job import Job, PipelineError, now
 # Draft for legal review: the owner sets the final words.
 TEXT = "I have the right to upload this backup, and I am responsible for what is in it."
 NEEDED = "consent_needed"
+DOORS = ("screen", "local")  # who may record it: the signed-in screen, or local use
 TICK_FIRST = "Tick the box above Start on this job's screen first."
 SCREEN_ONLY = (
     "This needs the person's own tick on the job's screen, which an API call cannot give. "
@@ -36,7 +40,7 @@ def take(job: Job, consent: bool, door: str, sub: str) -> None:
         return
     if not consent:
         raise PipelineError(NEEDED, TICK_FIRST, 409)
-    if door != "screen":
+    if door not in DOORS:
         raise PipelineError(NEEDED, SCREEN_ONLY, 403)
     job.report["consent"] = {"text": TEXT, "sub": sub, "door": door, "at": now()}
 

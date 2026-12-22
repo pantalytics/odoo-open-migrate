@@ -42,6 +42,7 @@ RETRYABLE = frozenset(
         "worker_restarted",
         "snapshot_failed",
         "restore_failed",
+        "check_timed_out",  # the check after upload (checksteps.py): checked again
     }
 )
 # How a retry goes on, by the step that broke: take the snapshot the run could not
@@ -125,6 +126,11 @@ class RunSteps:
                 raise PipelineError(
                     "not_retryable", "This failure does not go away by trying again."
                 )
+            if reason == "check_timed_out":
+                self._check_again(job)
+                self.store.save(job)
+                self._spawn_check(job_id)
+                return job
             how = job.report.pop("snapshots_kept", None)
             kept = how in RESUME.values() and bool(job.done_hops)
             job.error = None

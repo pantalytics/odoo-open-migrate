@@ -78,7 +78,13 @@ def test_the_check_has_a_time_limit(tmp_path):
     ticks = iter(range(0, 10**9, precheck.MAX_SECONDS + 1))
     with pytest.raises(RunError) as exc:
         precheck.scan(path, clock=lambda: next(ticks))
-    assert exc.value.reason == "dump_unreadable" and "minutes" in exc.value.detail
+    assert exc.value.reason == "check_timed_out" and "8 hours" in exc.value.detail
+
+
+def test_the_checks_bound_is_the_restores():
+    from odoo_open_migrate.runner.docker import RESTORE_TIMEOUT
+
+    assert precheck.MAX_SECONDS == RESTORE_TIMEOUT
 
 
 def test_upload_records_the_check(pipeline):
@@ -98,10 +104,23 @@ def test_a_malicious_dump_is_refused_at_upload_before_any_container(pipeline):
     assert not (pipeline.job_dir(job.id) / "backup.zip").exists()
 
 
-def test_start_refuses_a_job_whose_check_did_not_pass(pipeline):
+def test_a_job_from_before_the_check_is_checked_on_start(pipeline):
     jid = ready(pipeline)
     job = pipeline.store.get(jid)
-    del job.report["check"]  # a job from before the check, say
+    del job.report["check"]  # a job made before the check existed
+    pipeline.store.save(job)
+    with pytest.raises(PipelineError) as exc:
+        pipeline.start(jid, consent=True, door="screen")
+    assert exc.value.reason == "checking"
+    assert pipeline.wait_check(jid).report["check"]["ok"] is True
+    pipeline.start(jid, consent=True, door="screen")
+    assert pipeline.wait(jid).state == "done"
+
+
+def test_start_refuses_a_job_whose_check_failed(pipeline):
+    jid = ready(pipeline)
+    job = pipeline.store.get(jid)
+    job.report["check"] = {"ok": False, "reason": "dump_bad_copy", "checked_at": "x"}
     pipeline.store.save(job)
     with pytest.raises(PipelineError) as exc:
         pipeline.start(jid, consent=True, door="screen")
@@ -166,7 +185,7 @@ def test_local_screen_start_needs_the_box(pipeline):
         assert r.json()["reason"] == "consent_needed"  # only true counts
         r = c.post(f"/api/jobs/{jid}/start", json={"target": "19.0", "consent": True})
         assert r.status_code == 200, r.text
-        assert r.json()["report"]["consent"]["door"] == "screen"
+        assert r.json()["report"]["consent"]["door"] == "local"  # a script, as far as we know
 
 
 def test_mcp_start_without_consent_gives_the_persons_link(pipeline):
@@ -208,7 +227,147 @@ def test_a_bearer_cannot_consent_a_signed_in_screen_can(oidc_client, pipeline, i
     assert result["isError"] and f"{BASE}/#job={jid}" in result["content"][0]["text"]
     assert "consent" not in pipeline.store.get(jid).report
 
-    r = oidc_client.post(f"/api/jobs/{jid}/start", json={"consent": True})  # the session
+    r = oidc_client.post(f"/api/jobs/{jid}/start", json={"consent": True})  # no Origin
+    assert (r.status_code, r.json()["reason"]) == (403, "consent_needed")
+    evil = {"Origin": "https://evil.example.org"}  # the gate refuses it first
+    r = oidc_client.post(f"/api/jobs/{jid}/start", json={"consent": True}, headers=evil)
+    assert (r.status_code, r.json()["reason"]) == (403, "bad_origin")
+    r = oidc_client.post(
+        f"/api/jobs/{jid}/start",
+        content=b'{"consent": true}',
+        headers={"Origin": BASE, "Content-Type": "text/plain"},
+    )
+    assert (r.status_code, r.json()["reason"]) == (403, "consent_needed")  # not JSON
+    r = oidc_client.post(f"/api/jobs/{jid}/start", json={"consent": True}, headers={"Origin": BASE})
     assert r.status_code == 200, r.text
     given = pipeline.store.get(jid).report["consent"]
     assert (given["sub"], given["door"]) == (sub, "screen")
+
+
+# -- the check in the background -------------------------------------------------------
+
+
+@pytest.fixture
+def held(monkeypatch):
+    """precheck.scan held until `go` is set; `inside` counts the scans running at once."""
+    import threading
+
+    state = {"now": 0, "most": 0, "go": threading.Event(), "lock": threading.Lock()}
+    real = precheck.scan
+
+    def scan(path, clock=None, stop=lambda: False):
+        with state["lock"]:
+            state["now"] += 1
+            state["most"] = max(state["most"], state["now"])
+        try:
+            state["go"].wait(10)
+            return real(path, stop=stop)
+        finally:
+            with state["lock"]:
+                state["now"] -= 1
+
+    monkeypatch.setattr(precheck, "scan", scan)
+    return state
+
+
+@pytest.mark.async_check
+def test_upload_returns_at_once_and_the_check_runs_after(pipeline, held):
+    job = pipeline.upload("acme.zip", zip_with(GENUINE))
+    assert job.state == "uploaded" and job.report["check"]["busy"] is True
+    assert pipeline.view(job.id)["checking"] is True
+    assert pipeline._uploading == {}
+    pipeline.set_target(job.id, "19.0")
+    for module in ("x_theme", "x_custom_quote"):
+        pipeline.add_code(job.id, module, leave_out=True)
+    with pytest.raises(PipelineError) as exc:
+        pipeline.start(job.id, consent=True, door="screen")
+    assert exc.value.reason == "checking"
+    held["go"].set()
+    job = pipeline.wait_check(job.id)
+    assert job.report["check"]["ok"] is True and pipeline.view(job.id)["checking"] is False
+    assert job.state == "ready"
+
+
+@pytest.mark.async_check
+def test_at_most_two_checks_run_at_once(tmp_path, monkeypatch, held):
+    install(monkeypatch)
+    pipelines = Pipeline(JobStore(tmp_path / "jobs"), FakeRunner(), Agent())
+    pipelines.max_open_jobs = 10
+    ids = [pipelines.upload("a.zip", zip_with(GENUINE), f"p{i}").id for i in range(4)]
+    import time
+
+    time.sleep(0.3)
+    assert held["most"] == 2
+    held["go"].set()
+    assert all(pipelines.wait_check(i).report["check"]["ok"] for i in ids)
+
+
+@pytest.mark.async_check
+def test_mcp_upload_answers_while_the_check_runs(pipeline, held):
+    import base64
+
+    server, _app = create_mcp(pipeline, protected=False)
+    data = base64.b64encode(zip_with(GENUINE)).decode()
+    result = call(server, "migrate_upload", data_base64=data)
+    job = json.loads(result.content[0].text)
+    assert job["checking"] is True
+    held["go"].set()
+    assert pipeline.wait_check(job["id"]).report["check"]["ok"] is True
+
+
+@pytest.mark.async_check
+def test_an_unexpected_error_in_the_check_fails_the_job_cleanly(pipeline, monkeypatch, caplog):
+    def broken(*_a, **_k):
+        raise ValueError("secret detail")
+
+    monkeypatch.setattr(precheck, "scan", broken)
+    job = pipeline.wait_check(pipeline.upload("acme.zip", zip_with(GENUINE)).id)
+    assert (job.state, job.error.reason) == ("failed", "dump_unreadable")
+    assert job.report["check"]["ok"] is False
+    assert not (pipeline.job_dir(job.id) / "backup.zip").exists()
+    assert pipeline._uploading == {} and pipeline._checks == {}
+    assert "ValueError" in caplog.text and "secret detail" not in caplog.text
+
+
+@pytest.mark.async_check
+def test_a_timed_out_check_keeps_the_zip_and_retry_checks_again(pipeline, monkeypatch):
+    real = precheck.scan
+
+    def slow(*_a, **_k):
+        raise RunError(precheck.TIMED_OUT, "took too long")
+
+    monkeypatch.setattr(precheck, "scan", slow)
+    job = pipeline.wait_check(pipeline.upload("acme.zip", zip_with(GENUINE)).id)
+    assert (job.state, job.error.reason) == ("failed", "check_timed_out")
+    assert (pipeline.job_dir(job.id) / "backup.zip").exists()
+    assert pipeline.view(job.id)["retryable"] is True
+    monkeypatch.setattr(precheck, "scan", real)
+    pipeline.retry(job.id)
+    job = pipeline.wait_check(job.id)
+    assert (job.state, job.error, job.report["check"]["ok"]) == ("uploaded", None, True)
+
+
+@pytest.mark.async_check
+def test_removing_a_job_while_it_is_checked(pipeline, held):
+    job = pipeline.upload("acme.zip", zip_with(GENUINE))
+    pipeline.delete(job.id)
+    held["go"].set()
+    import time
+
+    for _ in range(50):
+        if not pipeline._checks:
+            break
+        time.sleep(0.05)
+    assert pipeline._checks == {} and not pipeline.job_dir(job.id).exists()
+
+
+@pytest.mark.async_check
+def test_a_check_cut_off_by_a_restart_begins_again(tmp_path, monkeypatch, held):
+    install(monkeypatch)
+    store = JobStore(tmp_path / "jobs")
+    first = Pipeline(store, FakeRunner(), Agent())
+    jid = first.upload("acme.zip", zip_with(GENUINE)).id
+    again = Pipeline(store, FakeRunner(), Agent())  # the worker came back
+    assert jid in again._checks
+    held["go"].set()
+    assert again.wait_check(jid).report["check"]["ok"] is True

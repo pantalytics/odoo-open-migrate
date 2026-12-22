@@ -122,7 +122,7 @@ async function pickTarget(target, autoStart) {
   try {
     let next = await api("POST", `/jobs/${j.id}/target`, { target });
     // The first start waits for the person's tick above Start (consent), so no auto-start then.
-    if (autoStart && next.state === "ready" && !otherApps(next).length && consented(next)) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
+    if (autoStart && next.state === "ready" && !otherApps(next).length && !next.checking && consented(next)) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
     ui.busy = false; ui.fresh = false; pushNext = true; setJobData(next); render();
   } catch (err) { fail(err); }
 }

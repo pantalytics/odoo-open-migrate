@@ -142,6 +142,7 @@ function screenUploaded(j) {
     h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
     h("div", { class: "stack" },
       fileRow(j.filename, appsSub(j), changeMenu(j, [])),
+      checkingLine(j),
       h("div", {}, menuButton("target", `Upgrade to ${odoo(first)}`, [
         ...rest.map((t) => ({ label: `Upgrade to ${odoo(t)}`, run: () => pickTarget(t, true) })),
         ...(rest.length ? ["-"] : []),
@@ -204,6 +205,12 @@ function appRow(j, app) {
 }
 
 // The person's yes, once per job, above Start (the server keeps it: report.consent).
+// While the backup is checked after upload (report.check), nothing can start.
+function checkingLine(j) {
+  if (!j.checking) return null;
+  return h("p", { class: "muted checking", role: "status" }, "Checking your backup. A large one can take a while.");
+}
+
 const consented = (j) => Boolean((j.consent && j.consent.given) || ui.consent[j.id]);
 
 function consentBox(j) {
@@ -224,9 +231,10 @@ function screenApps(j) {
     fileRow(j.filename, `${odoo(j.source)} to ${major(j.target)}`, changeMenu(j, j.targets)),
     again ? alertBox("warn", `Your app code was for ${odoo(reset.target)}; add it again for ${odoo(j.target)}.`) : null,
     apps.length ? h("ul", { class: "rows" }, apps.map((a) => appRow(j, a))) : null,
+    checkingLine(j),
     j.state === "ready" ? consentBox(j) : null,
     h("div", { class: "row-actions center" },
-      btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || !consented(j) }),
+      btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || j.checking || !consented(j) }),
       left ? h("span", { class: "muted" }, `${plural(left, "app", "apps")} left`) : null),
   ];
 }
@@ -375,7 +383,7 @@ function screenName(j) {
     case "uploaded": return "uploaded";
     case "needs_code": return "apps";
     // A job with no apps to show starts from the version menu, once the person said yes.
-    case "ready": return otherApps(j).length || (j.consent && !j.consent.given) ? "apps" : "uploaded";
+    case "ready": return otherApps(j).length || j.checking || (j.consent && !j.consent.given) ? "apps" : "uploaded";
     case "running": return "running";
     case "needs_fix": return "fix";
     case "done": return "done";
