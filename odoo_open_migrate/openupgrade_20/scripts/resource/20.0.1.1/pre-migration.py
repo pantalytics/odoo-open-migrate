@@ -110,10 +110,11 @@ def _resource_resource_calendar(cr):
         cr,
         """
         INSERT INTO resource_calendar (
-            name, active, company_id, calendar_type, tz, hours_per_day, hours_per_week,
+            name, active, company_id, calendar_type, schedule_type, tz,
+            hours_per_day, hours_per_week,
             create_uid, create_date, write_uid, write_date
         )
-        SELECT 'Fully flexible', TRUE, r.company_id, 'undefined',
+        SELECT 'Fully flexible', TRUE, r.company_id, 'undefined', 'flexible',
             COALESCE(MIN(r.tz), 'UTC'), 0, 0,
             1, now() at time zone 'UTC', 1, now() at time zone 'UTC'
         FROM resource_resource r WHERE r.calendar_id IS NULL GROUP BY r.company_id

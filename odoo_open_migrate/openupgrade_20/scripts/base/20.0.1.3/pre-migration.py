@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 # pylint: disable=odoo-addons-relative-import
+from odoo import SUPERUSER_ID
 from odoo.addons.openupgrade_scripts.apriori import merged_modules, renamed_modules
 from openupgradelib import openupgrade
 
@@ -63,7 +64,8 @@ def _keep_access_rights(cr):
     """
     ir.model.access and ir.rule are merged into ir.access. The modules bring their own
     ir.access records; what a user made is converted in the end script, which needs to
-    know which records those were: their xmlids are gone by then.
+    know which records those were: their xmlids are gone by then. A rule of a module that
+    a user changed is the user's own too.
     """
     for table, model in (
         ("ir_model_access", "ir.model.access"),
@@ -78,16 +80,18 @@ def _keep_access_rights(cr):
             if table == "ir_rule"
             else "CASE WHEN t.group_id IS NULL THEN '{}' ELSE ARRAY[t.group_id] END"
         )
+        xmlid = f"""(
+            SELECT MIN(d.module || '.' || d.name) FROM ir_model_data d
+            JOIN ir_module_module m ON m.name = d.module
+            WHERE d.model = '{model}' AND d.res_id = t.id
+        )"""
+        changed = f"t.write_uid <> {SUPERUSER_ID}" if table == "ir_rule" else "FALSE"
         openupgrade.logged_query(
             cr,
             f"""
             CREATE TABLE {openupgrade.get_legacy_name(table)} AS (
-                SELECT t.*, {groups} AS legacy_group_ids,
-                    NOT EXISTS (
-                        SELECT 1 FROM ir_model_data d
-                        JOIN ir_module_module m ON m.name = d.module
-                        WHERE d.model = '{model}' AND d.res_id = t.id
-                    ) AS legacy_custom
+                SELECT t.*, {groups} AS legacy_group_ids, {xmlid} AS legacy_xmlid,
+                    {xmlid} IS NULL OR {changed} AS legacy_custom
                 FROM {table} t
             )
             """,

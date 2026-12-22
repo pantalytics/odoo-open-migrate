@@ -72,6 +72,22 @@ def _stock_scrap_reasons(cr):
     )
 
 
+def _stock_scrap_messages(cr):
+    """
+    Messages and files of a scrap go to its move, or they would be deleted with the model.
+    A move has no chatter: they are kept, but 20.0 does not show them
+    """
+    for table, column in (("mail_message", "model"), ("ir_attachment", "res_model")):
+        openupgrade.logged_query(
+            cr,
+            f"""
+            UPDATE {table} t SET {column} = 'stock.move', res_id = sm.id
+            FROM stock_move sm
+            WHERE t.{column} = 'stock.scrap' AND sm.scrap_id = t.res_id AND sm.is_scrap
+            """,
+        )
+
+
 def _stock_lot_partners(cr):
     """Who a lot was delivered to was computed, now it is stored"""
     openupgrade.logged_query(
@@ -94,4 +110,5 @@ def migrate(env, version):
     openupgrade.load_data(env, "stock", "20.0.1.1/noupdate_changes.xml")
     _stock_scrap_draft(env)
     _stock_scrap_reasons(env.cr)
+    _stock_scrap_messages(env.cr)
     _stock_lot_partners(env.cr)

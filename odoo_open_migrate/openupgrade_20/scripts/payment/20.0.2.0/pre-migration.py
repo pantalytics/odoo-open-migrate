@@ -91,7 +91,11 @@ def _payment_method_provider(cr):
     )
     cr.execute(
         """
-        SELECT DISTINCT p.provider_id, p.method_id, pp.code, d.name
+        SELECT p.provider_id, p.method_id, pp.code, (
+            SELECT MIN(d.name) FROM ir_model_data d
+            WHERE d.model = 'payment.method' AND d.res_id = p.method_id
+                AND d.module IN ('payment', 'payment_' || pp.code)
+        )
         FROM (
             SELECT payment_provider_id AS provider_id, payment_method_id AS method_id
             FROM payment_method_payment_provider_rel
@@ -100,12 +104,14 @@ def _payment_method_provider(cr):
             UNION SELECT provider_id, payment_method_id FROM payment_token
         ) p
         JOIN payment_provider pp ON pp.id = p.provider_id
-        LEFT JOIN ir_model_data d ON d.model = 'payment.method'
-            AND d.module = 'payment' AND d.res_id = p.method_id
-        WHERE p.method_id IS NOT NULL ORDER BY p.provider_id, p.method_id
+        WHERE p.method_id IS NOT NULL
+        ORDER BY EXISTS (
+            SELECT 1 FROM ir_model_data d
+            WHERE d.model = 'payment.provider' AND d.res_id = p.provider_id
+        ) DESC, p.provider_id, p.method_id
         """
     )
-    copies = {}
+    copies, named = {}, set()
     for provider_id, method_id, code, xmlid_name in cr.fetchall():
         copy_id = copies[provider_id, method_id] = _copy_payment_method(cr, method_id)
         cr.execute(
@@ -120,13 +126,14 @@ def _payment_method_provider(cr):
                 """,
                 (copy_id, provider_id, method_id),
             )
-        if xmlid_name and code != "none":
-            # A second provider of the same code (another company) has no xmlids
+        if xmlid_name and code != "none" and (code, xmlid_name) not in named:
+            # For the provider of the module; its copies in other companies have none
+            named.add((code, xmlid_name))
             cr.execute(
                 """
                 INSERT INTO ir_model_data (module, name, model, res_id, noupdate)
                 VALUES (%s, %s, 'payment.method', %s, TRUE)
-                ON CONFLICT DO NOTHING
+                ON CONFLICT (module, name) DO UPDATE SET res_id = EXCLUDED.res_id
                 """,
                 (f"payment_{code}", xmlid_name, copy_id),
             )

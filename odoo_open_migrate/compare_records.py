@@ -105,9 +105,7 @@ def _kept_aside(cmp, model: str, gone: set[int]) -> set[int]:
 
 
 def _made_of(cmp, model: str, made: set[int]) -> set[int]:
-    """Of `made`, the rows a hop made of the records of another model."""
-    if MADE_OF[model][0] in cmp.models("work"):
-        return set()
+    """Of `made`, the rows a hop made of something else."""
     table = model.replace(".", "_")
     what = MADE_OF[model][1]
     return _ids(

@@ -70,14 +70,31 @@ KEPT_ASIDE = {
     ),
 }
 
-# Rows a hop makes of another model: model to that model and what the rows are (SQL on the
-# target's row `t`; to_jsonb, as an older target has no such column). 20.0 has archived
-# parent accounts instead of account groups (openupgrade_20, account post-migration).
+# Rows a hop makes of something else: model to what of, and which rows those are (SQL on
+# the target's row `t`; through to_jsonb, as an older target has no such column).
+# 19.0 to 20.0, by the scripts in openupgrade_20.
+_SCRAP = "(to_jsonb({0}) ->> 'is_scrap')::bool AND to_jsonb({0}) ->> 'scrap_id' IS NOT NULL"
 MADE_OF = {
     "account.account": (
         "account.group",
         "NOT t.active AND t.id IN "
         "(SELECT (to_jsonb(c) ->> 'parent_id')::int FROM account_account c)",
+    ),
+    "payment.method": (
+        "payment.method, one per provider",
+        "to_jsonb(t) ->> 'provider_id' IS NOT NULL AND EXISTS "
+        "(SELECT 1 FROM payment_method o WHERE o.code = t.code AND o.id <> t.id)",
+    ),
+    "resource.calendar": (
+        "resources without one",
+        "to_jsonb(t) ->> 'calendar_type' = 'undefined' AND t.id IN "
+        "(SELECT calendar_id FROM resource_resource) "
+        "AND NOT EXISTS (SELECT 1 FROM resource_calendar_attendance a WHERE a.calendar_id = t.id)",
+    ),
+    "stock.move": ("draft stock.scrap", _SCRAP.format("t")),
+    "stock.move.line": (
+        "draft stock.scrap",
+        f"t.move_id IN (SELECT m.id FROM stock_move m WHERE {_SCRAP.format('m')})",
     ),
 }
 
@@ -123,8 +140,7 @@ MOVES = {
     "hr.candidate.skill": "hr.applicant.skill",
     "sale.order.option": "sale.order.line",  # script: sale_management post-migration
     "sale.order.template.option": "sale.order.template.line",  # script, as above
-    # 19.0 to 20.0, all by the scripts in openupgrade_20
-    "stock.scrap": "stock.move",
+    # 19.0 to 20.0, by a script in openupgrade_20
     "website.base.unit": "product.base.unit",
 }
 
