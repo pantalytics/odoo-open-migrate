@@ -40,7 +40,6 @@ from starlette.concurrency import run_in_threadpool
 
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from . import gate
-from .identity import OIDC
 
 log = logging.getLogger(__name__)
 
@@ -91,11 +90,11 @@ def startup_line(bucket: Bucket | None) -> str:
     return f"uploads go through the bucket {bucket.bucket}" if bucket else NOT_SET
 
 
-def token_secret(oidc: OIDC | None) -> bytes:
+def token_secret(signin: gate.SignIn | None) -> bytes:
     """HMAC-SHA256 of the session secret with a label of its own; random in local mode."""
-    if oidc is None:
+    if signin is None:
         return secrets.token_bytes(32)
-    key = oidc.settings.session_secret.encode()
+    key = signin.settings.session_secret.encode()
     return hmac.new(key, TOKEN_LABEL, hashlib.sha256).digest()
 
 
@@ -155,7 +154,7 @@ def _refusal(exc: Exception) -> PipelineError:
 
 
 def install(
-    app: FastAPI, pipeline: Pipeline, bucket: Bucket | None, oidc: OIDC | None
+    app: FastAPI, pipeline: Pipeline, bucket: Bucket | None, signin: gate.SignIn | None
 ) -> Signer | None:
     """The upload routes; call it before the `/` screens are mounted."""
 
@@ -169,7 +168,7 @@ def install(
 
         return None
 
-    secret = token_secret(oidc)
+    secret = token_secret(signin)
     signer = Signer(bucket, secret, max_file_bytes=MAX_BACKUP_BYTES)
 
     @app.post("/api/uploads")

@@ -19,9 +19,9 @@ accounts are the same as Odoo MCP Pro's; a self-hoster points it at theirs.
   in may in.
 
 Settings come from the environment (`OOM_OIDC_ISSUER` and the rest, see
-`Settings.from_env`). Without `OOM_OIDC_ISSUER` there is no sign-in: local
-mode, loopback only, every job owned by `local`. Half a configuration is a
-refusal, never local mode.
+`Settings.from_env`). Without `OOM_OIDC_ISSUER` it is one shared password
+(`password.py`) or no sign-in: local mode, loopback only, every job owned by
+`local`. Half a configuration is a refusal, never local mode.
 """
 
 import base64
@@ -33,7 +33,7 @@ import os
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -47,12 +47,14 @@ LEEWAY = 60
 SCOPES = "openid email profile"
 CALLBACK = "/auth/callback"
 
+SECRET_ENV = "OOM_SESSION_SECRET"
+BASE_ENV = "OOM_BASE_URL"
 ENV = {
     "issuer": "OOM_OIDC_ISSUER",
     "client_id": "OOM_OIDC_CLIENT_ID",
     "client_secret": "OOM_OIDC_CLIENT_SECRET",
-    "session_secret": "OOM_SESSION_SECRET",
-    "base_url": "OOM_BASE_URL",
+    "session_secret": SECRET_ENV,
+    "base_url": BASE_ENV,
 }
 AUDIENCE_ENV = "OOM_OIDC_AUDIENCE"
 ORGS_ENV = "OOM_OIDC_ALLOWED_ORGS"
@@ -90,13 +92,43 @@ def loopback(host: str) -> bool:
         return host == "localhost"
 
 
-@dataclass(frozen=True)
-class Settings:
+def check_url(name: str, url: str) -> None:
+    parts = urlsplit(url)
+    if parts.scheme != "https" and not (parts.scheme == "http" and loopback(parts.hostname or "")):
+        raise IdentityError("not_https", f"the {name} {url} is not https", 500)
+
+
+def check_secret(secret: str) -> None:
+    if len(secret) < 32:
+        raise IdentityError("weak_session_secret", f"{SECRET_ENV} wants 32 characters or more", 500)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Site:
+    """Where this server is reached and the key behind its cookies, whoever signs people in."""
+
+    base_url: str
+    session_secret: str = field(repr=False)
+
+    @property
+    def base(self) -> str:
+        return self.base_url.rstrip("/")
+
+    @property
+    def origin(self) -> str:
+        parts = urlsplit(self.base_url)
+        return f"{parts.scheme}://{parts.netloc}"
+
+    @property
+    def secure_cookies(self) -> bool:
+        return urlsplit(self.base_url).scheme == "https"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Settings(Site):
     issuer: str
     client_id: str
     client_secret: str
-    session_secret: str
-    base_url: str
     audience: str = ""
     allowed_orgs: tuple[str, ...] = ()
 
@@ -120,16 +152,9 @@ class Settings:
         return settings
 
     def check(self) -> None:
-        for name, url in (("issuer", self.issuer), ("base URL", self.base_url)):
-            parts = urlsplit(url)
-            if parts.scheme != "https" and not (
-                parts.scheme == "http" and loopback(parts.hostname or "")
-            ):
-                raise IdentityError("not_https", f"the {name} {url} is not https", 500)
-        if len(self.session_secret) < 32:
-            raise IdentityError(
-                "weak_session_secret", "OOM_SESSION_SECRET wants 32 characters or more", 500
-            )
+        check_url("issuer", self.issuer)
+        check_url("base URL", self.base_url)
+        check_secret(self.session_secret)
 
     def allow(self, who: "Principal") -> "Principal":
         """`who`, or IdentityError `not_allowed` when their organisation is not on the list."""
@@ -138,19 +163,6 @@ class Settings:
                 "not_allowed", "your organisation does not have access to Migrate", 403
             )
         return who
-
-    @property
-    def base(self) -> str:
-        return self.base_url.rstrip("/")
-
-    @property
-    def origin(self) -> str:
-        parts = urlsplit(self.base_url)
-        return f"{parts.scheme}://{parts.netloc}"
-
-    @property
-    def secure_cookies(self) -> bool:
-        return not loopback(urlsplit(self.base_url).hostname or "")
 
 
 class Signer:
@@ -198,6 +210,8 @@ def _why(exc: Exception) -> str:
 def safe_next(path: str | None) -> str:
     """Only a path on this site, never another site (no open redirect)."""
     if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+        return "/"
+    if any(ord(c) < 32 for c in path):  # a browser drops a tab: "/<tab>/site" is "//site"
         return "/"
     return path
 

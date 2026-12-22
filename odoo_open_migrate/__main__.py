@@ -60,7 +60,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    """The tool at /, the API at /api, MCP at /mcp. No OIDC: localhost only.
+    """The tool at /, the API at /api, MCP at /mcp. No sign-in: localhost only.
 
     Without `--fake`, Docker must answer first (`docker_missing`, exit 2) and
     see the jobs and cache folders at the paths this process sees them
@@ -69,18 +69,20 @@ def cmd_serve(args: argparse.Namespace) -> int:
     """
     from .serveconf import ConfigError, ServeConfig
     from .server.identity import OIDC, IdentityError, Settings, loopback
+    from .server.password import Password, PasswordSettings
 
     try:
         conf = ServeConfig.from_env()
-        settings = Settings.from_env()
-        oidc = OIDC(settings).discover() if settings else None
+        shared = PasswordSettings.from_env()  # refuses a password beside OIDC
+        settings = None if shared else Settings.from_env()
+        signin = Password(shared) if shared else OIDC(settings).discover() if settings else None
     except (ConfigError, IdentityError) as exc:
         print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
         return 2
-    if oidc is None and not loopback(args.host):
+    if signin is None and not loopback(args.host):
         print(
-            "Refused (no_token): set OOM_OIDC_ISSUER and the rest (API.md, Auth) "
-            "to listen beyond localhost.",
+            "Refused (no_token): set OOM_PASSWORD, or OOM_OIDC_ISSUER and the rest "
+            "(API.md, Auth), to listen beyond localhost.",
             file=sys.stderr,
         )
         return 2
@@ -125,9 +127,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
     hide_tokens_in_access_log()  # an upload token is in the signer routes' path
     app = create_app(
         Pipeline(JobStore(Path(args.jobs)), runner, agent),
-        oidc,
+        signin,
         commit=conf.commit,
         support_url=conf.support_url,
+        source_url=conf.source_url,
         bucket=conf.upload_bucket,
     )
     # X-Forwarded-For/-Proto count only from OOM_TRUSTED_PROXIES; links and cookies follow

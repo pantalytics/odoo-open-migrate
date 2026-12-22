@@ -5,7 +5,10 @@
   `/auth/*` routes and the protected-resource metadata are open, and so is
   `/api/links/`, where the signed link is the permission (`links.py`). A browser
   without a session is sent to `/auth/login`.
-- **Local** (no OIDC): no sign-in, every request is `identity.LOCAL`. `serve`
+- **Password** (`password.Password` given): the same door for a self-hoster
+  without a provider: the session comes from one shared password, the bearer
+  token is `OOM_API_TOKEN`, and the sign-in page's own files are open too.
+- **Local** (neither): no sign-in, every request is `identity.LOCAL`. `serve`
   only listens on loopback then (`no_token`).
 
 The principal goes on `request.state.principal` and in `current` (for the
@@ -20,7 +23,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from . import password
 from .identity import LOCAL, LOGIN_SECONDS, OIDC, SESSION_SECONDS, IdentityError, Principal
+
+SignIn = OIDC | password.Password
 
 SESSION_COOKIE = "oom_session"
 LOGIN_COOKIE = "oom_login"
@@ -42,15 +48,17 @@ def _error(status: int, reason: str, detail: str, headers: dict | None = None) -
     return JSONResponse({"reason": reason, "detail": detail}, status_code=status, headers=headers)
 
 
-def install(app: FastAPI, oidc: OIDC | None) -> None:
-    """The middleware and, with OIDC, the `/auth` routes."""
+def install(app: FastAPI, signin: SignIn | None) -> None:
+    """The middleware and, with a sign-in, the `/auth` routes."""
+    shared = isinstance(signin, password.Password)
+    mode = "local" if signin is None else "password" if shared else "oidc"
 
     @app.get("/api/me")
     def me(request: Request):
         p = who(request)
-        return {"mode": "oidc" if oidc else "local", "sub": p.sub, "email": p.email, "name": p.name}
+        return {"mode": mode, "sub": p.sub, "email": p.email, "name": p.name}
 
-    if oidc is None:
+    if signin is None:
 
         @app.middleware("http")
         async def local(request: Request, call_next):
@@ -61,9 +69,12 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
 
         return
 
-    settings = oidc.settings
+    settings = signin.settings
     resource_meta = f"{settings.base}/.well-known/oauth-protected-resource"
-    challenge = {"WWW-Authenticate": f'Bearer resource_metadata="{resource_meta}"'}
+    challenge = {
+        "WWW-Authenticate": "Bearer" if shared else f'Bearer resource_metadata="{resource_meta}"'
+    }
+    open_paths = {*OPEN, *(password.ASSETS if shared else ())}
 
     async def bearer(request: Request) -> Principal | Response | None:
         header = request.headers.get("authorization", "")
@@ -73,7 +84,7 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
         if scheme.lower() != "bearer" or not token.strip():
             return _error(401, "unauthorized", "Send a bearer token.", challenge)
         try:
-            found = await run_in_threadpool(oidc.introspect, token.strip())
+            found = await run_in_threadpool(signin.introspect, token.strip())
         except IdentityError as exc:
             return _error(exc.status, exc.reason, exc.detail)
         if found is None:
@@ -83,7 +94,7 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
     @app.middleware("http")
     async def gate(request: Request, call_next):
         path = request.url.path
-        if path in OPEN or path.startswith(("/auth/", LINKS)):
+        if path in open_paths or path.startswith(("/auth/", LINKS)):
             request.state.principal = LOCAL
             return await call_next(request)
         is_api, is_mcp = path.startswith("/api"), path.startswith("/mcp")
@@ -91,7 +102,7 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
         if isinstance(found, Response):
             return found
         if found is None and not is_mcp:
-            found = oidc.session(request.cookies.get(SESSION_COOKIE))
+            found = signin.session(request.cookies.get(SESSION_COOKIE))
             origin = request.headers.get("origin")
             if found and request.method not in SAFE and origin and origin != settings.origin:
                 return _error(403, "bad_origin", "This request did not come from this site.")
@@ -116,6 +127,21 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
             secure=settings.secure_cookies,
             samesite="lax",
         )
+
+    def set_session(response: Response, value: str) -> None:
+        cookie(response, SESSION_COOKIE, value, SESSION_SECONDS)
+
+    def end_session(response: Response) -> None:
+        response.delete_cookie(SESSION_COOKIE, path="/")
+
+    if isinstance(signin, password.Password):
+        password.install(app, signin, set_session, end_session)
+    else:
+        _oidc_routes(app, signin, cookie, set_session, end_session)
+
+
+def _oidc_routes(app: FastAPI, oidc: OIDC, cookie, set_session, end_session) -> None:
+    settings = oidc.settings
 
     @app.get("/.well-known/oauth-protected-resource")
     def resource():
@@ -146,12 +172,12 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
             )
             return HTMLResponse(page, status_code=403 if exc.status == 403 else 400)
         response = RedirectResponse(back, status_code=302)
-        cookie(response, SESSION_COOKIE, oidc.session_cookie(person), SESSION_SECONDS)
+        set_session(response, oidc.session_cookie(person))
         response.delete_cookie(LOGIN_COOKIE, path="/auth")
         return response
 
     @app.post("/auth/logout")
     def logout():
         response = RedirectResponse(oidc.logout_url(), status_code=303)
-        response.delete_cookie(SESSION_COOKIE, path="/")
+        end_session(response)
         return response

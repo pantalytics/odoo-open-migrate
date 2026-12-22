@@ -5,6 +5,9 @@ reverse proxy that ends TLS, with OIDC sign-in (API.md, "Auth"). The image
 holds the Docker command but no Docker daemon: the job containers (Odoo,
 PostgreSQL) run on the host's daemon, reached through its socket.
 
+For yourself or a small team, with one password instead of OIDC, start with
+[self-host.md](self-host.md): the same container through `compose.yaml`.
+
 The image: `ghcr.io/pantalytics/odoo-open-migrate:<commit>` (also `:main`
 for the latest main, and `:<tag>` for a release tag), built by
 `.github/workflows/image.yml` on every push to main and on tags.
@@ -67,7 +70,9 @@ socket).
 ## Settings
 
 Put them in an env file readable by root only (`--env-file`); the secrets
-come from your secret store, never from the image.
+come from your secret store, never from the image. "Needed" is for sign-in
+through OIDC; with one shared password only `OOM_BASE_URL` is
+needed and `OOM_SESSION_SECRET` is optional.
 
 | Variable | Needed | What |
 |---|---|---|
@@ -81,12 +86,16 @@ come from your secret store, never from the image.
 | `ANTHROPIC_API_KEY` | no | Turns the AI on; without it a failed hop shows its error and no fix |
 | `OOM_AI_CAP_EUR` | no | The most the AI may spend per job, in euros, above 0. Default 25 |
 | `OOM_TRUSTED_PROXIES` | no | Comma-separated addresses or networks of the reverse proxy; only their `X-Forwarded-For` and `X-Forwarded-Proto` count. Default none: the headers are ignored. `*` is refused |
+| `OOM_PASSWORD` | no | Instead of the `OOM_OIDC_*` settings, never beside them (`two_sign_ins`): one shared password, 12 characters or more (API.md, "Auth"). Secret |
+| `OOM_PASSWORD_FILE` | no | Or the file in the container that holds it, such as a Docker secret |
+| `OOM_API_TOKEN` | no | With the password: the bearer token for the API and MCP, 32 characters or more. Secret |
 | `OOM_CACHE_DIR` | no | The cache, an absolute path. The image sets `/var/lib/oom/cache` |
 | `OOM_IMAGE_PREFIX` | no | Where Odoo's and PostgreSQL's images come from. Default `mirror.gcr.io/library` |
 | `OOM_JOB_MEMORY` | no | The memory of each job container (the job's PostgreSQL and each Odoo run), as Docker writes it: `12g`, `8192m`; at least 1g. Swap is held to the same, so a container that runs out is stopped rather than swapping. Default `12g` |
 | `OOM_JOB_CPUS` | no | The CPUs of each job container, above 0, at most the host's (a larger number counts as all of them). Default 6 |
 | `OOM_JOB_RUNTIME` | no | The Docker runtime of every job container (the job's PostgreSQL, each Odoo run, the helpers that touch the backup): `runsc` (gVisor) in production. Unset: Docker's default runtime (runc). Start-up refuses a name the daemon does not list (`runtime_missing`) |
 | `OOM_SUPPORT_URL` | no | A link the screens show as "Get help" when a run stops and there is no AI (https, or mailto:). Unset: no link |
+| `OOM_SOURCE_URL` | no | Where the source of the version you run is, the link at the bottom of every screen (https). Default this repository; if you change the code, point it at yours (AGPL-3.0, section 13) |
 | `OOM_UPLOAD_S3_ENDPOINT` | no | Uploads through a bucket (below): the S3 endpoint, `https://s3.example.com` |
 | `OOM_UPLOAD_S3_REGION` | no | Its region, `eu-1` |
 | `OOM_UPLOAD_S3_BUCKET` | no | The bucket, private, one per environment |
@@ -97,8 +106,8 @@ come from your secret store, never from the image.
 A value that is set but does not fit stops `serve` with its reason (exit 2):
 `bad_cache_dir`, `bad_image_prefix`, `bad_ai_cap`, `bad_trusted_proxies`,
 `bad_git_sha`, `bad_job_memory`, `bad_job_cpus`, `bad_job_runtime`, `bad_support_url`,
-`misconfigured` (some `OOM_UPLOAD_S3_*` set but not all), or one of the
-OIDC reasons in API.md.
+`bad_source_url`, `misconfigured` (some `OOM_UPLOAD_S3_*` set but not all), or one of the
+sign-in reasons in API.md.
 
 Every job container (the job's PostgreSQL and each Odoo run) runs with
 `--pids-limit 4096`, `--memory` and `--memory-swap` from `OOM_JOB_MEMORY`,
@@ -126,7 +135,7 @@ then set `OOM_JOB_RUNTIME=runsc`. The server checks at start-up that the
 daemon lists the runtime; `docker info` keeps listing one whose binaries
 were removed, so the check proves the name only, not that it runs. A worker runs one job at a time;
 size the host for two containers of that memory plus the server. Listening on anything
-but loopback without OIDC is `no_token`.
+but loopback without OIDC or a password is `no_token`.
 
 ## The run line
 
@@ -198,7 +207,7 @@ Bucket.from_env("OOM_UPLOAD_S3").ensure_rules(["https://migrate.example.com"], e
 
 ## Checks
 
-- `GET /api/health`: `{"ok", "version", "docker", "ai", "bucket"}`, no sign-in. The
+- `GET /api/health`: `{"ok", "version", "docker", "ai", "bucket", "support_url", "source_url"}`, no sign-in. The
   image's `HEALTHCHECK` calls it.
 - `GET /version`: `{"version": "0.1.0", "commit": "<40 hex>"}`, no sign-in;
   `commit` is the build arg `GIT_SHA` (`null` when the image was built

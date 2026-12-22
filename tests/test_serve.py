@@ -28,6 +28,7 @@ VARS = (
     "OOM_JOB_MEMORY",
     "OOM_JOB_CPUS",
     "OOM_SUPPORT_URL",
+    "OOM_SOURCE_URL",
     "OOM_JOB_RUNTIME",
 )
 
@@ -53,9 +54,11 @@ def test_every_setting_is_read():
             "OOM_JOB_CPUS": "3.5",
             "OOM_SUPPORT_URL": "mailto:help@example.com",
             "OOM_JOB_RUNTIME": "runsc",
+            "OOM_SOURCE_URL": "https://git.example.com/fork",
         }
     )
     assert conf.job_runtime == "runsc"
+    assert conf.source_url == "https://git.example.com/fork"
     assert conf.support_url == "mailto:help@example.com"
     assert (conf.job_memory, conf.job_cpus) == ("24g", 3.5)
     assert conf.cache_dir == Path("/var/lib/oom/cache")
@@ -93,6 +96,8 @@ def test_every_setting_is_read():
         ("OOM_SUPPORT_URL", "http://help.example.com", "bad_support_url"),
         ("OOM_SUPPORT_URL", "javascript:alert(1)", "bad_support_url"),
         ("OOM_SUPPORT_URL", "mailto:nobody", "bad_support_url"),
+        ("OOM_SOURCE_URL", "javascript:alert(1)", "bad_source_url"),
+        ("OOM_SOURCE_URL", "http://git.example.com", "bad_source_url"),
     ],
 )
 def test_a_value_that_does_not_fit_is_named(name, value, reason):
@@ -157,6 +162,7 @@ def test_serve_hands_the_settings_to_the_runner_and_the_ai(clean_env, tmp_path):
     clean_env.setenv("OOM_JOB_MEMORY", "8g")
     clean_env.setenv("OOM_JOB_CPUS", "2")
     clean_env.setenv("OOM_SUPPORT_URL", "https://help.example.com/migrate")
+    clean_env.setenv("OOM_SOURCE_URL", "https://git.example.com/fork")
     clean_env.setenv("ANTHROPIC_API_KEY", "sk-test")
     seen = run_serve(clean_env, ["--jobs", str(tmp_path / "jobs")])
     assert made["cache_dir"] == tmp_path / "cache"
@@ -168,6 +174,7 @@ def test_serve_hands_the_settings_to_the_runner_and_the_ai(clean_env, tmp_path):
     assert TestClient(seen["app"]).get("/version").json()["commit"] == SHA
     health = TestClient(seen["app"]).get("/api/health").json()
     assert health["support_url"] == "https://help.example.com/migrate"
+    assert health["source_url"] == "https://git.example.com/fork"
 
 
 # -- /version ---------------------------------------------------------------------------

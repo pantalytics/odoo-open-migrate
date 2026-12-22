@@ -16,6 +16,7 @@ import odoo_open_migrate.server.mcp as mcp_mod
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline
 from odoo_open_migrate.runner.fake import FakeRunner
+from odoo_open_migrate.serveconf import SOURCE_URL
 from odoo_open_migrate.server.api import create_app
 from odoo_open_migrate.server.mcp import create_mcp
 
@@ -88,6 +89,7 @@ def test_health_says_whether_docker_and_the_ai_are_there(client):
         "docker": False,
         "ai": True,
         "support_url": None,
+        "source_url": SOURCE_URL,
         "bucket": False,
     }
 

@@ -132,12 +132,12 @@ bind-mount them), else `mount_mismatch` (exit 2). As a container:
 [docs/deploy.md](docs/deploy.md), with the rest of the settings
 (`OOM_CACHE_DIR`, `OOM_IMAGE_PREFIX`, `OOM_AI_CAP_EUR`,
 `OOM_TRUSTED_PROXIES`, `OOM_JOB_MEMORY`, `OOM_JOB_CPUS`, `OOM_SUPPORT_URL`,
-and `OOM_UPLOAD_S3_*` for uploads through a bucket;
+`OOM_SOURCE_URL`, and `OOM_UPLOAD_S3_*` for uploads through a bucket;
 a value that does not fit is refused with its
 reason, exit 2).
 
-**Auth.** Identity is OpenID Connect, chosen once at startup, with no
-fallback between the two modes:
+**Auth.** Identity is OpenID Connect or, for a self-hoster, one shared
+password, chosen once at startup, with no fallback between the modes:
 
 - **OIDC**, when `OOM_OIDC_ISSUER` is set. The code is generic OIDC;
   Pantalytics points it at its Zitadel, so a person signs in with the same
@@ -147,7 +147,13 @@ fallback between the two modes:
   (RFC 9728: this resource and its authorization server, for MCP clients),
   and `/api/links/*`, where the signed link itself is the permission
   ("Signed links").
-- **Local**, without `OOM_OIDC_ISSUER`: no sign-in, every job is owned by
+- **Password**, when `OOM_PASSWORD` or `OOM_PASSWORD_FILE` is set: the same
+  routes are closed and open as with OIDC, the session comes from the one
+  password and the bearer token is `OOM_API_TOKEN` ("With one password",
+  below). The files of the sign-in page are open too (`/app.css`, `/ui.js`,
+  `/signin.js`, `/logo.png`, the font); there is no protected-resource
+  metadata (404). Beside any `OOM_OIDC_*` it is `two_sign_ins` (exit 2).
+- **Local**, without either: no sign-in, every job is owned by
   `local`, and `serve` refuses to listen on anything but a loopback address
   (`no_token`, exit 2).
 
@@ -160,10 +166,34 @@ fallback between the two modes:
 | `OOM_OIDC_AUDIENCE` | A value the introspected token's `aud` must hold; for Zitadel, the project's id. Required with OIDC: without it a token the issuer made for any of its apps would do |
 | `OOM_OIDC_ALLOWED_ORGS` | Optional: comma-separated organisation ids. Only people whose organisation is listed get in, `403 not_allowed` otherwise; unset, everyone the issuer signs in may in. Read from `urn:zitadel:iam:user:resourceowner:id` in the ID token (the login asks for scope `urn:zitadel:iam:user:resourceowner`), else userinfo (discovery must then name a `userinfo_endpoint`), and in every introspection answer |
 
+*With one password.* Everyone who signs in is the same person, `local`, so a
+jobs folder used in local mode keeps its jobs; everyone sees all jobs.
+
+| Variable | What |
+|---|---|
+| `OOM_PASSWORD` | 12 to 1024 characters (`bad_password`) |
+| `OOM_PASSWORD_FILE` | Or a file that holds it; a line end at the end does not count. `bad_password_file` when it cannot be read, `two_passwords` when both are set |
+| `OOM_BASE_URL` | As with OIDC, needed (`password_incomplete`, `not_https`) |
+| `OOM_SESSION_SECRET` | Optional, at least 32 characters. Unset: random per process, so a restart ends the sessions and the signed links |
+| `OOM_API_TOKEN` | Optional: the static bearer token for `/api` and `/mcp`, 32 to 1024 ASCII characters without spaces, not the password (`bad_api_token`). Unset: no bearer token gets in. Without a password it is `password_incomplete` |
+
+`GET /auth/login?next=<path>` is the sign-in page. `POST /auth/login` with
+`{"password", "next"}` answers `{"next"}` (a path on this site only) and sets
+`oom_session` as below, with a key that holds the password too, so a new
+password ends every session. Refused: `401 wrong_password`, `403 bad_origin`
+(an `Origin` other than the base URL's), `422 bad_request`, and
+`429 too_many_tries` with `Retry-After` after 5 wrong ones from one address
+(an IPv6 /64 counts as one) or 100 from everyone in 15 minutes, for the right
+password too. The address is the proxy's unless `OOM_TRUSTED_PROXIES` names it.
+`POST /auth/logout` clears the session and goes to the sign-in page. Signing
+out clears that browser's cookie only; a restart (without
+`OOM_SESSION_SECRET`) or a new password ends all of them. A `401` on the API
+or MCP carries `WWW-Authenticate: Bearer`.
+
 `OOM_OIDC_ISSUER` without the other five is `oidc_incomplete` (exit 2),
 never local mode.
 
-*Browser.* Without a session, a page request is sent to
+*Browser, with OIDC.* Without a session, a page request is sent to
 `/auth/login?next=<path>`, which redirects to the issuer (Authorization Code
 with PKCE S256, scope `openid email profile`). The state, the nonce and the
 verifier go in a signed cookie `oom_login` (ten minutes, path `/auth`); the
@@ -171,7 +201,7 @@ server keeps no state. `/auth/callback` swaps the code and checks the ID
 token: RS256 against the issuer's JWKS (fetched again once for an unknown
 key id), `iss`, `aud` (and `azp` when there are several), `exp`, `nonce`.
 Then it sets `oom_session`: a signed cookie with `sub`, `email` and `name`,
-HttpOnly, Secure (unless the base URL is loopback), SameSite=Lax, eight
+HttpOnly, Secure (when the base URL is https), SameSite=Lax, eight
 hours, and goes back to `next` (a path on this site only). A refused sign-in
 is a page with the reason: `login_expired`, `idp_refused`, `bad_state`,
 `no_code`, `token_exchange_failed`, `bad_id_token`, and `not_allowed`
@@ -182,7 +212,7 @@ has one) with `post_logout_redirect_uri=<base>/`. A cookie-signed request
 that changes something and carries an `Origin` other than the base URL's is
 `403 bad_origin`.
 
-*API and MCP.* `Authorization: Bearer <access token>` from the same issuer,
+*API and MCP, with OIDC.* `Authorization: Bearer <access token>` from the same issuer,
 checked by token introspection (RFC 7662) with the client's credentials:
 `active` must be `true`, and `iss`, `exp` and `aud` (holding
 `OOM_OIDC_AUDIENCE`) must fit; with `OOM_OIDC_ALLOWED_ORGS` the
@@ -194,7 +224,7 @@ an issuer that does not answer is `503 idp_unreachable`.
 *Whose job.* A job belongs to the `sub` that uploaded it (`owner` on the
 job). Every job route and every `migrate_*` tool sees only the caller's own
 jobs; another person's job is `404 no_job`, the same answer as for a job
-that is not there. `GET /api/me` says who is signed in. A person has at
+that is not there. `GET /api/me` says who is signed in, and how (`mode`: `oidc`, `password`, `local`). A person has at
 most 3 jobs that are not `done` or `failed` (uploads still coming in
 count); a fourth upload is `409 too_many_jobs` until one finishes or is
 removed (`DELETE /api/jobs/{id}`).
@@ -303,7 +333,7 @@ gVisor) stays the boundary; this gate is in front of it.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true, "bucket": false, "support_url": null}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set; `bucket`: uploads go through the bucket (`OOM_UPLOAD_S3_*` set, see "Uploads through a bucket"), and the screen shows the bucket's drop zone instead of the multipart form; `support_url`: `OOM_SUPPORT_URL`, where the screens send a person for help (null: no link) |
+| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true, "bucket": false, "support_url": null, "source_url": "https://..."}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set; `bucket`: uploads go through the bucket (`OOM_UPLOAD_S3_*` set, see "Uploads through a bucket"), and the screen shows the bucket's drop zone instead of the multipart form; `support_url`: `OOM_SUPPORT_URL`, where the screens send a person for help (null: no link); `source_url`: `OOM_SOURCE_URL`, where this version's source is, the link at the bottom of every screen |
 | `GET /version` | | `{"version": "0.1.0", "commit": "<40 hex>"}`, no auth: the commit the image was built from (build arg `GIT_SHA`), `null` without it |
 | `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |

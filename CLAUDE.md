@@ -59,15 +59,17 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/expiry.py` | Every job goes `KEEP_DAYS` (7) after it was last touched, as `delete` removes it; not while running or checked. At startup (`_sweep`) and hourly on one thread (`start_expiry`); the job's `delete_at` |
 | `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
-| `odoo_open_migrate/serveconf.py` | `serve`'s settings besides OIDC: cache folder, image prefix, AI cap, trusted proxies, the image's commit; a named reason for a value that does not fit |
+| `odoo_open_migrate/serveconf.py` | `serve`'s settings besides who may in: cache folder, image prefix, AI cap, trusted proxies, the image's commit, the source link; a named reason for a value that does not fit |
 | `Dockerfile`, `docs/deploy.md`, `.github/workflows/image.yml` | The server as a container on the host's Docker (same-path mounts, socket group), its run line, the image built on main and tags |
+| `compose.yaml`, `docs/self-host.md` | The same container for a self-hoster: one password, bound to loopback, Caddy for HTTPS as the profile `https`; the quickstart |
 | `odoo_open_migrate/server/api.py` | FastAPI: `/api`, `/mcp` and the screens at `/`; each job route sees only the caller's own jobs |
 | `odoo_open_migrate/server/identity.py` | Generic OIDC (Pantalytics configures its Zitadel): discovery, login with PKCE, ID token check, signed cookies, token introspection; `OOM_OIDC_*` settings |
-| `odoo_open_migrate/server/gate.py` | Who may in, chosen at startup: OIDC (session or bearer) or local (loopback only); the `/auth/*` routes |
+| `odoo_open_migrate/server/gate.py` | Who may in, chosen at startup: OIDC, one password (session or bearer) or local (loopback only); the session cookie and the `/auth/*` routes of OIDC |
+| `odoo_open_migrate/server/password.py` | One shared password for a self-hoster (`OOM_PASSWORD`, `_FILE`): its settings, the limit on wrong tries, its `/auth/*` routes, `OOM_API_TOKEN` for the API and MCP |
 | `odoo_open_migrate/server/fetch.py` | `migrate_upload(url=...)`: https only, public addresses only (checked per redirect, at most 3, connection pinned to the checked address), `fetch_failed` otherwise |
 | `odoo_open_migrate/server/links.py` | Signed links that need no sign-in: one PUT of a backup (`migrate_upload_link`), the result zip for 2 hours (`migrate_handover`); each kind its own key, `/api/links/*` |
 | `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
-| `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
+| `odoo_open_migrate/server/web/` | The tool: six screens and the password sign-in (`signin.html`), vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
 | `scripts/make_test_zip.py` | Makes a filled 18.0, 17.0 or 16.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |

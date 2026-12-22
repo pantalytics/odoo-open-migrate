@@ -35,7 +35,7 @@ from ..expiry import delete_at
 from ..job import Job
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from . import gate
-from .identity import OIDC, Signer
+from .identity import Signer
 from .upload import content_length, receive_body
 
 UPLOAD_SECONDS = 15 * 60
@@ -87,10 +87,12 @@ def clean_name(filename: str) -> str:
 class Links:
     """Makes and reads the two kinds of link."""
 
-    def __init__(self, pipeline: Pipeline, oidc: OIDC | None = None, *, bucket: bool = False):
+    def __init__(
+        self, pipeline: Pipeline, signin: gate.SignIn | None = None, *, bucket: bool = False
+    ):
         self.pipeline = pipeline
         self.bucket = bucket
-        secret = oidc.settings.session_secret if oidc else secrets.token_urlsafe(32)
+        secret = signin.settings.session_secret if signin else secrets.token_urlsafe(32)
         self.uploads = Signer(secret, f"upload-link {secrets.token_urlsafe(32)}")
         self.results = Signer(secret, "result-link")
         self._used: dict[str, int] = {}  # an upload link's id -> when it expires

@@ -1,4 +1,4 @@
-"""What `serve` reads from the environment besides OIDC (identity.py).
+"""What `serve` reads from the environment besides who may in (identity.py, password.py).
 
 - `OOM_CACHE_DIR`: the runner's cache (OpenUpgrade checkouts), an absolute
   path. Default `~/.cache/odoo-open-migrate`.
@@ -19,6 +19,9 @@
   runtime. Start-up refuses one the daemon does not list (`runtime_missing`).
 - `OOM_SUPPORT_URL`: where a person gets help (https, or mailto:), shown on
   the screens when a run stops without the AI. Default none (no link).
+- `OOM_SOURCE_URL`: where the source of the running version is, the link at the
+  bottom of every screen (https). Default this repository; whoever changes the
+  code points it at theirs (AGPL-3.0, section 13).
 - `OOM_UPLOAD_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`
   and optionally `_PATH_STYLE`: the bucket the browser uploads a backup to
   (odoo-open-file-upload's `Bucket.from_env`). None set: no bucket, uploads
@@ -42,6 +45,7 @@ from odoo_open_file_upload import Bucket, BucketError
 from .runner.dockerbase import JOB_CPUS, JOB_MEMORY, MIRROR
 
 AI_CAP_EUR = 25.0
+SOURCE_URL = "https://github.com/pantalytics/odoo-open-migrate"
 UPLOAD_PREFIX = "OOM_UPLOAD_S3"  # Bucket.from_env adds the underscore
 # A registry host (with an optional port) and a path, as Docker writes them: lower case.
 _COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
@@ -69,6 +73,7 @@ class ServeConfig:
     job_cpus: float = JOB_CPUS
     job_runtime: str = ""
     support_url: str | None = None
+    source_url: str = SOURCE_URL
     upload_bucket: Bucket | None = None
 
     @classmethod
@@ -84,6 +89,7 @@ class ServeConfig:
             job_cpus=_job_cpus(env.get("OOM_JOB_CPUS", "")),
             job_runtime=_job_runtime(env.get("OOM_JOB_RUNTIME", "")),
             support_url=_support_url(env.get("OOM_SUPPORT_URL", "")),
+            source_url=_source_url(env.get("OOM_SOURCE_URL", "")),
             upload_bucket=_upload_bucket(env),
         )
 
@@ -204,6 +210,18 @@ def _support_url(value: str) -> str | None:
         raise ConfigError(
             "bad_support_url",
             f"OOM_SUPPORT_URL must be an https:// or mailto: link, not {value!r}",
+        )
+    return value
+
+
+def _source_url(value: str) -> str:
+    value = value.strip()
+    if not value:
+        return SOURCE_URL
+    parts = urlsplit(value)
+    if parts.scheme != "https" or not parts.netloc or any(c.isspace() or c in '<>"' for c in value):
+        raise ConfigError(
+            "bad_source_url", f"OOM_SOURCE_URL must be an https:// link, not {value!r}"
         )
     return value
 

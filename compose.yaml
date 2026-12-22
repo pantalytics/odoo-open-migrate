@@ -1,0 +1,39 @@
+# The whole tool on one Linux machine with Docker. docs/self-host.md is the quickstart,
+# docs/deploy.md has every setting; both read the same .env beside this file.
+name: odoo-open-migrate
+
+services:
+  server:
+    image: ghcr.io/pantalytics/odoo-open-migrate:main
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # What people type in their browser. Sign-in works at this address only.
+      OOM_BASE_URL: ${OOM_BASE_URL:-http://localhost:${OOM_PORT:-8070}}
+    group_add:
+      - ${DOCKER_GID:?set DOCKER_GID in .env, from stat -c %g /var/run/docker.sock}
+    volumes:
+      # As good as root on this machine: docs/self-host.md, "Before you start".
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The same path on both sides: the job containers mount these from the host.
+      - /var/lib/oom/jobs:/var/lib/oom/jobs
+      - /var/lib/oom/cache:/var/lib/oom/cache
+    ports:
+      - 127.0.0.1:${OOM_PORT:-8070}:8070
+
+  # HTTPS with a certificate of its own: docker compose --profile https up -d --build
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: [server]
+    command: caddy reverse-proxy --from ${OOM_BASE_URL:-} --to server:8070
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - caddy:/data
+
+volumes:
+  caddy:

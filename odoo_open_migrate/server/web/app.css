@@ -36,6 +36,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
+  min-height: 100vh; display: flex; flex-direction: column;
   font-family: Murecho, system-ui, sans-serif;
   font-size: 14px;
   line-height: 22px;
@@ -54,6 +55,7 @@ a:hover { color: var(--accent-hover); }
 .top .who { font-size: 14px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 main {
+  width: 100%;
   max-width: 488px;
   margin: 0 auto;
   padding: 120px 24px 64px;
@@ -72,6 +74,11 @@ p { margin: 0; }
 .row-actions.center { align-items: center; gap: 12px; }
 .row-actions.end { justify-content: flex-end; }
 
+/* The bottom line: quiet, on every screen */
+.foot { margin-top: auto; padding: 0 24px 24px; text-align: center; font-size: 13px; line-height: 20px; color: var(--muted); }
+.foot a { color: inherit; border-radius: 4px; }
+.foot a:hover { color: var(--text); }
+
 /* Buttons: 36px, radius 6px, weight 500. Accent only for the one primary action. */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -79,7 +86,7 @@ p { margin: 0; }
   font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none;
   cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
 }
-.btn:focus-visible, summary:focus-visible, input:focus-visible, .rows a:focus-visible, .top .home:focus-visible {
+.foot a:focus-visible, .btn:focus-visible, summary:focus-visible, input:focus-visible, .rows a:focus-visible, .top .home:focus-visible {
   outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
 .menu button:focus-visible { outline: none; background: var(--bg2); }
