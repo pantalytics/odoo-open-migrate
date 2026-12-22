@@ -65,6 +65,14 @@ The two that differ are one tax. For `21% R` (reverse charge, purchases)
 So the repair is the merge, on journal items and on taxes, plus a swap for this
 tax.
 
+Checked a second way, with Odoo 19's own code
+(`account.report.expression._get_matching_tags()`) on the migrated database:
+
+| Posted journal items with a tax tag | Read after OpenUpgrade | Read after our step |
+|---|---|---|
+| Netherlands: 121 | 0 | 121 |
+| Belgium: 68 | 0 | 68 |
+
 ## Other countries
 
 Read from the tax templates in the 18.0 and 19.0 images, not run: per tax, does

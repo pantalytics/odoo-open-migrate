@@ -25,7 +25,7 @@ class Deviation:
     name: str  # also the file: <name>.sql
     hop: str  # "18.0 to 19.0"
     why: str
-    upstream: str  # the pull request at OCA/OpenUpgrade, or "not offered yet"
+    upstream: str  # the issue or pull request at OCA/OpenUpgrade, or "not offered yet"
 
     def sql(self) -> str:
         return (HERE / f"{self.name}.sql").read_text()
@@ -36,7 +36,7 @@ ALL = (
         name="tax_tags_19",
         hop="18.0 to 19.0",
         why="Journal items and taxes stay on the old VAT tags, so the VAT return is empty.",
-        upstream="not offered yet",
+        upstream="https://github.com/OCA/OpenUpgrade/issues/6200",
     ),
 )
 
