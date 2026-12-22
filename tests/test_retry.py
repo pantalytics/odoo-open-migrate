@@ -28,7 +28,7 @@ class PackBreaksOnce(Runner):
 def test_a_retry_after_every_hop_passed_only_checks_and_packs_again(make):
     p = make(PackBreaksOnce())
     job = ready_job(p)
-    p.start(job.id, consent=True, door="screen")
+    p.start(job.id)
     job = p.wait(job.id)
     assert (job.state, job.error.reason, job.done_hops) == ("failed", "image_pull_failed", job.hops)
     assert p.view(job.id)["retryable"] is True
@@ -53,7 +53,7 @@ class SnapshotBreaksOnce(Runner):
 def test_a_retry_after_a_broken_snapshot_takes_that_snapshot_again(make):
     p = make(SnapshotBreaksOnce())
     job = ready_job(p)
-    p.start(job.id, consent=True, door="screen")
+    p.start(job.id)
     job = p.wait(job.id)
     assert (job.state, job.error.reason, job.done_hops) == (
         "failed",
@@ -87,7 +87,7 @@ class NoSnapshots(Runner):
 def test_a_rollback_that_finds_no_snapshot_falls_back_to_a_fresh_start(make):
     p = make(NoSnapshots(broken={"17.0 to 18.0": "docker_failed"}))
     job = ready_job(p)
-    p.start(job.id, consent=True, door="screen")
+    p.start(job.id)
     p.wait(job.id)
     p.retry(job.id)  # the snapshot again, then 17 to 18 breaks: its snapshot is kept
     job = p.wait(job.id)
@@ -98,7 +98,7 @@ def test_a_rollback_that_finds_no_snapshot_falls_back_to_a_fresh_start(make):
     assert "snapshots_kept" not in job.report
     assert p.runner.cleaned == [job.id]
     assert p.retry(job.id).state == "ready"
-    p.start(job.id, consent=True, door="screen")
+    p.start(job.id)
     assert p.wait(job.id).state == "done"
 
 
@@ -119,12 +119,12 @@ def uninstalls(p, job_id):
 def test_an_app_left_out_then_given_its_code_after_a_retry_is_not_uninstalled(make):
     p = make(RestoreBreaksOnce())
     job = ready_job(p)  # x_theme left out
-    p.start(job.id, consent=True, door="screen")
+    p.start(job.id)
     assert p.wait(job.id).error.reason == "restore_failed"
     assert uninstalls(p, job.id) == [("x_theme", "person")]
     p.retry(job.id)
     p.add_code(job.id, "x_theme", github="https://github.com/acme/theme@19.0")
-    p.start(job.id, consent=True, door="screen")
+    p.start(job.id)
     assert p.wait(job.id).state == "done"
     assert uninstalls(p, job.id) == []
     first = next(c for c in p.runner.calls if c[0] == "hop")
@@ -134,7 +134,7 @@ def test_an_app_left_out_then_given_its_code_after_a_retry_is_not_uninstalled(ma
 def test_another_target_keeps_the_uninstall_of_an_app_left_out_once(make):
     p = make(RestoreBreaksOnce())
     job = ready_job(p)
-    p.start(job.id, consent=True, door="screen")
+    p.start(job.id)
     p.wait(job.id)
     p.retry(job.id)
     assert uninstalls(p, job.id) == [("x_theme", "person")]

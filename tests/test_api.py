@@ -56,7 +56,7 @@ def test_the_whole_flow_over_http(client):
     r = client.post(f"/api/jobs/{jid}/apps/x_custom_quote", json={"leave_out": True})
     assert r.json()["state"] == "ready"
 
-    assert client.post(f"/api/jobs/{jid}/start", json={"consent": True}).status_code == 200
+    assert client.post(f"/api/jobs/{jid}/start").status_code == 200
     job = until(client, jid, "needs_fix")
     assert job["hop"] == "17.0 to 18.0"
     assert job["step"] == [2, 3]

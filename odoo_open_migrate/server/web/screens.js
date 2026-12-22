@@ -204,21 +204,10 @@ function appRow(j, app) {
     error ? h("p", { class: "field-error row-error", role: "alert" }, error) : null);
 }
 
-// The person's yes, once per job, above Start (the server keeps it: report.consent).
 // While the backup is checked after upload (report.check), nothing can start.
 function checkingLine(j) {
   if (!j.checking) return null;
   return h("p", { class: "muted checking", role: "status" }, "Checking your backup. A large one can take a while.");
-}
-
-const consented = (j) => Boolean((j.consent && j.consent.given) || ui.consent[j.id]);
-
-function consentBox(j) {
-  if (!j.consent || j.consent.given) return null;
-  return h("label", { class: "consent" },
-    h("input", { type: "checkbox", "data-focus": "consent", checked: Boolean(ui.consent[j.id]),
-      onchange: (e) => { ui.consent[j.id] = e.target.checked; render(); } }),
-    h("span", {}, j.consent.text));
 }
 
 function screenApps(j) {
@@ -232,9 +221,8 @@ function screenApps(j) {
     again ? alertBox("warn", `Your app code was for ${odoo(reset.target)}; add it again for ${odoo(j.target)}.`) : null,
     apps.length ? h("ul", { class: "rows" }, apps.map((a) => appRow(j, a))) : null,
     checkingLine(j),
-    j.state === "ready" ? consentBox(j) : null,
     h("div", { class: "row-actions center" },
-      btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || j.checking || !consented(j) }),
+      btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || j.checking }),
       left ? h("span", { class: "muted" }, `${plural(left, "app", "apps")} left`) : null),
   ];
 }
@@ -382,8 +370,8 @@ function screenName(j) {
   switch (j.state) {
     case "uploaded": return "uploaded";
     case "needs_code": return "apps";
-    // A job with no apps to show starts from the version menu, once the person said yes.
-    case "ready": return otherApps(j).length || j.checking || (j.consent && !j.consent.given) ? "apps" : "uploaded";
+    // A job with no apps to show starts from the version menu, once its check is done.
+    case "ready": return otherApps(j).length || j.checking ? "apps" : "uploaded";
     case "running": return "running";
     case "needs_fix": return "fix";
     case "done": return "done";
