@@ -33,9 +33,11 @@ Check 4 is in compare_stock.py.
 own statement timeout (`CHECK_TIMEOUT_MS`), not the 60 s of the agent's
 queries; a table with more than `BIG_TABLE` rows is counted in a statement
 of its own. A check that still runs out of time reports `ok=None` with
-`check_timeout`: the job is not failed for a check that could not finish.
+`check_timeout`, and one whose query PostgreSQL refuses with `check_failed`:
+an upgrade that worked is not thrown away for a check that could not finish.
 """
 
+import logging
 import re
 from pathlib import Path
 
@@ -44,6 +46,8 @@ from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
 from .compare_records import explain
 from .recipe import Recipe
 from .runner import RunError, logtail
+
+log = logging.getLogger(__name__)
 
 __all__ = ["MOVES", "PARTIAL", "TECHNICAL", "Compare", "check", "quality"]
 
@@ -439,6 +443,10 @@ class Compare:
         return check(8, "Apps installed", not (pending or lost), detail)
 
 
+# A query's reason to stop, and what the check then says.
+NOT_FINISHED = {"query_timeout": "check_timeout", "query_failed": "check_failed"}
+
+
 def quality(runner, job_dir: Path, hop_logs: list[Path]) -> list[dict]:
     """Checks 1 to 10 of docs/plan.md section 5, in order."""
     c = Compare(runner, job_dir)
@@ -457,9 +465,10 @@ def quality(runner, job_dir: Path, hop_logs: list[Path]) -> list[dict]:
         try:
             out.append(run())
         except RunError as exc:
-            if exc.reason != "query_timeout":
+            if exc.reason not in NOT_FINISHED:
                 raise
-            out.append(check(n, name, None, "check_timeout"))
+            log.warning("check %d not finished: %s", n, exc.reason)
+            out.append(check(n, name, None, NOT_FINISHED[exc.reason]))
     return [
         *out,
         check(9, "Every view renders", None, "not run in v1"),

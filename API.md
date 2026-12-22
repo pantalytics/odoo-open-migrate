@@ -373,7 +373,8 @@ result zip, containers, volumes) at startup and then every hour; a job
 `running` or being checked at that moment waits for the next round.
 `retryable` is true on a `failed` job that `retry` takes. `checks` is the
 quality test (docs/plan.md section 5); `ok: null` means not run
-(`detail` "not run in v1") or not finished (`detail` `check_timeout`).
+(`detail` "not run in v1") or not finished
+(`detail` `check_timeout`, or `check_failed` when its query stopped on an error).
 
 ### Uploads through a bucket
 

@@ -53,6 +53,16 @@ PRICES = (
     "SELECT p.id AS product_id, c.key AS company_id, round(c.value::numeric, 4)::text AS price "
     "FROM product_product p, jsonb_each_text(p.standard_price) c WHERE c.value::numeric <> 0"
 )
+# Before 18.0 the same price is in ir_property. One without a company counts for every
+# company that has none of its own.
+PROPERTY_PRICES = (
+    "SELECT DISTINCT ON (1, 2) split_part(p.res_id, ',', 2)::int AS product_id, "
+    "c.id::text AS company_id, round(p.value_float::numeric, 4)::text AS price "
+    "FROM ir_property p JOIN ir_model_fields f ON f.id = p.fields_id "
+    "JOIN res_company c ON p.company_id IS NULL OR p.company_id = c.id "
+    "WHERE f.model = 'product.product' AND f.name = 'standard_price' "
+    "AND p.res_id LIKE 'product.product,%' ORDER BY 1, 2, p.company_id NULLS LAST"
+)
 KEY = ("company_id", "product_id")
 CENT = 0.011
 
@@ -85,18 +95,17 @@ def _value_on_moves(cmp) -> tuple[bool, str]:
     detail = f"{len(before)} product values compared"
     if differ:
         detail += f"; {len(differ)} differ (company_id/product_id): {_few(differ)}"
-    old, new = (
-        {(r["company_id"], r["product_id"]): r["price"] for r in cmp.q(db, PRICES)}
-        for db in ("ref", "work")
-    )
-    prices = sorted(k for k in old if old[k] != new.get(k))
+    in_property = "ir.property" in cmp.models("ref")
+    old = _values(cmp, "ref", PROPERTY_PRICES if in_property else PRICES, "price")
+    new = _values(cmp, "work", PRICES, "price")
+    prices = sorted(k for k in old if abs(old[k] - new.get(k, 0)) > 0.0001)
     if prices:
         detail += f"; {len(prices)} cost prices differ (company_id/product_id): {_few(prices)}"
     return not differ and not prices, detail
 
 
-def _values(cmp, db: str, sql: str) -> dict[tuple, float]:
-    return {(r["company_id"], r["product_id"]): float(r["value"] or 0) for r in cmp.q(db, sql)}
+def _values(cmp, db: str, sql: str, column: str = "value") -> dict[tuple, float]:
+    return {(r["company_id"], r["product_id"]): float(r[column] or 0) for r in cmp.q(db, sql)}
 
 
 def _differ(before: dict, after: dict) -> list[tuple]:

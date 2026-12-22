@@ -318,10 +318,24 @@ def test_a_check_that_times_out_is_not_a_failure(tmp_path):
     assert checks[7]["name"] == "Apps installed"
 
 
+def test_a_check_whose_query_fails_leaves_the_others_and_never_passes(tmp_path, caplog):
+    class Refused(FakeRunner):
+        def query(self, job_dir, db, sql, limit=50, timeout_ms=60_000):
+            if "FROM res_users" in sql:
+                raise RunError("query_failed", "a customer's value")
+            return super().query(job_dir, db, sql, limit, timeout_ms)
+
+    (tmp_path / "18.0-19.0.log").write_text("")
+    checks = quality(Refused({}), tmp_path, [tmp_path / "18.0-19.0.log"])
+    assert (checks[5]["ok"], checks[5]["detail"]) == (None, "check_failed")
+    assert checks[7]["name"] == "Apps installed"
+    assert "check 6" in caplog.text and "a customer's value" not in caplog.text
+
+
 def test_other_runner_errors_still_raise(tmp_path):
     class Broken(FakeRunner):
         def query(self, *a, **k):
-            raise RunError("query_failed", "boom")
+            raise RunError("no_such_db", "boom")
 
     with pytest.raises(RunError):
         quality(Broken({}), tmp_path, [])
