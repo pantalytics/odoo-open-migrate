@@ -188,3 +188,15 @@ def test_while_the_backup_is_checked_nothing_starts():
     assert "Checking your backup" in shown["text"] and "Start upgrade" in shown["disabled"]
     shown = render(job(state="uploaded", targets=["19.0"], checking=True))[0]
     assert "Checking your backup" in shown["text"]
+
+
+def test_a_done_or_failed_job_says_when_it_is_removed():
+    at = "2026-12-29T10:00:00+00:00"
+    done, failed, fix = render(
+        job(state="done", report={"checks": []}, delete_at=at),
+        job(reason="pack_failed", delete_at=at),
+        job(state="needs_fix", reason="hop_failed", delete_at=at),
+    )
+    assert "Removed on 29 Dec." in done["text"]
+    assert "Removed on 29 Dec." in failed["text"]
+    assert "Removed on" not in fix["text"]

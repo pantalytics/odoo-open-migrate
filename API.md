@@ -343,7 +343,7 @@ The job, as `GET /api/jobs/{id}` answers it:
   "proposal": {"id": "a1b2c3d4", "hop": "17.0 to 18.0", "when": "pre", "kind": "sql",
                "body": "...", "why": "...", "by": "agent", "approved": false},
   "fixes": [], "ai": true, "targets": ["19.0", "18.0", "17.0"], "retryable": false,
-  "checking": false,
+  "checking": false, "delete_at": "<iso time>",
   "ai_cost_eur": 0.0, "created_at": "...", "updated_at": "..."
 }
 ```
@@ -361,6 +361,11 @@ keeps what it really cost.
 or `hop`, `is_error`; never the rows).
 `report.approvals` says who said yes to which fix: `door` is `screen` (a
 session, or local use), `api` (a bearer token) or `mcp`, `sub` the person.
+`delete_at` is when the job goes: 7 days after it was last touched
+(`updated_at`: made, or saved on a state change, a fix or a chat), whatever
+its state. The worker removes it as `DELETE` does (folder with backup and
+result zip, containers, volumes) at startup and then every hour; a job
+`running` or being checked at that moment waits for the next round.
 `retryable` is true on a `failed` job that `retry` takes. `checks` is the
 quality test (docs/plan.md section 5); `ok: null` means not run
 (`detail` "not run in v1") or not finished (`detail` `check_timeout`).
@@ -537,6 +542,11 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-22, jobs expire: every job, whatever its state, is removed 7 days
+  after it was last touched (not while running or being checked); the job
+  has `delete_at`, and `migrate_status` shows it. No platform change
+  follows: MCP Pro forwards `migrate_*` as they are.
 
 - 2026-12-22, the check after upload: new reasons `checking`,
   `check_not_passed` and `check_timed_out` (retryable), `report.check` and

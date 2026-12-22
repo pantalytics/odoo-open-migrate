@@ -79,8 +79,12 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
-        async with mcp_server.session_manager.run():
-            yield
+        stop = pipeline.start_expiry()  # jobs past their days go, every hour
+        try:
+            async with mcp_server.session_manager.run():
+                yield
+        finally:
+            stop.set()
 
     app = FastAPI(title="odoo-open-migrate", version=__version__, lifespan=lifespan)
     app.state.pipeline = pipeline

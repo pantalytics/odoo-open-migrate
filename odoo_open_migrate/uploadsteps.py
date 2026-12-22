@@ -168,10 +168,14 @@ class UploadSteps:
                 )
             if self._agent_busy(job):
                 raise PipelineError("ai_busy", "the AI is working on this job; try again shortly")
-            try:
-                self.runner.cleanup(self.job_dir(job_id))
-            except RunError as exc:
-                raise PipelineError(exc.reason, exc.detail, 503) from None
-            shutil.rmtree(self.job_dir(job_id))
+            self._remove(job_id)
         with self._locks_guard:
             self._locks.pop(job_id, None)
+
+    def _remove(self, job_id: str) -> None:
+        """Containers and volumes, then the folder; call it holding the job's lock."""
+        try:
+            self.runner.cleanup(self.job_dir(job_id))
+        except RunError as exc:
+            raise PipelineError(exc.reason, exc.detail, 503) from None
+        shutil.rmtree(self.job_dir(job_id))

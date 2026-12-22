@@ -323,6 +323,14 @@ function checkBadge(c) {
   return badge(c.ok ? "ok" : "bad", c.ok ? "Passed" : "Failed");
 }
 
+// When the server removes the job (expiry.py: 7 days after it was last touched).
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function removedOn(j) {
+  const at = j.delete_at ? new Date(j.delete_at) : null;
+  if (!at || isNaN(at)) return null;
+  return h("p", { class: "muted removed-on" }, `Removed on ${at.getDate()} ${MONTHS[at.getMonth()]}.`);
+}
+
 function screenDone(j) {
   const checks = j.report.checks || [];
   const leftOut = otherApps(j).filter((a) => a.state === "left_out");
@@ -341,6 +349,7 @@ function screenDone(j) {
     fold("restore", "How to restore it", h("ul", { class: "restore" },
       h("li", {}, h("b", {}, "Odoo database manager: "), "Restore, and pick this zip."),
       h("li", {}, h("b", {}, "Pantalytics hosting: "), "Backups, then Upload backup."))),
+    removedOn(j),
   ];
 }
 
@@ -361,6 +370,7 @@ function screenEnd(j) {
     alertBox("bad", title, sentence(err.detail) || null),
     h("div", { class: "row-actions" }, main, helpLink(), btn("another", "Upload another backup", newBackup, { kind: main ? "outline" : "primary" })),
     hasLog ? logFold(j) : tail,
+    j.state === "failed" ? removedOn(j) : null,
   ];
 }
 
