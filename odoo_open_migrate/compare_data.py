@@ -44,10 +44,29 @@ ADDED = {
     "ir.asset": "t.path LIKE '/\\_custom/%/user\\_color\\_palette.scss'",
 }
 
-# Settings Odoo makes itself when a module is updated: new ones are no loss and no
-# duplicate of something the customer entered (the numbering of a warehouse's new
-# operation types; the one line a payment term without lines gets).
-HOP_MAKES = {"ir.sequence", "account.payment.term.line"}
+# Rows a hop makes itself: new ones are no loss and no duplicate of something the customer
+# entered. The value is SQL on the row `t` in the target that every new one must meet
+# ("true": any): a row that is not of that kind still fails check 1. A column of an app
+# that may be absent is read through to_jsonb, which gives null instead of an error.
+HOP_MAKES = {
+    "ir.sequence": "true",  # the numbering of a warehouse's new operation types
+    "account.payment.term.line": "true",  # the line a payment term without lines gets
+    # stock 18.0 post-migration: quality control, storage and cross dock, per warehouse.
+    "stock.picking.type": (
+        "EXISTS (SELECT 1 FROM stock_warehouse w WHERE t.id::text IN (to_jsonb(w)->>'qc_type_id', "
+        "to_jsonb(w)->>'store_type_id', to_jsonb(w)->>'xdock_type_id'))"
+    ),
+    # repair 18.0 post-migration: the MTO rule for repair parts, one per warehouse.
+    "stock.rule": (
+        "EXISTS (SELECT 1 FROM stock_warehouse w "
+        "WHERE t.id::text = to_jsonb(w)->>'repair_mto_pull_id')"
+    ),
+    # The administrator joins a channel that a module made.
+    "discuss.channel.member": (
+        "EXISTS (SELECT 1 FROM ir_model_data cd JOIN ir_module_module cm ON cm.name = cd.module "
+        "WHERE cd.model = 'discuss.channel' AND cd.res_id = t.channel_id)"
+    ),
+}
 
 # Lines that go when a hop removes the record they belong to, and that record came with
 # a module: 17.0 drops the 35 and 38 hour schedules where nothing refers to them.

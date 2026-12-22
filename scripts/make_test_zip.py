@@ -1,8 +1,8 @@
 """Make a filled Odoo Community backup zip, to try the tool with by hand.
 
-    python scripts/make_test_zip.py <out.zip> [16.0 | 18.0]
+    python scripts/make_test_zip.py <out.zip> [16.0 | 17.0 | 18.0]
 
-18.0 is the default; 16.0 goes through all three hops.
+18.0 is the default; 17.0 goes through two hops, 16.0 through all three.
 
 Needs Docker. Odoo's demo data with sales, purchase, stock, accounting,
 project, website and l10n_nl (docs/plan.md, "The test set"), plus records of
@@ -100,6 +100,12 @@ WORDS = {
         "CHART": "chart_template_id",
         "STORABLE": "'detailed_type': 'product'",
         "DONE": "{'quantity_done': move.product_uom_qty}",
+    },
+    "17.0": {
+        "COMPANY": "l10n_nl.demo_company_nl",
+        "CHART": "chart_template == 'nl'",
+        "STORABLE": "'detailed_type': 'product'",
+        "DONE": "{'quantity': move.product_uom_qty, 'picked': True}",
     },
     "18.0": {
         "COMPANY": "base.demo_company_nl",

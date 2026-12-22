@@ -38,6 +38,19 @@ _DETAIL_KEY = re.compile(
 _KEY_VALUE = re.compile(r"\)=\((.*?)\)")  # Key (vat)=(NL123) outside a DETAIL
 
 
+# OpenUpgrade tries to delete the records a module no longer has. One that is still in use
+# (a demo customer with an order) is refused by PostgreSQL, and OpenUpgrade then keeps it:
+# an ERROR of the refused DELETE, right before a WARNING that says so.
+_RECORD = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ ")
+_DELETE = re.compile(
+    r""" odoo\.sql_db: bad query: b?['"]+DELETE FROM "(\w+)" WHERE id IN \(([\d, ]+)\)"""
+)
+_KEPT = re.compile(
+    r"openupgrade_framework\S*: Could not delete obsolete record with ids "
+    r"\[([\d, ]+)\] of model ([a-z0-9_.]+):"
+)
+
+
 def _keep_names(match: re.Match) -> str:
     value = match.group(1) if match.group(1) is not None else match.group(2)
     if _NAME.match(value):
@@ -140,19 +153,50 @@ def _is_warning(row: str) -> bool:
     return " WARNING " in row
 
 
+def _ids(text: str) -> set[str]:
+    return {i.strip() for i in text.split(",") if i.strip()}
+
+
+def _kept(error: str, row: str) -> bool:
+    """`error` is a refused DELETE, and `row` says OpenUpgrade kept those very records."""
+    delete, kept = _DELETE.search(error), _KEPT.search(row)
+    return bool(
+        delete
+        and kept
+        and kept.group(2).replace(".", "_") == delete.group(1)
+        and _ids(delete.group(2)) <= _ids(kept.group(1))
+    )
+
+
 def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str], list[str]]:
     """One pass over a log: (error lines, warning lines, the first `keep` error lines,
-    the warnings of our own steps, deviations/)."""
+    the warnings of our own steps, deviations/). A record OpenUpgrade kept because it is
+    still in use is its warning, not an error."""
     errors = warnings = 0
     first: list[str] = []
     own: list[str] = []
+    pending: str | None = None  # a refused DELETE, until the next record says what became of it
+
+    def count(row: str) -> None:
+        nonlocal errors
+        errors += 1
+        if len(first) < keep:
+            first.append(row)
+
     for row in _file_rows(path):
+        if pending and _RECORD.match(row):
+            if not _kept(pending, row):
+                count(pending)
+            pending = None
         if _is_error(row):
-            errors += 1
-            if len(first) < keep:
-                first.append(row)
+            if _DELETE.search(row):
+                pending = row
+            else:
+                count(row)
         elif _is_warning(row):
             warnings += 1
         elif row.startswith(OWN_WARNING):
             own.append(row.split(": ", 2)[-1].strip())
+    if pending:
+        count(pending)
     return errors, warnings, first, own

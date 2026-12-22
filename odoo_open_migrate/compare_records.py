@@ -28,7 +28,7 @@ def explain(cmp, model: str, before: int, after: int) -> str | None:
             return None
         why.append(f"{len(gone)} went with a {PARENTS[model][0]} of Odoo's own")
     if made:
-        if model not in HOP_MAKES:
+        if model not in HOP_MAKES or _made_by_hop(cmp, model, made) != made:
             return None
         why.append(f"{len(made)} made by the hop")
     return ", ".join(why) or "the same records, a module's xml id came or went"
@@ -52,6 +52,14 @@ def _present(cmp, db: str, model: str, ids: set[int]) -> set[int]:
         return set()
     table = model.replace(".", "_")
     return _ids(cmp.q(db, f'SELECT t.id FROM "{table}" t WHERE t.id IN ({_in(ids)})'))
+
+
+def _made_by_hop(cmp, model: str, made: set[int]) -> set[int]:
+    """Of `made`, the rows of the kind the hop makes itself (`HOP_MAKES`)."""
+    if HOP_MAKES[model] == "true":
+        return made
+    sql = f"WHERE t.id IN ({_in(made)}) AND {HOP_MAKES[model]}"
+    return _ids(cmp.q("work", f'SELECT t.id FROM "{model.replace(".", "_")}" t {sql}'))
 
 
 def _went_with_parent(cmp, model: str, gone: set[int]) -> set[int]:

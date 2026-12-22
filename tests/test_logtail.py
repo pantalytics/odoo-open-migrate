@@ -1,3 +1,5 @@
+import pytest
+
 from odoo_open_migrate.runner import logtail
 
 
@@ -87,3 +89,34 @@ def test_tail_reads_backwards(tmp_path, monkeypatch):
     small = tmp_path / "small.log"
     small.write_text("a\nb")
     assert logtail.tail(small, 10) == ["a", "b"]
+
+
+AT = "2026-12-21 10:00:0"
+REFUSED = (
+    AT
+    + "1,000 1 ERROR work odoo.sql_db: bad query: b'DELETE FROM \"res_partner\" WHERE id IN (31)'\n"
+    'ERROR: update or delete on table "res_partner" violates foreign key constraint "x"\n'
+    "DETAIL:  Key (id)=(31) is still referenced\n \n"
+)
+KEPT = (
+    AT + "1,000 1 WARNING work odoo.addons.openupgrade_framework.odoo_patch.odoo.models: "
+    "Could not delete obsolete record with ids [{ids}] of model {model}: update or delete\n"
+)
+
+
+@pytest.mark.parametrize(
+    "after, errors",
+    [
+        (KEPT.format(ids=31, model="res.partner"), 0),
+        (KEPT.format(ids=32, model="res.partner"), 1),  # another record
+        (KEPT.format(ids=31, model="res.users"), 1),  # another model
+        (AT + "2,000 1 INFO work odoo: next\n" + KEPT.format(ids=31, model="res.partner"), 1),
+        ("", 1),  # the log ends there
+    ],
+)
+def test_scan_a_record_openupgrade_kept_is_no_error(tmp_path, after, errors):
+    log = tmp_path / "17.0-18.0.log"
+    log.write_text(REFUSED + after)
+    found, warnings, first, _ = logtail.scan(log)
+    assert found == errors == len(first)
+    assert warnings == after.count(" WARNING ")
