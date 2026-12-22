@@ -69,7 +69,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
-| `scripts/make_test_zip.py` | Makes a filled 18.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
+| `scripts/make_test_zip.py` | Makes a filled 18.0 or 16.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
 | `odoo_open_migrate/compare.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; the per-hop rename and merge tables |
