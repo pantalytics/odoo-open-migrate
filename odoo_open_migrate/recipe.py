@@ -9,6 +9,9 @@ Kinds:
 - `sql`: SQL run in one transaction on the copy (`body` is the SQL).
 - `uninstall`: mark a module uninstalled before the hop (`body` is the name).
 - `rename`: a module renamed upstream (`body` is "old new").
+- `skip`: one of our own standard steps on this hop is not run for this job
+  (`body` is its name in deviations/). With an `sql` fix beside it, that is how
+  a job does it another way.
 
 `validate` refuses what a person should never be asked to approve: a module
 name that is not one, and in an `sql` body a psql meta-command (a backslash
@@ -26,9 +29,9 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import sqltext
+from . import deviations, sqltext
 
-KINDS = ("sql", "uninstall", "rename")
+KINDS = ("sql", "uninstall", "rename", "skip")
 WHEN = ("pre", "post")
 MAX_BODY = 100_000  # bytes; the body is one argument of `psql -c`
 MODULE = re.compile(r"^[a-z0-9_]+$")
@@ -90,7 +93,7 @@ class BadFix(ValueError):
 class Fix:
     hop: str  # "17.0 to 18.0"
     when: str  # pre | post
-    kind: str  # sql | uninstall | rename
+    kind: str  # sql | uninstall | rename | skip
     body: str
     why: str  # one sentence, for people
     by: str = "agent"  # agent | person
@@ -114,6 +117,9 @@ class Fix:
                     module_name(name)
             except BadModuleName as exc:
                 raise BadFix("bad_module", str(exc)) from None
+        if self.kind == "skip" and self.body.strip() not in deviations.names(self.hop):
+            known = ", ".join(deviations.names(self.hop)) or "none"
+            raise BadFix("bad_skip", f"a skip names one of our own steps on this hop: {known}")
         if self.kind == "sql" and (problem := sql_problem(self.body)):
             raise BadFix("bad_sql", problem)
         if not self.why.strip():
@@ -150,6 +156,12 @@ class Recipe:
     def for_hop(self, hop: str, when: str) -> list[Fix]:
         """The approved fixes that run on `hop` at `when`, in the order they were added."""
         return [f for f in self.fixes if f.approved and f.hop == hop and f.when == when]
+
+    def skipped(self, hop: str) -> set[str]:
+        """Our own steps this job leaves out on `hop`."""
+        return {
+            f.body.strip() for f in self.fixes if f.approved and f.hop == hop and f.kind == "skip"
+        }
 
     def to_dict(self) -> dict:
         return {"fixes": [asdict(f) for f in self.fixes]}

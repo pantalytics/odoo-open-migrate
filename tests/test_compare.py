@@ -309,3 +309,21 @@ def test_check1_a_partial_move_is_not_counted(tmp_path):
     r = runner_for(ref, {"res.partner": 1, "product.value": 1})
     result = Compare(r, tmp_path).records()
     assert result["ok"] and "product.value 1 (part of stock.valuation.layer)" in result["detail"]
+
+
+def test_check1_assets_openupgrade_adds_itself_are_explained(tmp_path):
+    def runner(after):
+        r = runner_for({"ir.asset": 1}, {"ir.asset": after})
+        ours = {("ref", ("palette",)): [{"n": 0}], ("work", ("palette",)): [{"n": 2}]}
+        r.answers = {**ours, **r.answers}  # the first that fits answers
+        return r
+
+    result = Compare(runner(3), tmp_path).records()
+    assert result["ok"] and "ir.asset 1 to 3 (added by OpenUpgrade)" in result["detail"]
+    assert not Compare(runner(4), tmp_path).records()["ok"]
+
+
+def test_check1_counts_no_vat_box_tags(tmp_path):
+    r = runner_for({"account.account.tag": 1}, {"account.account.tag": 1})
+    Compare(r, tmp_path).records()
+    assert any("applicability IS DISTINCT FROM 'taxes'" in sql for _, sql in r.seen)

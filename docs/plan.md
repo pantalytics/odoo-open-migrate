@@ -80,9 +80,12 @@ OpenUpgrade 20 (paused). U8 works because the factory has its own MCP.
    from OCA, or pointed to by the customer (zip or GitHub), and checked
    (section 3.6). (U5)
 3. **Hops**: always one version at a time. 17 to 20 is 17 to 18, 18 to 19,
-   19 to 20, each with OpenUpgrade, the job's recipe and a snapshot. What
-   standard Odoo changed between two versions is OpenUpgrade's per-hop script
-   plus our fixes in the recipe; the person only picks the target.
+   19 to 20, each with OpenUpgrade, our own steps, the job's recipe and a
+   snapshot. What standard Odoo changed between two versions is OpenUpgrade's
+   per-hop script; a general mistake in it is repaired by a step of our own
+   until OCA has the fix ([deviations.md](deviations.md), which also says per
+   layer what is upgraded by whom); what one database needs is in its recipe.
+   The person only picks the target.
 4. **Compare**: old against new (section 5).
 5. **Pack**: the new zip and the report, to the links.
 
@@ -95,7 +98,7 @@ if it needs the agent, it is not a production run (U4).
 The job stops at `needs_fix` with the error, the log around it and the hop.
 The agent may then: read the log, query the working copy read-only, add a fix
 (a pre or post script for this hop, a module mapping, a module to drop, a
-branch for a module), and rerun the hop from its snapshot. Every fix lands in
+branch for a module, one of our own steps to leave out), and rerun the hop from its snapshot. Every fix lands in
 the job's **recipe**. After the tries (section 4) the job stops at
 `gave_up` with what is left, for a person (U6).
 
@@ -213,6 +216,7 @@ The tool screen for this step only appears when there are such modules.
 | Tries | 5 fixes per hop | then a person |
 | AI cost | €25 per job cap, logged per job | a fix loop must not run away |
 | Server cost | both servers removed at the end, hard stop 24 h after start | nothing left running |
+| Our own steps after OpenUpgrade | listed in deviations.md, offered upstream | a general mistake is fixed once, not per job |
 | What the agent may change | only the job's recipe | never OpenUpgrade, Odoo or the source zip |
 | Data | stays in the job; only ids, model names and counts in logs and analytics | customer data never leaves the job |
 | Mail | test runs neutralized, always | a copy of a live Odoo must not send |

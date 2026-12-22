@@ -23,7 +23,8 @@ that were on kept in `active_before.json` for `reactivate`.
    target series' image, with OpenUpgrade at the commit pinned in
    `data/<from>-<to>.json`, openupgradelib at a pinned commit, and the
    `addons` folders after Odoo's own on the addons path;
-4. the approved post fixes, in the order given;
+4. our own standard steps for this hop (deviations/), minus those the recipe skips;
+   then the approved post fixes, in the order given: the recipe has the last word;
 5. neutralize again, when asked: the update can switch a cron back on.
 
 The first step that fails ends the hop: `ok=False` and the log around its
@@ -46,7 +47,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from .. import backup
+from .. import backup, deviations
 from ..recipe import Fix
 from . import HopResult, RunError, dumpguard, fixes, logtail, readonly, streams
 from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
@@ -183,6 +184,10 @@ class DockerRunner(DockerBase):
                 lambda fh: self._upgrade(job_dir, new, ou, oulib, addons, neutralize, fh),
             )
         )
+        skipped = {f.body.strip() for f in [*fixes_pre, *fixes_post] if f.kind == "skip"}
+        for own in deviations.for_hop(f"{source} to {target}"):
+            if own.name not in skipped:
+                steps.append((f"own step {own.name}", self._own(job_dir, own.sql())))
         for fix in fixes_post:
             steps.append((f"post fix {fix.id} ({fix.kind})", self._fix(job_dir, fix, new, addons)))
         if neutralize:
@@ -386,9 +391,15 @@ class DockerRunner(DockerBase):
             )
         return proc.returncode == 0
 
+    def _own(self, job_dir: Path, sql: str):
+        return lambda fh: self._sql(job_dir, sql, fh)
+
     def _fix(self, job_dir: Path, fix: Fix, image: str, addons: list[Path]):
         def run(fh) -> bool:
             try:
+                if fix.kind == "skip":
+                    fh.write(f"oom: own step {fix.body.strip()} left out by the recipe\n")
+                    return True
                 if fix.kind == "sql":
                     return self._sql(job_dir, fix.body, fh)
                 if fix.kind == "rename":

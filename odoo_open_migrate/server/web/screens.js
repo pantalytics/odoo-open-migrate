@@ -285,7 +285,7 @@ function screenFix(j) {
     out.push(h("div", { class: "stack", role: "status" }, h("p", { class: "muted" }, "The AI is looking for a fix"),
       h("div", { class: "skeleton", "aria-hidden": "true" }, h("div"), h("div"))));
   } else if (fix) {
-    out.push(h("div", { class: "fix" }, h("p", { class: "muted" }, `The fix, run ${fix.when === "post" ? "after" : "before"} this step`), h("pre", {}, fix.body)));
+    out.push(h("div", { class: "fix" }, h("p", { class: "muted" }, fix.kind === "skip" ? "The fix: leave out our own step" : `The fix, run ${fix.when === "post" ? "after" : "before"} this step`), h("pre", {}, fix.body)));
     out.push(h("div", { class: "row-actions" },
       btn("apply", "Apply fix", () => act("POST", `/jobs/${j.id}/fixes/${fix.id}/approve`)),
       ui.chat ? null : btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" })));

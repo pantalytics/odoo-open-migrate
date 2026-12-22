@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from . import compare as compare_mod
+from . import deviations
 from . import oca as oca_mod
 from .agentsteps import ai_working
 from .job import MAX_FIXES_PER_HOP, Error, Job, PipelineError
@@ -245,7 +246,9 @@ class RunSteps:
                 runs = job.report.setdefault("hops", [])
                 runs.append(
                     {"hop": label, "ok": result.ok, "seconds": round(result.seconds, 1),
-                     "log": str(result.log)}
+                     "log": str(result.log),
+                     "own_steps": [s for s in deviations.names(label)
+                                   if s not in recipe.skipped(label)]}
                 )  # fmt: skip
                 if result.ok:
                     job.done_hops = [*job.done_hops, label]

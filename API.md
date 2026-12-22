@@ -334,7 +334,7 @@ The job, as `GET /api/jobs/{id}` answers it:
   "error": {"reason": "hop_failed", "detail": "<the error in a few words>",
             "hop": "17.0 to 18.0", "log_tail": "<last lines of the hop's log>"},
   "tries": {"17.0 to 18.0": 0},
-  "report": {"not_analysed": [], "hops": [{"hop": "16.0 to 17.0", "ok": true, "seconds": 812.4, "log": "<path>"}],
+  "report": {"not_analysed": [], "hops": [{"hop": "16.0 to 17.0", "ok": true, "seconds": 812.4, "log": "<path>", "own_steps": []}],
              "agent": {"busy": false, "calls": [{"tool": "query", "sql": "SELECT ...", "is_error": false}]},
              "approvals": [{"fix": "a1b2c3d4", "door": "screen", "sub": "<sub>", "at": "<iso time>"}],
              "check": {"ok": true, "checked_at": "<iso time>"},
@@ -359,6 +359,8 @@ nothing else can spend it; both go once the AI answered, and `ai_cost_eur`
 keeps what it really cost.
 `report.agent.calls` logs every tool call the AI made (`tool`, the `sql`
 or `hop`, `is_error`; never the rows).
+`report.hops[].own_steps` names our own standard steps this job runs after
+OpenUpgrade on that hop (docs/deviations.md); a `skip` fix leaves one out for this job.
 `report.approvals` says who said yes to which fix: `door` is `screen` (a
 session, or local use), `api` (a bearer token) or `mcp`, `sub` the person.
 `delete_at` is when the job goes: 7 days after it was last touched
@@ -435,7 +437,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_retry` | `job` | `.../retry` |
 | `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log, redacted line by line (quoted values out, names kept) |
 | `migrate_query` | `job`, `sql`, `db` (`work` or `ref`) | one read-only `SELECT` or `WITH` statement, the same rule as the AI's (`runner/readonly.py`); at most 20 rows, each value cut at 200 characters; not while `running` |
-| `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
+| `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`/`skip`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
 | `migrate_approve_fix` | `job`, `fix_id` | `.../fixes/{fix}/approve`, only after the person said yes; recorded with `door: mcp` |
 | `migrate_report` | `job` | `.../report`, the same `{job, state, error, report}` |
 | `migrate_delete` | `job` | `DELETE /api/jobs/{id}`, the same answer and refusals |

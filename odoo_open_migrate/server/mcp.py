@@ -174,7 +174,9 @@ def create_mcp(pipeline: Pipeline, *, protected: bool):
         """Propose a fix for the hop the job stopped at. Runs only after migrate_approve_fix.
 
         when: pre | post. kind: sql (body is SQL), uninstall (body is a module),
-        rename (body is "old new"). why: one sentence for the person.
+        rename (body is "old new"), skip (body is one of our own steps, named
+        "own step <name>" in the log, to leave it out for this job).
+        why: one sentence for the person.
         """
         fix = pipeline.propose_fix(mine(job), when=when, kind=kind, body=body, why=why)
         return fix.__dict__

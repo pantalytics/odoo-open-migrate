@@ -69,11 +69,13 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
+| `scripts/make_test_zip.py` | Makes a filled 18.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
 | `odoo_open_migrate/compare.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; the per-hop rename and merge tables |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
 | `odoo_open_migrate/server/upload.py` | Streams a multipart upload into the job folder with the cap enforced |
+| `odoo_open_migrate/deviations/`, `docs/deviations.md` | Our own steps after OpenUpgrade on a hop, one SQL file each, with where each stands upstream; a recipe leaves one out with a `skip` fix |
 | `docs/screens/` | Screenshots of every screen state at 1440 and 390 wide |
 | `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |
 | `odoo_open_migrate/runner/dumpguard.py`, `isolation.py` | The backup is untrusted: dump.sql filtered into psql's restricted mode as a non-superuser owner; job containers' capabilities, runtime (`OOM_JOB_RUNTIME`) and log cap (docs/spikes/restore_isolation.md) |
@@ -101,6 +103,9 @@ CI (`.github/workflows/ci.yml`) runs the same on Python 3.12.
   module nobody analysed: each is a named reason, never a guess.
 - **A design that depends on behaviour nobody measured is a spike first.**
   Write the spike in `docs/spikes/`, with exactly what ran and what came out.
+- **A mistake in OpenUpgrade is fixed upstream.** Until it is in the pinned
+  commit, a general repair is a step in `deviations/`, written down in
+  docs/deviations.md; what one database needs goes in that job's recipe.
 - Refusals are fixed words (`no_manifest`, `no_dump`, ...) the platform can
   branch on; the sentence beside them is for people.
 - **CI runs once.** Agents build and test locally on their own branch;
