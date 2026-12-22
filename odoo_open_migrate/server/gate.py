@@ -2,7 +2,8 @@
 
 - **OIDC** (`identity.OIDC` given): `/` and `/api` want a session (the
   browser) or a bearer token, `/mcp` a bearer token; `/api/health`, `/version`, the
-  `/auth/*` routes and the protected-resource metadata are open. A browser
+  `/auth/*` routes and the protected-resource metadata are open, and so is
+  `/api/links/`, where the signed link is the permission (`links.py`). A browser
   without a session is sent to `/auth/login`.
 - **Local** (no OIDC): no sign-in, every request is `identity.LOCAL`. `serve`
   only listens on loopback then (`no_token`).
@@ -24,9 +25,13 @@ from .identity import LOCAL, LOGIN_SECONDS, OIDC, SESSION_SECONDS, IdentityError
 SESSION_COOKIE = "oom_session"
 LOGIN_COOKIE = "oom_login"
 OPEN = ("/api/health", "/version", "/.well-known/oauth-protected-resource")
+LINKS = "/api/links/"  # every path under it is answered by links.py
 SAFE = ("GET", "HEAD", "OPTIONS")
 
 current: contextvars.ContextVar[Principal] = contextvars.ContextVar("principal", default=LOCAL)
+# Where this server is reached, for the links it hands out: OOM_BASE_URL, or in local
+# mode the address the request came to.
+base: contextvars.ContextVar[str] = contextvars.ContextVar("base")
 
 
 def who(request: Request) -> Principal:
@@ -51,6 +56,7 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
         async def local(request: Request, call_next):
             request.state.principal = LOCAL
             current.set(LOCAL)
+            base.set(str(request.base_url).rstrip("/"))
             return await call_next(request)
 
         return
@@ -77,7 +83,7 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
     @app.middleware("http")
     async def gate(request: Request, call_next):
         path = request.url.path
-        if path in OPEN or path.startswith("/auth/"):
+        if path in OPEN or path.startswith(("/auth/", LINKS)):
             request.state.principal = LOCAL
             return await call_next(request)
         is_api, is_mcp = path.startswith("/api"), path.startswith("/mcp")
@@ -97,6 +103,7 @@ def install(app: FastAPI, oidc: OIDC | None) -> None:
             return RedirectResponse(f"/auth/login?next={quote(path, safe='/')}", status_code=302)
         request.state.principal = found
         current.set(found)
+        base.set(settings.base)
         return await call_next(request)
 
     def cookie(response: Response, name: str, value: str, seconds: int, path: str = "/") -> None:

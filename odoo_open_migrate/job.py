@@ -90,6 +90,11 @@ class Job:
         n = len(self.hops)
         return (min(len(self.done_hops) + 1, n), n)
 
+    @property
+    def result_name(self) -> str:
+        """What the upgraded zip is called when it leaves: `acme-odoo19.zip`."""
+        return f"{Path(self.filename).stem}-odoo{self.target.split('.')[0]}.zip"
+
     def to_dict(self) -> dict:
         data = asdict(self)
         data["step"] = list(self.step)

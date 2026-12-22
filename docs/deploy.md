@@ -154,6 +154,21 @@ The reverse proxy must pass long uploads (backups up to 10 GiB) without a
 body size limit or a short timeout. With a bucket the backup goes from the
 browser to the bucket and the proxy only sees small signing calls.
 
+The signed links under `/api/links/` (API.md, "Signed links") ask three
+things of whatever stands in front, a reverse proxy or a CDN:
+
+- **Let them through without a sign-in of its own.** The link is the
+  permission; the one who uses it has no session here.
+- **Pass the body and the time.** `PUT /api/links/upload/<token>` is a whole
+  backup in one request, up to 10 GiB, also with a bucket; `GET
+  /api/links/result/<token>` is a whole result. Do not buffer either. A CDN
+  with a body limit refuses a larger backup itself, and only the upload
+  screen with a bucket goes around it: to have `curl` work above that
+  limit, let `/api/links/` reach the server without the CDN.
+- **Keep the token out of its logs, and cache nothing there.** The token is
+  in the path. This server hides it in its own access log and answers
+  `Cache-Control: no-store`; the proxy's log is yours to set.
+
 ## Uploads through a bucket
 
 Optional. With the five required `OOM_UPLOAD_S3_*` settings the browser
@@ -162,7 +177,8 @@ each request and then copies the file into the job's folder and deletes it
 from the bucket (API.md, "Uploads through a bucket"). Without them `serve`
 logs that uploads come in as multipart, as before. Put the two keys in the
 env file from your secret store, as with the OIDC secret; the run line
-above does not change.
+above does not change. An upload link's `PUT` (`migrate_upload_link`) does
+not use the bucket; it goes through the server.
 
 The bucket is private and needs two rules, set once with the library's
 `Bucket.ensure_rules`:

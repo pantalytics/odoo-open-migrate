@@ -20,6 +20,7 @@ spent waiting for a person in `needs_fix` does not count. Past it the run
 stops with `too_long`, checked before and after every hop.
 """
 
+import hashlib
 import logging
 import threading
 import time
@@ -312,10 +313,17 @@ class RunSteps:
         # what was on in the backup, a test result stays neutralized.
         test = job.mode == "test"
         back_on = None if test else self.runner.reactivate(job_dir)
-        self.runner.pack(job_dir, job_dir / "result.zip", job.target)
+        result = job_dir / "result.zip"
+        self.runner.pack(job_dir, result, job.target)
+        with result.open("rb") as fh:
+            packed = {
+                "size": result.stat().st_size,
+                "sha256": hashlib.file_digest(fh, "sha256").hexdigest(),
+            }
         with self.lock(job_id):
             job = self.store.get(job_id)
             job.report["checks"] = checks
+            job.report["result"] = packed
             job.report["schedules"] = {
                 "off_during_run": True,
                 "in_result": "off" if test else "as_in_backup",
