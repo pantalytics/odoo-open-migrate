@@ -29,7 +29,7 @@ So there are three places for a repair, from general to one database:
 ### `tax_tags_19`
 
 - **Hop:** 18.0 to 19.0
-- **Upstream:** not offered yet
+- **Upstream:** reported 2026-12-22, https://github.com/OCA/OpenUpgrade/issues/6200
 - **Why:** OpenUpgrade leaves journal items and taxes on the old VAT tags, so
   every box of the VAT return is empty in 19.0 ([spike](spikes/tax_tags_19.md)).
 - **What it does:** moves them to the new tags and compares every box, per
