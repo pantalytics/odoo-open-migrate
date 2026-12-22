@@ -99,9 +99,10 @@ def test_the_backup_is_written_to_the_job_while_it_arrives(client, pipeline, mon
         raise AssertionError("the form parser spools the file to /tmp")
 
     monkeypatch.setattr("starlette.requests.Request.form", no_spool)
-    r = upload(client)
+    sent = backup_zip()  # once: a zip holds the time it was made
+    r = upload(client, sent)
     assert r.status_code == 201, r.text
-    assert (pipeline.job_dir(r.json()["id"]) / "backup.zip").read_bytes() == backup_zip()
+    assert (pipeline.job_dir(r.json()["id"]) / "backup.zip").read_bytes() == sent
 
 
 def test_a_backup_over_the_cap_is_refused_early_and_while_it_streams(client, tmp_path, monkeypatch):
