@@ -16,9 +16,9 @@ from .job import Error, Job, PipelineError
 from .runner import RunError
 from .stops import refusal
 
-MAX_BACKUP_BYTES = 20 * 1024**3  # plan section 4: a zip up to 20 GiB, for both doors
+MAX_BACKUP_BYTES = 10 * 1024**3  # plan section 4: a zip up to 10 GiB, for both doors
 CHUNK = 1 << 20
-TOO_BIG = "The backup is larger than 20 GiB, the most we take."
+TOO_BIG = "The backup is larger than 10 GiB, the most we take."
 NO_DISK = "The worker has too little free disk for this backup. Try again later."
 # The disk a run needs, as a multiple of the zip: the zip, ref, work and a snapshot per hop.
 DISK_FACTOR = 3

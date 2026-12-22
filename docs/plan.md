@@ -208,7 +208,7 @@ The tool screen for this step only appears when there are such modules.
 | Versions in | 16.0, 17.0, 18.0 | OpenUpgrade covers core in these hops |
 | Version out | 19.0 | what our hosting runs; 20 waits for OpenUpgrade |
 | Edition | the backup's own, Community first | Enterprise needs Odoo's private scripts and the customer's contract, see section 6 |
-| Size | zip up to 20 GiB | the hosting agent's import limit |
+| Size | zip up to 10 GiB (lowered from 20 GiB on 2026-12-22, owner) | the hosting agent's import limit |
 | Time per job | 8 hours wall clock | one working day; a freeze must fit in an evening |
 | Tries | 5 fixes per hop | then a person |
 | AI cost | €25 per job cap, logged per job | a fix loop must not run away |

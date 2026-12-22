@@ -147,7 +147,7 @@ the Docker bridge's gateway (usually `172.17.0.1`): that is the address for
 `OOM_TRUSTED_PROXIES`. When the proxy runs in a container on a shared
 Docker network instead, name that network's range.
 
-The reverse proxy must pass long uploads (backups up to 20 GiB) without a
+The reverse proxy must pass long uploads (backups up to 10 GiB) without a
 body size limit or a short timeout. With a bucket the backup goes from the
 browser to the bucket and the proxy only sees small signing calls.
 
