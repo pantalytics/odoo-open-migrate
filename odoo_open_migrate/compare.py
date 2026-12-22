@@ -379,12 +379,14 @@ class Compare:
     def log(hop_logs: list[Path]) -> dict:
         errors, warnings, kept, missing, own = 0, 0, 0, [], []
         shown: list[tuple[str, str]] = []
-        for path in hop_logs:
+        for n, path in enumerate(hop_logs, 1):
             path = Path(path)
             if not path.exists():
                 missing.append(path.name)
                 continue
-            n_errors, n_warnings, first, by_hand, n_kept = logtail.scan(path, keep=3)
+            n_errors, n_warnings, first, by_hand, n_kept = logtail.scan(
+                path, keep=3, last=n == len(hop_logs)
+            )
             kept += n_kept
             own += by_hand
             errors += n_errors

@@ -128,3 +128,13 @@ def test_a_company_without_a_chart_is_no_error_an_unknown_chart_is(tmp_path):
     row = "2026-12-22 13:00:00,000 1 ERROR work OpenUpgrade: chart template %s unknown (x)\n"
     assert _scan(tmp_path, row % "False")[:2] == (0, 1)
     assert _scan(tmp_path, row % "nl")[:2] == (1, 0)
+
+
+def test_an_app_that_waits_for_its_code_is_an_error_after_the_last_hop_only(tmp_path):
+    log = tmp_path / "17.0-18.0.log"
+    log.write_text(
+        "2026-12-22 13:00:00,000 1 ERROR work odoo.modules.loading: Some modules have "
+        "inconsistent states, some dependencies may be missing: ['x_app']\n"
+    )
+    assert logtail.scan(log, last=False)[:2] == (0, 1)
+    assert logtail.scan(log)[:2] == (1, 0)

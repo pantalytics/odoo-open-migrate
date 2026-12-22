@@ -62,6 +62,11 @@ HOP_MAKES = {
     "account.payment.term.line": "true",  # the line a payment term without lines gets
     "uom.uom": "true",  # 19.0: a unit of measure per packaging
     "mail.message": "true",  # lines in the chatter of what a hop changes
+    # sale_management 19.0 post-migration: a template's options and the section above them.
+    "sale.order.template.line": (
+        "(to_jsonb(t)->>'openupgrade_legacy_19_0_option_id' IS NOT NULL OR "
+        "(t.display_type = 'line_section' AND to_jsonb(t)->>'is_optional' = 'true'))"
+    ),
     # stock 18.0 post-migration: quality control, storage and cross dock, per warehouse.
     "stock.picking.type": (
         "EXISTS (SELECT 1 FROM stock_warehouse w WHERE t.id::text IN (to_jsonb(w)->>'qc_type_id', "

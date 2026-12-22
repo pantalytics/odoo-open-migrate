@@ -33,6 +33,8 @@ _DELETE = re.compile(r"""bad query: (?:b?['"])?DELETE FROM "(\w+)" WHERE id IN \
 _KEPT = re.compile(r"Could not delete obsolete record with ids \[([\d, ]+)\] of model ([\w.]+):")
 # A company without a chart of accounts (a branch, an empty demo company) has none to load.
 _NO_CHART = re.compile(r" OpenUpgrade: chart template False unknown ")
+# An app whose code is for the target version waits here until the last hop.
+_WAITING = re.compile(r" odoo\.modules\.loading: Some modules have inconsistent states, ")
 _ERROR = re.compile(r"\b(ERROR|CRITICAL)\b|^Traceback ")
 _QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"")
 _NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}(?:\.[a-z0-9_]{1,63}){0,8}$")
@@ -151,12 +153,16 @@ def _rows(table: str, ids: str) -> tuple[str, frozenset[str]]:
     return table.replace(".", "_"), frozenset(re.findall(r"\d+", ids))
 
 
-def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str], list[str], int]:
+def scan(
+    path: Path, keep: int = 3, last: bool = True
+) -> tuple[int, int, list[str], list[str], int]:
     """One pass over a log: (error lines, warning lines, the first `keep` error lines,
     the warnings of our own steps (deviations/), obsolete records kept).
 
     A refused DELETE counts as an error unless the next warning is OpenUpgrade's own
-    that it kept those very rows; then it counts as records kept."""
+    that it kept those very rows; then it counts as records kept. A module in an
+    inconsistent state is an error after the `last` hop only: before it, check 8 has yet
+    to see whether the last hop installs it."""
     errors = warnings = kept = 0
     first: list[str] = []
     own: list[str] = []
@@ -169,7 +175,9 @@ def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str], list[str], int
             first.append(row)
 
     for row in _file_rows(path):
-        if _is_error(row):
+        if not last and _WAITING.search(row):
+            warnings += 1
+        elif _is_error(row):
             if refused:
                 error(refused[0])
             delete = _DELETE.search(row)
