@@ -109,6 +109,9 @@ def _scan(tmp_path, text):
 def test_an_obsolete_record_openupgrade_kept_is_no_error(tmp_path):
     errors, warnings, first, _own, kept = _scan(tmp_path, REFUSED + KEPT)
     assert (errors, warnings, first, kept) == (0, 1, [], 1)
+    as_bytes = REFUSED.replace("DELETE", "b'DELETE").replace("(31)\n", "(31)'\n")
+    assert "b'DELETE" in as_bytes
+    assert _scan(tmp_path, as_bytes + KEPT)[::4] == (0, 1)
 
 
 def test_a_refused_delete_without_that_word_stays_an_error(tmp_path):

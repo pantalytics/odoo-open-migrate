@@ -28,7 +28,8 @@ OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
 
 # An obsolete record Odoo wants to delete while something still refers to it: PostgreSQL
 # refuses, OpenUpgrade says so and keeps the record. Nothing is lost.
-_DELETE = re.compile(r'bad query: DELETE FROM "(\w+)" WHERE id IN \(([\d, ]+)\)')
+# An older Odoo logs the statement bare, a newer one as b'...'.
+_DELETE = re.compile(r"""bad query: (?:b?['"])?DELETE FROM "(\w+)" WHERE id IN \(([\d, ]+)\)""")
 _KEPT = re.compile(r"Could not delete obsolete record with ids \[([\d, ]+)\] of model ([\w.]+):")
 _ERROR = re.compile(r"\b(ERROR|CRITICAL)\b|^Traceback ")
 _QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"")
