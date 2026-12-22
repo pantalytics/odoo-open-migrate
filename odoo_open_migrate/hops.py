@@ -3,10 +3,15 @@
 17 to 19 is two hops, 17.0 to 18.0 and 18.0 to 19.0. There is no shortcut:
 OpenUpgrade ships one branch per target major, and each hop's scripts expect
 the database the previous hop left behind.
+
+`TRIAL` is a major we are building and nobody can pick: `plan` and the runner
+take it only when they are asked for it by name (`trial=True`), the screens and
+`targets` never offer it (docs/spikes/hop_19_20.md).
 """
 
 OLDEST = 16
 NEWEST = 19
+TRIAL = 20
 
 
 class NoWay(Exception):
@@ -18,10 +23,18 @@ class NoWay(Exception):
         self.detail = detail
 
 
-def plan(source: int, target: int) -> list[tuple[str, str]]:
+def newest(trial: bool = False) -> int:
+    """The newest major we run, `TRIAL` only when asked for."""
+    return max(NEWEST, TRIAL) if trial else NEWEST
+
+
+def plan(source: int, target: int, trial: bool = False) -> list[tuple[str, str]]:
     """The hops from `source` to `target`, as ("17.0", "18.0") pairs, in order."""
-    if target > NEWEST:
-        raise NoWay("target_unsupported", f"{target}.0 is newer than {NEWEST}.0, the newest we run")
+    if target > newest(trial):
+        raise NoWay(
+            "target_unsupported",
+            f"{target}.0 is newer than {newest(trial)}.0, the newest we run",
+        )
     if source < OLDEST:
         raise NoWay("too_old", f"{source}.0 is older than {OLDEST}.0")
     if source == target:

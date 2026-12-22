@@ -22,7 +22,8 @@ that were on kept in `active_before.json` for `reactivate`.
 3. OpenUpgrade: the spike's command line (docs/spikes/l10n_nl.md) on the
    target series' image, with OpenUpgrade at the commit pinned in
    `data/<from>-<to>.json`, openupgradelib at a pinned commit, and the
-   `addons` folders after Odoo's own on the addons path;
+   `addons` folders after Odoo's own on the addons path; for a target OpenUpgrade has
+   no scripts for yet, ours laid over it (ownscripts.py);
 4. our own standard steps for this hop (deviations/), minus those the recipe skips;
    then the approved post fixes, in the order given: the recipe has the last word;
 5. neutralize again, when asked: the update can switch a cron back on.
@@ -47,9 +48,9 @@ import time
 import zipfile
 from pathlib import Path
 
-from .. import backup, deviations
+from .. import backup, deviations, hops
 from ..recipe import Fix
-from . import HopResult, RunError, dumpguard, fixes, logtail, readonly, streams
+from . import HopResult, RunError, dumpguard, fixes, logtail, ownscripts, readonly, streams
 from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
 
 QUERY_TIMEOUT_MS = 60_000  # the agent's and the MCP's queries
@@ -166,7 +167,10 @@ class DockerRunner(DockerBase):
     ) -> HopResult:
         job_dir = Path(job_dir)
         source, target = hop
+        if int(target.split(".")[0]) > hops.newest(self.trial):
+            raise RunError("target_unsupported", f"{hops.label(hop)} is not switched on")
         ou, oulib = self.openupgrade(source, target), self.openupgradelib()
+        scripts = ownscripts.place(job_dir, target, ou)
         new = self.image(f"odoo:{target}")
         old = self.image(f"odoo:{source}") if any(f.kind == "uninstall" for f in fixes_pre) else ""
         self.start(job_dir)
@@ -181,7 +185,7 @@ class DockerRunner(DockerBase):
         steps.append(
             (
                 "openupgrade",
-                lambda fh: self._upgrade(job_dir, new, ou, oulib, addons, neutralize, fh),
+                lambda fh: self._upgrade(job_dir, new, ou, oulib, scripts, addons, neutralize, fh),
             )
         )
         skipped = {f.body.strip() for f in [*fixes_pre, *fixes_post] if f.kind == "skip"}
@@ -435,11 +439,11 @@ class DockerRunner(DockerBase):
             return False
         return True
 
-    def _upgrade(self, job_dir, image, ou, oulib, addons, neutralize, fh) -> bool:
+    def _upgrade(self, job_dir, image, ou, oulib, scripts, addons, neutralize, fh) -> bool:
         args = [*self.db_args(job_dir), "--stop-after-init", "--no-http"]
         args += [
             f"--addons-path={_paths(addons, '/ou')}",
-            "--upgrade-path=/ou/openupgrade_scripts/scripts",
+            f"--upgrade-path={'/own' if scripts else '/ou/openupgrade_scripts/scripts'}",
             "--update=all",
             "--load=base,web,openupgrade_framework",
             "--log-level=info",
@@ -447,6 +451,8 @@ class DockerRunner(DockerBase):
         if neutralize:
             args += fixes.NEUTRALIZE_ARGS
         mounts = ("-v", f"{ou}:/ou:ro", "-v", f"{oulib}:/oulib:ro", "-e", "PYTHONPATH=/oulib")
+        if scripts:
+            mounts += ("-v", f"{scripts}:/own:ro")
         rc = self.odoo(job_dir, image, args, fh, mounts=mounts, addons=tuple(addons))
         fh.write(f"oom: openupgrade exit {rc}\n")
         return rc == 0
