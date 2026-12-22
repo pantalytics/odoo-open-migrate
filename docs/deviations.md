@@ -11,6 +11,11 @@ An upgrade has layers, each with its own source and its own place to change:
 | Configuration made in Odoo (own fields, views, automations, reports) | comes along in the database | the job's recipe |
 | The data | comes along in the database | the job's recipe; compared before and after |
 
+For 19.0 to 20.0, which nobody can pick yet, OpenUpgrade has no migration scripts.
+Ours are in `odoo_open_migrate/openupgrade_20/` and run as part of OpenUpgrade, not
+after it. They are written to be offered to OCA, and go one by one when the pinned
+commit has them ([spike](spikes/hop_19_20.md)).
+
 So there are three places for a repair, from general to one database:
 
 1. **Upstream.** A mistake in OpenUpgrade is fixed at OCA. We never patch our
