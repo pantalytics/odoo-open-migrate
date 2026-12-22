@@ -381,3 +381,12 @@ def test_check1_lines_that_went_with_a_module_schedule(tmp_path, schedule_left, 
     }
     r = with_ids(model, [4, 5], [4], [4, 5], [4], extra)
     assert Compare(r, tmp_path).records()["ok"] is ok
+
+
+@pytest.mark.parametrize("of_warehouse, ok", [([9, 10], True), ([9], False)])
+def test_check1_new_operation_types_must_be_the_ones_the_hop_makes(tmp_path, of_warehouse, ok):
+    extra = {("work", ("xdock_type_id",)): [{"id": i} for i in of_warehouse]}
+    r = with_ids("stock.picking.type", [1], [1, 9, 10], [1], [1, 9, 10], extra)
+    result = Compare(r, tmp_path).records()
+    assert result["ok"] is ok
+    assert ("stock.picking.type 1 to 3 (2 made by the hop)" in result["detail"]) is ok
