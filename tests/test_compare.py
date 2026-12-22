@@ -327,3 +327,57 @@ def test_check1_counts_no_vat_box_tags(tmp_path):
     r = runner_for({"account.account.tag": 1}, {"account.account.tag": 1})
     Compare(r, tmp_path).records()
     assert any("applicability IS DISTINCT FROM 'taxes'" in sql for _, sql in r.seen)
+
+
+def with_ids(model, ref, work, all_ref, all_work, extra=None):
+    """A runner where `model` has these customer's ids and these ids in all."""
+    table = model.replace(".", "_")
+
+    def ids(mine, every):
+        def answer(sql):
+            if "WHERE t.id IN (" in sql:
+                asked = {int(i) for i in sql.split("IN (")[1].split(")")[0].split(",")}
+                return [{"id": i} for i in sorted(asked & set(every))]
+            return [{"id": i} for i in mine]
+
+        return answer
+
+    r = runner_for({model: len(ref)}, {model: len(work)})
+    words = (f'SELECT t.id FROM "{table}" t',)
+    r.answers = {
+        **(extra or {}),
+        ("ref", words): ids(ref, all_ref),
+        ("work", words): ids(work, all_work),
+        **r.answers,
+    }
+    return r
+
+
+def test_check1_records_that_only_gained_an_xml_id_are_not_lost(tmp_path):
+    r = with_ids("account.journal", [1, 2], [], [1, 2], [1, 2])
+    result = Compare(r, tmp_path).records()
+    assert result["ok"] and "account.journal 2 to 0 (the same records" in result["detail"]
+
+
+def test_check1_a_record_really_gone_still_fails(tmp_path):
+    r = with_ids("account.journal", [1, 2], [], [1, 2], [1])
+    assert not Compare(r, tmp_path).records()["ok"]
+
+
+def test_check1_new_records_fail_unless_odoo_makes_them_itself(tmp_path):
+    r = with_ids("res.partner", [1], [1, 9], [1], [1, 9])
+    assert not Compare(r, tmp_path).records()["ok"]
+    r = with_ids("ir.sequence", [1], [1, 9], [1], [1, 9])
+    result = Compare(r, tmp_path).records()
+    assert result["ok"] and "ir.sequence 1 to 2 (1 made by the hop)" in result["detail"]
+
+
+@pytest.mark.parametrize("schedule_left, ok", [([], True), ([2], False)])
+def test_check1_lines_that_went_with_a_module_schedule(tmp_path, schedule_left, ok):
+    model = "resource.calendar.attendance"
+    extra = {
+        ("ref", ("AS parent",)): [{"id": 5, "parent": 2}],
+        ("work", ('FROM "resource_calendar" t',)): [{"id": i} for i in schedule_left],
+    }
+    r = with_ids(model, [4, 5], [4], [4, 5], [4], extra)
+    assert Compare(r, tmp_path).records()["ok"] is ok

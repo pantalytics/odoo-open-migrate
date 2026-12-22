@@ -1,6 +1,6 @@
 import pytest
 
-from odoo_open_migrate.coverage import load_hop, parse_rst
+from odoo_open_migrate.coverage import Row, load_hop, parse_renamed, parse_rst
 
 PAGE = """\
 Module coverage 18.0 -> 19.0
@@ -59,3 +59,11 @@ def test_shipped_tables_load_with_their_source(source):
 def test_no_table_for_an_unsupported_hop():
     with pytest.raises(LookupError):
         load_hop(14)
+
+
+def test_renames_to_a_module_that_is_not_odoos_are_kept():
+    rows = {"a": Row("a", "Done", ""), "b": Row("b", "Done", "")}
+    text = 'renamed_modules = {"a": "a_oca", "x": "x_oca", "old": "b"}\nmerged_modules = {"c": "d"}'
+    assert parse_renamed(text, rows) == {"a": "a_oca", "x": "x_oca"}
+    with pytest.raises(ValueError):
+        parse_renamed("merged_modules = {}", rows)

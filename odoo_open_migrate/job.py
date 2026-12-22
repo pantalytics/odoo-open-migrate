@@ -50,6 +50,7 @@ class App:
     source: str = ""  # "oca", "zip", or a GitHub URL with branch: https://github.com/o/r@19.0
     version: str = ""  # the version its manifest says, once found
     detail: str = ""  # why it is not found yet, one sentence
+    was: str = ""  # its name in the backup, when a hop renames it to `module`
 
 
 @dataclass

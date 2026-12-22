@@ -62,6 +62,25 @@ def test_one_hop_only_reads_that_hop():
     assert [a.module for a in apps] == ["x_mod"]
 
 
+def test_a_module_odoo_dropped_and_oca_took_over_is_an_oca_app():
+    """17.0 to 18.0 renames it to OCA's; without that code it stays `to upgrade` for good."""
+    old, new = "spreadsheet_dashboard_purchase", "spreadsheet_dashboard_purchase_oca"
+    pypi = {new: ["18.0.1.0.0", "19.0.1.1.0"]}
+    installed = {"base": "16.0.1.3", old: "16.0.1.0"}
+    (app,) = sort_apps(installed, "16.0", "19.0", pypi=lambda n: pypi.get(n, []))
+    assert (app.module, app.was, app.kind, app.version) == (new, old, "oca", "19.0.1.1.0")
+    assert odoo_modules_not_analysed(installed, "16.0", "19.0") == []
+    # Until 17.0 it is still Odoo's own.
+    assert sort_apps(installed, "16.0", "17.0", pypi=lambda n: []) == []
+
+
+def test_an_app_oca_renamed_is_looked_up_under_its_new_name():
+    asked = []
+    (app,) = sort_apps({"commission": "17.0.1.0.0"}, "17.0", "19.0", pypi=fake_pypi(asked))
+    assert asked == ["commission_oca"]
+    assert (app.module, app.was, app.state) == ("commission_oca", "commission", "needs_code")
+
+
 def test_no_way_is_named():
     with pytest.raises(NoWay) as exc:
         sort_apps({"base": "19.0"}, "19.0", "19.0", pypi=lambda n: [])

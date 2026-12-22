@@ -182,7 +182,11 @@ class RunSteps:
             raise RunError("too_long", TOO_LONG)
 
     def _addons(self, job: Job) -> list[Path]:
-        """The code folder of every app that has its code. A found app without one stops."""
+        """The code folder of every app that has its code. A found app without one stops.
+
+        For the last hop only: the code is for the target version, and Odoo 18 refuses to
+        load a module that says 19.0. On the hops before, its app waits as `to upgrade`.
+        """
         code = self.job_dir(job.id) / "code"
         paths = []
         for app in job.apps:
@@ -232,13 +236,13 @@ class RunSteps:
                 at["step"] = "snapshot"
                 self.runner.snapshot(job_dir, n)
             at["step"] = "hop"
-            recipe = self.store.recipe(job_id)
+            recipe, addons = self.store.recipe(job_id), self._addons(job)
             result = self.runner.hop(
                 job_dir,
                 tuple(label.split(" to ")),
                 recipe.for_hop(label, "pre"),
                 recipe.for_hop(label, "post"),
-                self._addons(job),
+                addons if label == job.hops[-1] else [],
                 job.mode == "test",
             )
             with self.lock(job_id):

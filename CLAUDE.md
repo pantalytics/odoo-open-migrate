@@ -45,9 +45,9 @@ write down what ran and what came out, on demo data.
 |---|---|
 | `odoo_open_migrate/backup.py` | Reads a backup zip's `manifest.json`: version, edition, installed modules; refuses a zip that is not Odoo's with a fixed reason |
 | `odoo_open_migrate/backup_dump.py` | No manifest.json (Cloudpepper's download): the installed modules streamed out of `dump.sql`'s `ir_module_module` COPY block |
-| `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and loads the shipped tables |
+| `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and its renames to modules that are not Odoo's, and loads the shipped tables |
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `odoo_upgrade_service`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
-| `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other |
+| `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other; an app a hop renames goes under its new name |
 | `odoo_open_migrate/oca.py` | An OCA app's release from PyPI when the run starts: the wheel for the exact version, SHA-256 checked, only `odoo/addons/<module>/` unpacked and verified; `oca_fetch_failed` otherwise |
 | `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
 | `odoo_open_migrate/agent.py` | The AI that proposes one fix per failed hop and answers the chat; read-only tools, cost cap per job |
@@ -72,7 +72,7 @@ write down what ran and what came out, on demo data.
 | `scripts/make_test_zip.py` | Makes a filled 18.0 or 16.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
-| `odoo_open_migrate/compare.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; the per-hop rename and merge tables |
+| `odoo_open_migrate/compare.py`, `compare_records.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; check 1's look at the records themselves when a count differs; the per-hop rename and merge tables |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
 | `odoo_open_migrate/server/upload.py` | Streams a multipart upload into the job folder with the cap enforced |
 | `odoo_open_migrate/deviations/`, `docs/deviations.md` | Our own steps after OpenUpgrade on a hop, one SQL file each, with where each stands upstream; a recipe leaves one out with a `skip` fix |

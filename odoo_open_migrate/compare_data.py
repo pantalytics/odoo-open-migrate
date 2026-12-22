@@ -44,6 +44,15 @@ ADDED = {
     "ir.asset": "t.path LIKE '/\\_custom/%/user\\_color\\_palette.scss'",
 }
 
+# Settings Odoo makes itself when a module is updated: new ones are no loss and no
+# duplicate of something the customer entered (the numbering of a warehouse's new
+# operation types; the one line a payment term without lines gets).
+HOP_MAKES = {"ir.sequence", "account.payment.term.line"}
+
+# Lines that go when a hop removes the record they belong to, and that record came with
+# a module: 17.0 drops the 35 and 38 hour schedules where nothing refers to them.
+PARENTS = {"resource.calendar.attendance": ("resource.calendar", "calendar_id")}
+
 # Models that a hop renames or merges into another, from OCA/OpenUpgrade's
 # upgrade_analysis.txt at the commits in data/*.json ("obsolete model X
 # (renamed to Y)" and "(merged to Y)", transient and abstract left out),

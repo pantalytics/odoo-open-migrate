@@ -9,13 +9,17 @@ target version; its note says where it went ("Merged into account.",
 appears on the target version.
 
 `scripts/fetch_coverage.py` reads those pages into `data/<from>-<to>.json`
-with the URL and commit they came from. This module parses the page and
+with the URL and commit they came from. Beside them it keeps `renamed`: the
+modules a hop renames to one that is not Odoo's, from the same commit's
+`openupgrade_scripts/apriori.py`. Odoo drops such a module, or OCA renames its
+own; its code then comes from OCA. This module parses the page and
 reads the data files; it never fetches anything itself.
 """
 
+import ast
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import resources
 
 COVERED = ("Done", "Nothing to do")
@@ -74,6 +78,17 @@ def parse_rst(text: str) -> dict[str, Row]:
     return rows
 
 
+def parse_renamed(apriori: str, rows: dict[str, Row]) -> dict[str, str]:
+    """`renamed_modules` of an apriori.py (read, never run), to names not in `rows`."""
+    for node in ast.parse(apriori).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "renamed_modules" for t in node.targets
+        ):
+            renamed = ast.literal_eval(node.value)
+            return {old: new for old, new in sorted(renamed.items()) if new not in rows}
+    raise ValueError("no renamed_modules found: not an OpenUpgrade apriori.py")
+
+
 @dataclass(frozen=True)
 class Hop:
     source: int
@@ -82,6 +97,7 @@ class Hop:
     commit: str
     fetched: str
     rows: dict[str, Row]
+    renamed: dict[str, str] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
@@ -99,4 +115,5 @@ def load_hop(source: int) -> Hop:
         name: Row(name, r["status"], r["note"], r.get("new", False), r.get("removed", False))
         for name, r in raw["modules"].items()
     }
-    return Hop(source, source + 1, raw["source_url"], raw["commit"], raw["fetched"], rows)
+    head = (raw["source_url"], raw["commit"], raw["fetched"])
+    return Hop(source, source + 1, *head, rows, raw["renamed"])

@@ -190,9 +190,9 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
             except modules_mod.Unreachable as exc:
                 raise PipelineError(exc.reason, exc.detail, 503) from None
             # Code given was for the old target and goes; an app left out stays out.
-            out = {a.module for a in job.apps if a.state == "left_out"}
+            out = {a.was or a.module for a in job.apps if a.state == "left_out"}
             given = sorted(a.module for a in job.apps if a.state == "found" and a.kind != "oca")
-            apps = [sources_mod.leave_out(a) if a.module in out else a for a in apps]
+            apps = [sources_mod.leave_out(a) if (a.was or a.module) in out else a for a in apps]
             job.report.pop("code_reset", None)
             if job.target:
                 shutil.rmtree(self.job_dir(job_id) / "code", ignore_errors=True)
@@ -289,7 +289,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
         an app given its code after a retry or another target is not uninstalled.
         """
         recipe = self.store.recipe(job.id)
-        out = {a.module for a in job.apps if a.state == "left_out"}
+        out = {a.was or a.module for a in job.apps if a.state == "left_out"}
         first = job.hops[0] if job.hops else ""
         recipe.fixes = [
             f
@@ -299,13 +299,13 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
         ]
         have = {(f.kind, f.body) for f in recipe.fixes}
         for app in job.apps:
-            if app.state == "left_out" and ("uninstall", app.module) not in have:
+            if app.state == "left_out" and ("uninstall", app.was or app.module) not in have:
                 fix = recipe.propose(
                     Fix(
                         hop=job.hops[0],
                         when="pre",
                         kind="uninstall",
-                        body=app.module,
+                        body=app.was or app.module,
                         why=f"{app.module} was left out of the upgrade.",
                         by="person",
                     )

@@ -330,7 +330,7 @@ The job, as `GET /api/jobs/{id}` answers it:
   "hops": ["16.0 to 17.0", "17.0 to 18.0", "18.0 to 19.0"],
   "hop": "17.0 to 18.0", "done_hops": ["16.0 to 17.0"], "step": [2, 3],
   "apps": [{"module": "x_custom_quote", "kind": "other", "state": "found",
-            "source": "https://github.com/o/r@19.0", "version": "19.0", "detail": ""}],
+            "source": "https://github.com/o/r@19.0", "version": "19.0", "detail": "", "was": ""}],
   "error": {"reason": "hop_failed", "detail": "<the error in a few words>",
             "hop": "17.0 to 18.0", "log_tail": "<last lines of the hop's log>"},
   "tries": {"17.0 to 18.0": 0},
@@ -348,6 +348,9 @@ The job, as `GET /api/jobs/{id}` answers it:
 }
 ```
 
+`apps[].was` is the app's name in the backup when a hop renames it
+(`spreadsheet_dashboard_purchase` is OCA's `spreadsheet_dashboard_purchase_oca`
+from 18.0 on); `module` is then the new name, the one its code must have.
 `proposal` is the newest fix not yet approved for the hop the job stopped
 at. `report.agent.busy` is true while the AI is still looking; on a failed
 look it has `reason` and `detail` (`ai_cap`, `ai_steps`, `ai_refused`,

@@ -23,8 +23,9 @@ failing, when a model with records only in the source is moved into it
 (`MOVES`: OpenUpgrade's `upgrade_analysis.txt` "renamed to" and "merged to"
 lines of each hop, plus the merges its scripts do); then the target must
 hold at least the records of both. A model new in the target that
-records move into must hold at least the records moved there. Every other
-difference fails the check. A move that carries only some rows (`PARTIAL`)
+records move into must hold at least the records moved there. A count that
+differs while the records themselves are all there (compare_records.py) is
+listed too. Every other difference fails the check. A move that carries only some rows (`PARTIAL`)
 is listed and not counted. `TECHNICAL`, `MOVES` and `PARTIAL` are in compare_data.py.
 
 **Time.** The checks read every row of big tables, so they run with their
@@ -38,6 +39,7 @@ import re
 from pathlib import Path
 
 from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
+from .compare_records import explain
 from .recipe import Recipe
 from .runner import RunError, logtail
 
@@ -152,18 +154,20 @@ class Compare:
             } - TECHNICAL
         return self._models[db]
 
+    def customers(self, db: str, model: str) -> str:
+        """SQL: the row `t` of `model` is the customer's (see the module's docstring)."""
+        where = f"NOT {_owned(repr(model))}"
+        if model in ONLY:
+            where += f" AND {ONLY[model]}"
+        column = self.attached(db).get(model.replace(".", "_"))
+        return where + (f" AND NOT {_parent_owned(column)}" if column else "")
+
     def counts(self, db: str, models: list[str]) -> dict[str, int]:
         """The customer's records per model (see the module's docstring)."""
         out: dict[str, int] = {}
-        attached = self.attached(db)
 
         def part(m: str) -> str:
-            table = m.replace(".", "_")
-            where = f"NOT {_owned(repr(m))}"
-            if m in ONLY:
-                where += f" AND {ONLY[m]}"
-            if table in attached:
-                where += f" AND NOT {_parent_owned(attached[table])}"
+            table, where = m.replace(".", "_"), self.customers(db, m)
             return f"SELECT '{m}' AS model, count(*) AS n FROM \"{table}\" t WHERE {where}"
 
         big = [m for m in models if self.big(db, m.replace(".", "_"))]
@@ -204,6 +208,8 @@ class Compare:
                 explained.append(f"{line} (from {', '.join(sources)})")
             elif m in ADDED and b[m] > a[m] and self.added(m) == b[m] - a[m]:
                 explained.append(f"{line} (added by OpenUpgrade)")
+            elif why := explain(self, m, a[m], b[m]):
+                explained.append(f"{line} ({why})")
             else:
                 bad.append(line)
         # A destination new in the target: it holds at least what was moved into it.
