@@ -87,3 +87,35 @@ def test_tail_reads_backwards(tmp_path, monkeypatch):
     small = tmp_path / "small.log"
     small.write_text("a\nb")
     assert logtail.tail(small, 10) == ["a", "b"]
+
+
+REFUSED = """2026-12-22 12:00:00,000 1 ERROR work odoo.sql_db: bad query: \
+DELETE FROM "res_partner" WHERE id IN (31)
+ERROR: update or delete on table "res_partner" violates foreign key constraint "x" on table "y"
+DETAIL:  Key (id)=(31) is still referenced from table "y".
+"""
+KEPT = (
+    "2026-12-22 12:00:00,001 1 WARNING work odoo.addons.openupgrade_framework: Could not delete "
+    "obsolete record with ids [31] of model res.partner: update or delete on table\n"
+)
+
+
+def _scan(tmp_path, text):
+    log = tmp_path / "16.0-17.0.log"
+    log.write_text(text)
+    return logtail.scan(log)
+
+
+def test_an_obsolete_record_openupgrade_kept_is_no_error(tmp_path):
+    errors, warnings, first, _own, kept = _scan(tmp_path, REFUSED + KEPT)
+    assert (errors, warnings, first, kept) == (0, 1, [], 1)
+
+
+def test_a_refused_delete_without_that_word_stays_an_error(tmp_path):
+    other = KEPT.replace("[31]", "[32]")
+    model = KEPT.replace("res.partner:", "res.users:")
+    for text in (REFUSED, REFUSED + other, REFUSED + model, REFUSED + REFUSED + other):
+        errors, _warnings, first, _own, kept = _scan(tmp_path, text)
+        assert errors == text.count(" ERROR ") == len(first) and kept == 0
+    errors, _warnings, _first, _own, kept = _scan(tmp_path, REFUSED + REFUSED + KEPT)
+    assert (errors, kept) == (1, 1)

@@ -17,7 +17,8 @@ So there are three places for a repair, from general to one database:
    copy.
 2. **Our own steps** (`odoo_open_migrate/deviations/`). A general repair that
    OpenUpgrade does not have yet runs after OpenUpgrade on its hop, for every
-   job. Each is listed here with where it stands upstream, and goes when the
+   job (`<name>.sql`). Where OpenUpgrade drops what the repair needs, a part
+   runs before it (`<name>.pre.sql`). Each is listed here with where it stands upstream, and goes when the
    pinned commit has it.
 3. **The job's recipe.** What one database needs: SQL before or after, an app
    renamed or left out. A fix of kind `skip` leaves one of our own steps out, so
@@ -25,6 +26,107 @@ So there are three places for a repair, from general to one database:
    last, only after a person says yes, and stays with the job.
 
 ## Our own steps
+
+The steps of 16.0 to 17.0 were measured on 2026-12-22 on the filled 16.0 demo
+database with the cases below added, first with OpenUpgrade alone and then with
+the steps. What a transfer moves, what an automation writes and when an invoice
+is due were then done in Odoo 17.0 itself. None of the wrong figures failed a
+check: checks 1 to 6 count records and posted amounts.
+
+### `payment_terms_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** "60 days, end of month" loses its days when "days after" is empty,
+  so an invoice is due at the end of its own month. "2 months, end of month"
+  loses the end of the month, and "1 month and 15 days, end of month" the month.
+- **What it does:** before OpenUpgrade, writes these terms as days, which
+  OpenUpgrade converts right.
+- **It warns** for a term in use that counts in months. 17.0 has no months, so
+  one counts as 30 days, with OpenUpgrade alone as well.
+- **Measured:** the due date for each of 365 invoice dates. "60 days, end of
+  month": all as in 16.0. "2 months, end of month": 352 as in 16.0, 13 a month
+  off. "1 month and 15 days, end of month": 356, and 9 a month off.
+
+### `tax_group_accounts_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** the payable, receivable and advance accounts of a tax group are
+  copied with a key that never matches, and before the group has its company.
+- **What it does:** keeps the accounts before OpenUpgrade and puts them back
+  after it. An account set on the group wins; the company's default only fills
+  an empty field.
+- **Measured:** an own group and the 6% group of the Dutch company, both empty
+  with OpenUpgrade alone.
+
+### `invoice_pdf_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** the main attachment of every customer invoice becomes "the invoice
+  PDF", also a photo or the customer's purchase order. 17.0 then mails that file
+  as the invoice.
+- **What it does:** only the PDF 16.0 made itself, named after the invoice's
+  number, stays the invoice. Other files are ordinary attachments again; 17.0
+  makes the PDF when it needs one. A database that names its invoice PDFs
+  another way gets new ones made as well; the old ones stay attached.
+
+### `open_transfers_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** 17.0 has one quantity where 16.0 had reserved and done. OpenUpgrade
+  adds them (5 reserved, all 5 done, becomes 10) and takes the reserved one in
+  the product's unit (2 dozen becomes 24 dozen).
+- **What it does:** a line has what was done, marked as picked, or else what was
+  reserved. The reservation on the stock follows.
+- **It warns** for a transfer with more done on it than there is a stock record for.
+- **Measured:** seven transfers validated in 17.0. Each moved what was done, or
+  what was reserved when nothing was, and left the rest as a backorder.
+
+### `project_tasks_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** 16.0 closes a task by its folded stage, 17.0 by its state.
+  OpenUpgrade closes only tasks that were also marked ready or blocked, so most
+  finished tasks are open again, and tasks that depend on them wait.
+- **What it does:** a task that was closed is closed (canceled when it was marked
+  blocked), and a task waits only for one that is open.
+
+### `server_actions_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** an automation that sets a field to a fixed text, number, selection or
+  record writes an empty value: OpenUpgrade copies the value only for a Python
+  expression, and fills fields 17.0 only shows.
+- **What it does:** puts the value back.
+- **It warns** for an action that creates a record with more than a fixed name,
+  which 17.0 cannot do.
+- **Measured:** nine kinds of value, run in 17.0.
+
+### `nl_company_registry_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** 17.0 dropped the KVK and OIN fields of `l10n_nl`, and OpenUpgrade has
+  no script for that module. A Dutch electronic invoice needs the number.
+- **What it does:** the number becomes the Company ID, and the Peppol address
+  where that is empty. Nothing a person entered is overwritten.
+- **It warns** for a contact whose Company ID holds something else.
+
+### `private_contacts_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet; OpenUpgrade does this on purpose, for privacy
+- **Why:** 17.0 has no private contacts. OpenUpgrade writes ***** over their
+  details and moves only an employee's home address to the employee.
+- **What it does:** changes nothing. Showing private details to everybody is the
+  customer's decision.
+- **It warns** for each private contact that is no employee's home address. The
+  details are in the table `ou_res_partner_private`.
 
 ### `tax_tags_19`
 

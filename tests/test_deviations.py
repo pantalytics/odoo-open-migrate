@@ -15,9 +15,9 @@ def test_every_step_is_written_down_and_has_its_file():
     text = DOC.read_text()
     for d in deviations.ALL:
         assert f"### `{d.name}`" in text and d.hop in text and d.upstream in text
-        assert d.sql().strip()
+        assert d.sql().strip() or d.pre_sql().strip()
     assert text.count("\n### `") == len(deviations.ALL)
-    files = {p.stem for p in Path(deviations.__file__).parent.glob("*.sql")}
+    files = {p.name.split(".")[0] for p in Path(deviations.__file__).parent.glob("*.sql")}
     assert files == {d.name for d in deviations.ALL}
 
 
