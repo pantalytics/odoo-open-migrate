@@ -1,6 +1,8 @@
 """Where every job deviates from OpenUpgrade, and why.
 
-The order of a hop is OpenUpgrade, then these steps, then the job's recipe:
+The order of a hop is OpenUpgrade, then these steps, then the job's recipe.
+A step can also have a part that runs just before OpenUpgrade, to keep a value
+that OpenUpgrade overwrites:
 - OpenUpgrade is used as it is, at a pinned commit; we never patch it here.
 - A step here repairs a mistake or a gap in OpenUpgrade that hits every
   database. It is temporary: it is offered to OCA, and goes when the pinned
@@ -8,10 +10,10 @@ The order of a hop is OpenUpgrade, then these steps, then the job's recipe:
 - What only one database needs is a fix in that job's recipe. The recipe can
   leave a step here out (kind `skip`) and do it another way.
 
-A step is one SQL file, run in one transaction on the upgraded copy. It must
-do nothing on a database it does not concern, and stop with an exception
-rather than leave a changed figure behind. People read docs/deviations.md;
-a test keeps the two lists equal.
+A step is `<name>.sql`, `<name>.pre.sql` (before OpenUpgrade) or both, each run
+in one transaction on the copy. It must do nothing on a database it does not
+concern, and stop with an exception rather than leave a changed figure behind.
+People read docs/deviations.md; a test keeps the two lists equal.
 """
 
 from dataclasses import dataclass
@@ -22,13 +24,22 @@ HERE = Path(__file__).parent
 
 @dataclass(frozen=True)
 class Deviation:
-    name: str  # also the file: <name>.sql
+    name: str  # also the files: <name>.sql, <name>.pre.sql
     hop: str  # "18.0 to 19.0"
     why: str
     upstream: str  # the issue or pull request at OCA/OpenUpgrade, or "not offered yet"
 
-    def sql(self) -> str:
-        return (HERE / f"{self.name}.sql").read_text()
+    def sql(self) -> str | None:
+        return self._read(f"{self.name}.sql")
+
+    def pre_sql(self) -> str | None:
+        """What runs before OpenUpgrade, if the step has such a part."""
+        return self._read(f"{self.name}.pre.sql")
+
+    @staticmethod
+    def _read(name: str) -> str | None:
+        path = HERE / name
+        return path.read_text() if path.exists() else None
 
 
 ALL = (
@@ -37,6 +48,48 @@ ALL = (
         hop="18.0 to 19.0",
         why="Journal items and taxes stay on the old VAT tags, so the VAT return is empty.",
         upstream="https://github.com/OCA/OpenUpgrade/issues/6200",
+    ),
+    Deviation(
+        name="exchange_partial_19",
+        hop="18.0 to 19.0",
+        why="A paid invoice with an exchange difference is open again, its amount counted twice.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="stock_value_19",
+        hop="18.0 to 19.0",
+        why="Goods that left have a negative value, so later costs and returns are wrong.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="uom_factor_19",
+        hop="18.0 to 19.0",
+        why="A box of 10 becomes 0.1 unit; an imported unit loses its reference unit.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="sale_options_19",
+        hop="18.0 to 19.0",
+        why="Optional products count in the total of every order that has them.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="purchase_lock_19",
+        hop="18.0 to 19.0",
+        why="Purchase orders are locked by the company's setting, not as they were.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="hr_contract_19",
+        hop="18.0 to 19.0",
+        why="A cancelled or draft contract can become the employee's present one.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="fiscal_position_19",
+        hop="18.0 to 19.0",
+        why="A fiscal position can give another tax than it did; the step names them.",
+        upstream="not offered yet",
     ),
 )
 

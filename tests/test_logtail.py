@@ -87,3 +87,29 @@ def test_tail_reads_backwards(tmp_path, monkeypatch):
     small = tmp_path / "small.log"
     small.write_text("a\nb")
     assert logtail.tail(small, 10) == ["a", "b"]
+
+
+def scan(tmp_path, *rows):
+    log = tmp_path / "hop.log"
+    log.write_text("\n".join(rows) + "\n")
+    return logtail.scan(log)
+
+
+BAD = "2026-12-22 13:00:00,000 1 ERROR work odoo.sql_db: bad query: b'%s'"
+FK = 'ERROR:  update or delete on table "a" violates foreign key constraint "b" on table "c"'
+
+
+def test_a_record_that_stays_because_it_is_used_is_no_error(tmp_path):
+    delete = BAD % 'DELETE FROM "res_partner" WHERE id IN (32)'
+    assert scan(tmp_path, delete, FK) == (0, 1, [], [])
+    # The same words about anything else, or for another reason, stay errors.
+    assert scan(tmp_path, BAD % "UPDATE a SET b = 1", FK)[0] == 1
+    assert scan(tmp_path, delete, "ERROR:  deadlock detected")[2] == [delete]
+    assert scan(tmp_path, delete)[0] == 1
+    assert scan(tmp_path, delete, BAD % "SELECT 1")[0] == 2
+
+
+def test_a_company_without_a_chart_is_no_error_an_unknown_chart_is(tmp_path):
+    row = "2026-12-22 13:00:00,000 1 ERROR work OpenUpgrade: chart template %s unknown (x)"
+    assert scan(tmp_path, row % "False")[:2] == (0, 1)
+    assert scan(tmp_path, row % "nl")[:2] == (1, 0)

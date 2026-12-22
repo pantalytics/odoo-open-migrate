@@ -23,7 +23,8 @@ that were on kept in `active_before.json` for `reactivate`.
    target series' image, with OpenUpgrade at the commit pinned in
    `data/<from>-<to>.json`, openupgradelib at a pinned commit, and the
    `addons` folders after Odoo's own on the addons path;
-4. our own standard steps for this hop (deviations/), minus those the recipe skips;
+4. our own standard steps for this hop (deviations/), minus those the recipe skips
+   (a step's `.pre.sql` part runs just before 3, after the pre fixes);
    then the approved post fixes, in the order given: the recipe has the last word;
 5. neutralize again, when asked: the update can switch a cron back on.
 
@@ -178,16 +179,20 @@ class DockerRunner(DockerBase):
             steps.append(("neutralize", lambda fh: self._sql(job_dir, fixes.NEUTRALIZE_SQL, fh)))
         for fix in fixes_pre:
             steps.append((f"pre fix {fix.id} ({fix.kind})", self._fix(job_dir, fix, old, [])))
+        skipped = {f.body.strip() for f in [*fixes_pre, *fixes_post] if f.kind == "skip"}
+        ours = [d for d in deviations.for_hop(f"{source} to {target}") if d.name not in skipped]
+        for own in ours:
+            if sql := own.pre_sql():
+                steps.append((f"own step {own.name}, before", self._own(job_dir, sql)))
         steps.append(
             (
                 "openupgrade",
                 lambda fh: self._upgrade(job_dir, new, ou, oulib, addons, neutralize, fh),
             )
         )
-        skipped = {f.body.strip() for f in [*fixes_pre, *fixes_post] if f.kind == "skip"}
-        for own in deviations.for_hop(f"{source} to {target}"):
-            if own.name not in skipped:
-                steps.append((f"own step {own.name}", self._own(job_dir, own.sql())))
+        for own in ours:
+            if sql := own.sql():
+                steps.append((f"own step {own.name}", self._own(job_dir, sql)))
         for fix in fixes_post:
             steps.append((f"post fix {fix.id} ({fix.kind})", self._fix(job_dir, fix, new, addons)))
         if neutralize:

@@ -64,9 +64,11 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
     assert inputs[0] == fixes.NEUTRALIZE_SQL
     assert inputs[1] == "UPDATE a SET b = 1;"
     assert "UPDATE ir_module_module SET name = 'new_mod' WHERE name = 'old_mod'" in inputs[2]
-    assert inputs[3] == deviations.for_hop("18.0 to 19.0")[0].sql()
-    assert inputs[4] == "UPDATE c SET d = 2;"
-    assert inputs[5] == fixes.NEUTRALIZE_SQL
+    ours = deviations.for_hop("18.0 to 19.0")
+    before = [d.pre_sql() for d in ours if d.pre_sql()]
+    after = [d.sql() for d in ours if d.sql()]
+    assert before and after
+    assert inputs[3:] == [*before, *after, "UPDATE c SET d = 2;", fixes.NEUTRALIZE_SQL]
     # Every fix runs in one transaction that stops at the first error.
     for call in docker.calls:
         if "psql" in call["cmd"] and sql_of(call["cmd"]) in inputs:
@@ -81,7 +83,7 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
         if ("psql" in c["cmd"] and sql_of(c["cmd"]) in inputs) or "/usr/bin/odoo" in c["cmd"]
     ]
     kinds = ["odoo" if "/usr/bin/odoo" in docker.calls[i]["cmd"] else "sql" for i in order]
-    assert kinds == ["sql", "sql", "sql", "odoo", "sql", "sql", "sql"]
+    assert kinds == ["sql"] * (3 + len(before)) + ["odoo"] + ["sql"] * (len(after) + 2)
     log = result.log.read_text()
     assert log.index("pre fix p1") < log.index("pre fix p2") < log.index("openupgrade")
     assert log.index("openupgrade") < log.index("own step tax_tags_19") < log.index("post fix q1")
@@ -451,6 +453,13 @@ def test_a_recipe_leaves_our_own_step_out(docker, runner, job):
     assert result.ok, result.error_tail
     assert own.sql() not in docker.psql_inputs() and "UPDATE c SET d = 2;" in docker.psql_inputs()
     assert f"own step {own.name} left out by the recipe" in result.log.read_text()
+
+
+def test_leaving_a_step_out_leaves_out_both_its_parts(docker, runner, job):
+    (own,) = [d for d in deviations.ALL if d.name == "purchase_lock_19"]
+    result = runner.hop(job, ("18.0", "19.0"), [], [fix("skip", own.name, when="post")], [], False)
+    assert result.ok, result.error_tail
+    assert not {own.sql(), own.pre_sql()} & set(docker.psql_inputs())
 
 
 def test_our_own_steps_run_on_their_hop_only(docker, runner, job):

@@ -24,6 +24,12 @@ from .. import deviations
 TAIL_LINES = 40
 BEFORE = 5
 BLOCK = 1 << 16
+# Errors a finished hop logs and that lose nothing; counted as warnings.
+# A company without a chart of accounts (a branch, an empty demo company) has none to load.
+NO_CHART = re.compile(r" OpenUpgrade: chart template False unknown ")
+# A record a module stopped declaring that something still refers to: PostgreSQL keeps it.
+DELETE = re.compile(r" odoo\.sql_db: bad query: b?['\"]DELETE FROM ")
+KEPT = re.compile(r"^ERROR: +update or delete on table .* violates foreign key constraint ")
 OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
 
 _ERROR = re.compile(r"\b(ERROR|CRITICAL)\b|^Traceback ")
@@ -146,8 +152,21 @@ def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str], list[str]]:
     errors = warnings = 0
     first: list[str] = []
     own: list[str] = []
+    deleting = ""  # a DELETE that failed: the next line says why
     for row in _file_rows(path):
-        if _is_error(row):
+        if deleting:
+            if KEPT.match(row):
+                warnings += 1
+            else:
+                errors += 1
+                if len(first) < keep:
+                    first.append(deleting)
+            deleting = ""
+        if NO_CHART.search(row + " "):
+            warnings += 1
+        elif DELETE.search(row):
+            deleting = row
+        elif _is_error(row):
             errors += 1
             if len(first) < keep:
                 first.append(row)
@@ -155,4 +174,8 @@ def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str], list[str]]:
             warnings += 1
         elif row.startswith(OWN_WARNING):
             own.append(row.split(": ", 2)[-1].strip())
+    if deleting:
+        errors += 1
+        if len(first) < keep:
+            first.append(deleting)
     return errors, warnings, first, own

@@ -123,11 +123,59 @@ def test_check2_without_accounting(tmp_path):
     assert result["ok"] and "nothing to compare" in result["detail"]
 
 
-def test_check4_value_not_compared_when_layer_gone(tmp_path):
+def test_check3_an_item_open_again_does_not_hide_behind_one_too_far_paid(tmp_path):
+    models = {"account.move.line": 1, "account.account": 1}
+    r = runner_for(models, models)
+    Compare(r, tmp_path).open_items()
+    (sql,) = {s for _, s in r.seen if "amount_residual" in s}
+    assert "HAVING round(sum(abs(l.amount_residual)), 2) <> 0" in sql
+
+
+def stock_runner(moved, left=((), ()), revalued=(), prices=("5", "5"), keep_table=True):
+    """Product 7 of company 1: what the moves are worth before and after, and so on."""
     ref = {"stock.quant": 1, "stock.valuation.layer": 1}
-    r = runner_for(ref, {"stock.quant": 1})
-    result = Compare(r, tmp_path).stock()
-    assert result["ok"] and "value not compared" in result["detail"]
+
+    def rows(value):
+        return [{"company_id": 1, "product_id": 7, "value": value}] if value else []
+
+    tables = [{"t": "stock_quant"}] + [{"t": "stock_valuation_layer"}] * keep_table
+    return runner_for(
+        ref,
+        {"stock.quant": 1},
+        {
+            ("work", ("pg_class",)): tables,
+            ("ref", ("SELECT company_id, product_id, value FROM stock_val",)): rows(moved[0]),
+            ("work", ("CASE WHEN is_in",)): rows(moved[1]),
+            ("ref", ("round(sum(remaining_value), 2)",)): rows(left[0]),
+            ("work", ("m.value * l.left_qty",)): rows(left[1]),
+            ("ref", ("left_value - value",)): [{"company_id": 1, "product_id": 7}] * bool(revalued),
+            ("ref", ("jsonb_each_text",)): [{"company_id": "1", "product_id": 7, "price": "5"}],
+            ("work", ("jsonb_each_text",)): [
+                {"company_id": "1", "product_id": 7, "price": prices[1]}
+            ],
+        },
+    )
+
+
+def test_check4_compares_the_value_on_the_moves(tmp_path):
+    same = Compare(stock_runner((130.0, 130.0)), tmp_path).stock()
+    assert same["ok"] and "1 product values compared" in same["detail"]
+    other = Compare(stock_runner((130.0, 190.0)), tmp_path).stock()
+    assert not other["ok"] and "1 differ (company_id/product_id): 1/7" in other["detail"]
+    price = Compare(stock_runner((130.0, 130.0), prices=("5", "6")), tmp_path).stock()
+    assert not price["ok"] and "1 cost prices differ" in price["detail"]
+
+
+def test_check4_a_revalued_receipt_is_compared_on_what_is_left(tmp_path):
+    good = stock_runner((130.0, 162.0), left=(66.0, 66.0), revalued=True)
+    assert Compare(good, tmp_path).stock()["ok"]
+    lost = stock_runner((130.0, 162.0), left=(66.0, 40.0), revalued=True)
+    assert not Compare(lost, tmp_path).stock()["ok"]
+
+
+def test_check4_says_so_when_the_old_values_are_gone(tmp_path):
+    result = Compare(stock_runner((130.0, 130.0), keep_table=False), tmp_path).stock()
+    assert not result["ok"] and "cannot be compared" in result["detail"]
 
 
 def test_check5_missing_attachment(tmp_path):

@@ -25,6 +25,12 @@ TECHNICAL = {
     "res.users.log",
 }
 
+_NOT_ON_A_MODULES_RECORD = (
+    "NOT EXISTS (SELECT 1 FROM mail_message mm JOIN ir_model_data md "
+    "ON md.model = mm.model AND md.res_id = mm.res_id JOIN ir_module_module mo "
+    "ON mo.name = md.module WHERE mm.id = t.mail_message_id)"
+)
+
 # Of these models only some rows are the customer's (SQL on the row `t`); the rest
 # comes with a localization (docs/spikes/tax_tags_19.md).
 ONLY = {
@@ -36,6 +42,9 @@ ONLY = {
         "ON rm.name = rd.module WHERE rd.model = 'account.report.line' "
         "AND rd.res_id = t.report_line_id)"
     ),
+    # Mails about a record of a module go with it, like the chatter they belong to.
+    "mail.mail": _NOT_ON_A_MODULES_RECORD,
+    "mail.notification": _NOT_ON_A_MODULES_RECORD,
 }
 
 # Rows OpenUpgrade adds itself: more of them, by exactly that many, is explained.
@@ -47,7 +56,8 @@ ADDED = {
 # Settings Odoo makes itself when a module is updated: new ones are no loss and no
 # duplicate of something the customer entered (the numbering of a warehouse's new
 # operation types; the one line a payment term without lines gets).
-HOP_MAKES = {"ir.sequence", "account.payment.term.line"}
+# In 19.0 also a unit of measure per packaging, and lines in the chatter of what it changes.
+HOP_MAKES = {"ir.sequence", "account.payment.term.line", "uom.uom", "mail.message"}
 
 # Lines that go when a hop removes the record they belong to, and that record came with
 # a module: 17.0 drops the 35 and 38 hour schedules where nothing refers to them.
