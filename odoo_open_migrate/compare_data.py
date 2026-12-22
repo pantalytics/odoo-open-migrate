@@ -25,6 +25,25 @@ TECHNICAL = {
     "res.users.log",
 }
 
+# Of these models only some rows are the customer's (SQL on the row `t`); the rest
+# comes with a localization (docs/spikes/tax_tags_19.md).
+ONLY = {
+    # The boxes of the VAT return: made from the report, compared by deviations/tax_tags_19.
+    "account.account.tag": "t.applicability IS DISTINCT FROM 'taxes'",
+    # Expressions on a line of a module's report: many had no xml id before 19.0.
+    "account.report.expression": (
+        "NOT EXISTS (SELECT 1 FROM ir_model_data rd JOIN ir_module_module rm "
+        "ON rm.name = rd.module WHERE rd.model = 'account.report.line' "
+        "AND rd.res_id = t.report_line_id)"
+    ),
+}
+
+# Rows OpenUpgrade adds itself: more of them, by exactly that many, is explained.
+ADDED = {
+    # website 19.0 end-migration: the footer colour, one file per website that had none.
+    "ir.asset": "t.path LIKE '/\\_custom/%/user\\_color\\_palette.scss'",
+}
+
 # Models that a hop renames or merges into another, from OCA/OpenUpgrade's
 # upgrade_analysis.txt at the commits in data/*.json ("obsolete model X
 # (renamed to Y)" and "(merged to Y)", transient and abstract left out),

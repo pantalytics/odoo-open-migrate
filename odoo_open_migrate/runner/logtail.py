@@ -19,9 +19,12 @@ from collections import deque
 from collections.abc import Iterable
 from pathlib import Path
 
+from .. import deviations
+
 TAIL_LINES = 40
 BEFORE = 5
 BLOCK = 1 << 16
+OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
 
 _ERROR = re.compile(r"\b(ERROR|CRITICAL)\b|^Traceback ")
 _QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"")
@@ -137,10 +140,12 @@ def _is_warning(row: str) -> bool:
     return " WARNING " in row
 
 
-def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str]]:
-    """One pass over a log: (error lines, warning lines, the first `keep` error lines)."""
+def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str], list[str]]:
+    """One pass over a log: (error lines, warning lines, the first `keep` error lines,
+    the warnings of our own steps, deviations/)."""
     errors = warnings = 0
     first: list[str] = []
+    own: list[str] = []
     for row in _file_rows(path):
         if _is_error(row):
             errors += 1
@@ -148,4 +153,6 @@ def scan(path: Path, keep: int = 3) -> tuple[int, int, list[str]]:
                 first.append(row)
         elif _is_warning(row):
             warnings += 1
-    return errors, warnings, first
+        elif row.startswith(OWN_WARNING):
+            own.append(row.split(": ", 2)[-1].strip())
+    return errors, warnings, first, own

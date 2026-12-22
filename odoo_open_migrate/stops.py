@@ -35,6 +35,8 @@ def summary(tail: str) -> str:
     """The error in a few words: the last ERROR line of a log, without the logger."""
     lines = [ln.strip() for ln in tail.splitlines() if ln.strip()]
     errors = [ln for ln in lines if "ERROR" in ln] or lines
+    # The runner's own last word (the SQL stopped) says less than the error before it.
+    errors = [ln for ln in errors if "ERROR oom: the SQL stopped" not in ln] or errors
     if not errors:
         return ""
     line = errors[-1]

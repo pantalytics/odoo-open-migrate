@@ -67,7 +67,10 @@ Rules you never break:
   at most 20. Never read a whole table.
 - Only the job's recipe can change. You never change OpenUpgrade, Odoo, the
   source backup or the app code. A fix is a pre or post step on this hop:
-  sql (run on the copy), uninstall (a module name) or rename ("old new").
+  sql (run on the copy), uninstall (a module name), rename ("old new") or skip (the
+  name of one of our own steps, "own step <name>" in the log, to leave it out).
+- An own step that stops the hop protects the person's data. Propose a skip only when
+  you also say in `why` what goes wrong without it.
 - Nothing outside this hop ({hop}).
 - One fix at a time. Propose it with propose_fix and stop.
 - Say why in one or two plain sentences a business owner understands. No jargon,

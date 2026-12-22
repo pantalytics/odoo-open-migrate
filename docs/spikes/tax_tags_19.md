@@ -12,6 +12,10 @@ balance are right; only the link to the VAT return is lost.
 `l10n_be` is on OpenUpgrade's list as covered, so a module's status does not
 tell whether its VAT return survives.
 
+**Repaired the same day** by our own step `tax_tags_19`
+([deviations.md](../deviations.md)): 45 of 45 boxes as before, and new
+invoices are read. For which countries, see "Other countries".
+
 ## Why
 
 Up to 18.0 every box has two tags, `+1a (omzet)` and `-1a (omzet)`. 19.0 has
@@ -32,22 +36,23 @@ that touches the tags, at the pinned commit and on its 19.0 branch of
    (100 documents).
 2. Sum each box as 18.0 defines it: the line's balance, turned by
    `tax_negate` on the tag and by `tax_tag_invert` on the line.
-3. The hop (156 s, ok). Sum each box as 19.0 defines it: the balance of the
+3. The hop with OpenUpgrade alone (ok). Sum each box as 19.0 defines it: the balance of the
    lines with the tag the formula names, turned when the formula starts with
    a minus.
 4. The same with the old tags read as the new one (sign dropped), to see
    whether merging them would be enough.
-5. A new 21% invoice in each company in 19.0.
+5. Our step, and the sums again.
+6. A new 21% invoice in each company in 19.0.
 
 The sums follow the field definitions. Odoo's own VAT report is Enterprise
 and did not run.
 
 ## What came out
 
-| | Boxes with an amount in 18.0 | Same in 19.0 | Same with the tags merged |
-|---|---|---|---|
-| Netherlands | 19 | 0 | 17 |
-| Belgium | 26 | 0 | 26 |
+| | Boxes with an amount in 18.0 | Same in 19.0 | With the tags merged | With our step |
+|---|---|---|---|---|
+| Netherlands | 19 | 0 | 17 | 19 |
+| Belgium | 26 | 0 | 26 | 26 |
 
 The two that differ are one tax. For `21% R` (reverse charge, purchases)
 19.0 swapped which of its two tax lines goes to box 2a and which to 5b:
@@ -57,9 +62,27 @@ The two that differ are one tax. For `21% R` (reverse charge, purchases)
 | 2a (BTW) | 147.00 | -147.00 |
 | 5b (BTW) | 1974.00 | 1680.00 |
 
-So a repair is the merge, on journal items and on taxes, plus a swap for this
-tax. Other countries may have such a tax too: the repair must compare every
-box before and after, and stop when one differs.
+So the repair is the merge, on journal items and on taxes, plus a swap for this
+tax.
+
+## Other countries
+
+Read from the tax templates in the 18.0 and 19.0 images, not run: per tax, does
+its tag count with the same sign after a merge, and if not, what does Odoo 19's
+own template for that tax say?
+
+- No box of the 97 localizations is read with both signs, so a box has one sign.
+- Most taxes keep their sign: merging is enough.
+- The Netherlands (1 tax), Luxembourg (63) and a few others have taxes that 19.0
+  swapped. The swap gives what 19.0's own template has.
+- Germany, Croatia and Hungary have taxes where the swap would be wrong: 19.0
+  redefined the box. Germany's 66, input VAT, was shown as a negative amount
+  and is now positive.
+- In France, Greece, Austria and others 19.0 changed some taxes in another way.
+
+The database does not tell these cases apart. The step therefore swaps only in
+the Netherlands, where it was run, and elsewhere stops when a posted amount
+would change.
 
 ## The other red lines of the same run
 
@@ -76,7 +99,6 @@ All harmless:
 
 ## Not covered
 
-- Countries other than the Netherlands and Belgium. The cause is in `account`,
-  so any country with tax tags is suspect until measured.
+- A run for a country other than the Netherlands and Belgium.
 - The hops 16.0 to 17.0 and 17.0 to 18.0.
 - Real customer data.

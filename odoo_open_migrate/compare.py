@@ -37,7 +37,7 @@ of its own. A check that still runs out of time reports `ok=None` with
 import re
 from pathlib import Path
 
-from .compare_data import MOVES, PARTIAL, TECHNICAL
+from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
 from .recipe import Recipe
 from .runner import RunError, logtail
 
@@ -160,6 +160,8 @@ class Compare:
         def part(m: str) -> str:
             table = m.replace(".", "_")
             where = f"NOT {_owned(repr(m))}"
+            if m in ONLY:
+                where += f" AND {ONLY[m]}"
             if table in attached:
                 where += f" AND NOT {_parent_owned(attached[table])}"
             return f"SELECT '{m}' AS model, count(*) AS n FROM \"{table}\" t WHERE {where}"
@@ -171,6 +173,13 @@ class Compare:
             rows = self.q(db, " UNION ALL ".join(part(m) for m in group))
             out.update({r["model"]: r["n"] for r in rows})
         return out
+
+    def added(self, model: str) -> int:
+        """How many rows more `work` has of the ones OpenUpgrade adds itself (`ADDED`)."""
+        table = model.replace(".", "_")
+        sql = f'SELECT count(*) AS n FROM "{table}" t WHERE {ADDED[model]}'
+        ref, work = (self.q(db, sql)[0]["n"] for db in ("ref", "work"))
+        return work - ref
 
     def records(self) -> dict:
         ref, work = self.models("ref"), self.models("work")
@@ -193,6 +202,8 @@ class Compare:
             sources = into.get(m, [])
             if sources and b[m] >= a[m] + sum(gone[s] for s in sources if s not in PARTIAL):
                 explained.append(f"{line} (from {', '.join(sources)})")
+            elif m in ADDED and b[m] > a[m] and self.added(m) == b[m] - a[m]:
+                explained.append(f"{line} (added by OpenUpgrade)")
             else:
                 bad.append(line)
         # A destination new in the target: it holds at least what was moved into it.
@@ -376,14 +387,15 @@ class Compare:
 
     @staticmethod
     def log(hop_logs: list[Path]) -> dict:
-        errors, warnings, missing = 0, 0, []
+        errors, warnings, missing, own = 0, 0, [], []
         shown: list[tuple[str, str]] = []
         for path in hop_logs:
             path = Path(path)
             if not path.exists():
                 missing.append(path.name)
                 continue
-            n_errors, n_warnings, first = logtail.scan(path, keep=3)
+            n_errors, n_warnings, first, by_hand = logtail.scan(path, keep=3)
+            own += by_hand
             errors += n_errors
             warnings += n_warnings
             shown += [(path.stem, line) for line in first]
@@ -393,7 +405,10 @@ class Compare:
         if errors:
             lines = [f"{hop}: {logtail.redact(line)[:200]}" for hop, line in shown[:3]]
             detail += "; first: " + " | ".join(lines)
-        return check(7, "Upgrade log", not errors and not missing and bool(hop_logs), detail)
+        if own:
+            detail = f"{' | '.join(own)}; {detail}"
+        ok = not errors and not missing and not own and bool(hop_logs)
+        return check(7, "Upgrade log", ok, detail)
 
     def modules(self) -> dict:
         recipe = Recipe.load(self.job_dir / "recipe.json")

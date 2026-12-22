@@ -4,6 +4,7 @@ import subprocess
 import pytest
 from fake_docker import FakeDocker, sql_of
 
+from odoo_open_migrate import deviations
 from odoo_open_migrate.recipe import Fix
 from odoo_open_migrate.runner import RunError, fixes
 from odoo_open_migrate.runner.docker import DockerRunner
@@ -63,8 +64,9 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
     assert inputs[0] == fixes.NEUTRALIZE_SQL
     assert inputs[1] == "UPDATE a SET b = 1;"
     assert "UPDATE ir_module_module SET name = 'new_mod' WHERE name = 'old_mod'" in inputs[2]
-    assert inputs[3] == "UPDATE c SET d = 2;"
-    assert inputs[4] == fixes.NEUTRALIZE_SQL
+    assert inputs[3] == deviations.for_hop("18.0 to 19.0")[0].sql()
+    assert inputs[4] == "UPDATE c SET d = 2;"
+    assert inputs[5] == fixes.NEUTRALIZE_SQL
     # Every fix runs in one transaction that stops at the first error.
     for call in docker.calls:
         if "psql" in call["cmd"] and sql_of(call["cmd"]) in inputs:
@@ -72,17 +74,18 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
             # As `psql -c`, never on stdin, where psql would read meta-commands.
             assert call["input"] is None and "-i" not in call["cmd"]
             assert any(a.startswith("PGOPTIONS=-c statement_timeout=") for a in call["cmd"])
-    # OpenUpgrade runs between the pre and the post fixes.
+    # OpenUpgrade runs between the pre and the post fixes, our own step right after it.
     order = [
         i
         for i, c in enumerate(docker.calls)
         if ("psql" in c["cmd"] and sql_of(c["cmd"]) in inputs) or "/usr/bin/odoo" in c["cmd"]
     ]
     kinds = ["odoo" if "/usr/bin/odoo" in docker.calls[i]["cmd"] else "sql" for i in order]
-    assert kinds == ["sql", "sql", "sql", "odoo", "sql", "sql"]
+    assert kinds == ["sql", "sql", "sql", "odoo", "sql", "sql", "sql"]
     log = result.log.read_text()
     assert log.index("pre fix p1") < log.index("pre fix p2") < log.index("openupgrade")
-    assert log.index("openupgrade") < log.index("post fix q1") < log.index("neutralize again")
+    assert log.index("openupgrade") < log.index("own step tax_tags_19") < log.index("post fix q1")
+    assert log.index("post fix q1") < log.index("neutralize again")
 
 
 def test_hop_command_line(docker, runner, job, tmp_path):
@@ -439,3 +442,17 @@ def test_job_containers_are_limited(docker, runner, job):
     docker.on(has("info", "{{.NCPU}}"), stdout="4\n")  # never more than the host has
     host = DockerRunner(cache_dir=job / "c")
     assert host.limits()[host.limits().index("--cpus") + 1] == "4"
+
+
+def test_a_recipe_leaves_our_own_step_out(docker, runner, job):
+    own = deviations.for_hop("18.0 to 19.0")[0]
+    post = [fix("skip", own.name, when="post"), fix("sql", "UPDATE c SET d = 2;", when="post")]
+    result = runner.hop(job, ("18.0", "19.0"), [], post, [], False)
+    assert result.ok, result.error_tail
+    assert own.sql() not in docker.psql_inputs() and "UPDATE c SET d = 2;" in docker.psql_inputs()
+    assert f"own step {own.name} left out by the recipe" in result.log.read_text()
+
+
+def test_our_own_steps_run_on_their_hop_only(docker, runner, job):
+    assert runner.hop(job, ("17.0", "18.0"), [], [], [], False).ok
+    assert deviations.for_hop("18.0 to 19.0")[0].sql() not in docker.psql_inputs()

@@ -9,6 +9,8 @@ import json
 import sys
 from pathlib import Path
 
+from odoo_open_migrate import deviations
+from odoo_open_migrate.recipe import Fix
 from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.dockerbase import CORE_ADDONS
 
@@ -97,7 +99,9 @@ def main(backup: Path, folder: Path) -> None:
         odoo("18.0", ["--stop-after-init", "-i", "l10n_be"])
         odoo("18.0", [], FILL)
         old = {(r["cc"], r["box"]): r["v"] for r in q("work", OLD_SQL)}
-        hop = runner.hop(job, ("18.0", "19.0"), [], [], [], True)
+        # OpenUpgrade alone first: our own step is left out, then run by hand below.
+        skip = Fix("18.0 to 19.0", "post", "skip", "tax_tags_19", "measure", approved=True)
+        hop = runner.hop(job, ("18.0", "19.0"), [], [skip], [], True)
         print("hop ok:", hop.ok, f"{hop.seconds:.0f} s")
         sign = {(r["cc"], r["box"]): r["sign"] for r in q("work", SIGN_SQL)}
 
@@ -106,14 +110,18 @@ def main(backup: Path, folder: Path) -> None:
             return {(r["cc"], r["box"]): r["v"] for r in rows}
 
         after, merged = boxes(NAME), boxes(f"regexp_replace({NAME}, '^[+-]', '')")
-        print("country | box | 18.0 | 19.0 | 19.0 with the tags merged")
+        with (folder / "own-step.log").open("w") as fh:
+            own = runner._sql(job, deviations.for_hop("18.0 to 19.0")[0].sql(), fh)
+        print("own step ok:", own, (folder / "own-step.log").read_text().strip())
+        repaired = boxes(NAME)
+        print("country | box | 18.0 | 19.0 | 19.0 tags only merged | 19.0 with our step")
         for key, value in sorted(old.items()):
             s = sign.get(key)
             if s is None:
                 print(*key, value, "no such box in 19.0", sep=" | ")
                 continue
-            now, then = s * after.get(key, 0), s * merged.get(key, 0)
-            print(*key, value, now, then, "" if then == value else "DIFFERS", sep=" | ")
+            sides = [s * side.get(key, 0) for side in (after, merged, repaired)]
+            print(*key, value, *sides, "" if sides[2] == value else "DIFFERS", sep=" | ")
         odoo("19.0", [], NEW)
     finally:
         runner.cleanup(job)
