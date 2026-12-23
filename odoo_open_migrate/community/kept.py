@@ -23,6 +23,10 @@ class Kept:
         self.counts, self.notes = {}, []
         self.cr.execute(f"SELECT name, kept, kind FROM {self.SCHEMA}.tables")
         self._tables = {name: (kept, kind) for name, kept, kind in self.cr.fetchall()}
+        self.cr.execute(
+            f"CREATE TABLE IF NOT EXISTS {self.SCHEMA}.moved (model text, old int, "
+            "new_model text, new int, PRIMARY KEY (model, old))"
+        )
 
     def has(self, table):
         """Whether the backup had this Enterprise table, or Enterprise columns on this one."""
@@ -53,6 +57,26 @@ class Kept:
         names = [c.name for c in self.cr.description]
         return [dict(zip(names, row, strict=True)) for row in self.cr.fetchall()]
 
+    def properties(self, model, names):
+        """{record id: {field: {company id as text: value}}}, the way a column holds a value
+        per company since 18.0. Up to 17.0 each was a row of `ir_property` (strip.sql)."""
+        out, columns = {}, {"many2one": "value_reference", "float": "value_float"}
+        columns |= dict.fromkeys(("date", "datetime"), "value_datetime")
+        columns |= dict.fromkeys(("integer", "boolean"), "value_integer")
+        for row in self.rows("ir_property"):
+            of, _comma, record = (row["res_id"] or "").partition(",")
+            if of != model or row["field_name"] not in names or not row["company_id"]:
+                continue
+            value = row[columns.get(row["type"], "value_text")]
+            if row["type"] == "many2one" and value:
+                value = int(value.partition(",")[2])
+            elif row["type"] == "date" and value:
+                value = value.date()
+            values = out.setdefault(int(record), {}).setdefault(row["field_name"], {})
+            values[str(row["company_id"])] = value
+            self.carried("ir_property", [row["id"]])
+        return out
+
     def pairs(self, table, left, right):
         """A many2many table as {left id: [right ids]}."""
         out = {}
@@ -64,6 +88,38 @@ class Kept:
         """The ids of `model` that exist now, as a set."""
         ids = {i for i in ids if i}
         return set(self.env[model].sudo().browse(ids).exists().ids) if ids else set()
+
+    def moved(self, old_model, new_model, ids):
+        """`ids`, {old id: new id}: where records of an Enterprise model are now, for `now`."""
+        self.cr.execute(
+            f"INSERT INTO {self.SCHEMA}.moved SELECT %s, o, %s, n "
+            "FROM unnest(%s::int[], %s::int[]) AS t(o, n) "
+            "ON CONFLICT (model, old) DO UPDATE SET new_model = excluded.new_model, "
+            "new = excluded.new",
+            (old_model, new_model, list(ids), list(ids.values())),
+        )
+
+    def now(self, refs):
+        """{(model, id) of the backup: (model, id) here} for the records that are here.
+
+        An open app may have a model of the same name (`account.asset`, `helpdesk.ticket`) and
+        give its records ids of its own, so a record of an Enterprise model is only where the
+        script that loaded it says: that one has to run first (plan.py).
+        """
+        wanted, out = {}, {}
+        for model, old in {(m, i) for m, i in refs if m and i}:
+            wanted.setdefault(model, []).append(old)
+        for model, ids in wanted.items():
+            if self._tables.get(model.replace(".", "_"), ("", ""))[1] == "table":
+                self.cr.execute(
+                    f"SELECT old, new_model, new FROM {self.SCHEMA}.moved "
+                    "WHERE model = %s AND old = ANY(%s)",
+                    (model, ids),
+                )
+                out.update({(model, old): (there, new) for old, there, new in self.cr.fetchall()})
+            elif model in self.env:
+                out.update({(model, i): (model, i) for i in self.alive(model, ids)})
+        return out
 
     def text(self, value, lang="en_US"):
         """A translated column (jsonb since 16.0) as one string."""
@@ -112,6 +168,7 @@ class Kept:
         again, and settle.py exports what is parked.
         """
         self.env.flush_all()
+        self.moved(old_model, new_model, ids)
         fields = self.env[new_model]._fields.items()
         binary = [name for name, field in fields if field.type in ("binary", "image")]
         parked, moved = f"oom:{old_model}", 0
@@ -207,6 +264,21 @@ class Kept:
                 f"open_app_does_not_fit: {app} at the pinned commit has no {', '.join(gone)}. "
                 "Pin a commit that has it (community/repos.json)."
             )
+
+    def portal_rule(self, parent, field, *models):
+        """The records of `models` have the portal rules of the `parent` they belong to by
+        `field`."""
+        portal, Rule = self.env.ref("base.group_portal"), self.env["ir.rule"].sudo()
+        of_parent = Rule.search([("model_id.model", "=", parent), ("groups", "in", portal.ids)])
+        for model in models:
+            where = [("model_id.model", "=", model), ("groups", "in", portal.ids)]
+            if not Rule.search_count(where):
+                for rule in of_parent:
+                    Rule.create({
+                        "name": f"{model}: portal", "groups": [(6, 0, portal.ids)],
+                        "model_id": self.env["ir.model"]._get_id(model),
+                        "domain_force": f"[({field!r}, 'any', {rule.domain_force.strip()})]",
+                    })  # fmt: skip
 
     def adopt_files(self):
         """Attachments of records that go, which a loaded file in Documents points to: they

@@ -1,5 +1,8 @@
 <odoo>
   <record id="group_manager" model="res.groups"><field name="name">Helpdesk Manager</field></record>
+  <record id="group_helpdesk_user" model="res.groups"><field name="name">Helpdesk User</field></record>
+  <record id="group_helpdesk_manager" model="res.groups"><field name="name">Helpdesk Administrator</field>
+    <field name="implied_ids" eval="[(4, ref('group_helpdesk_user'))]"/></record>
   <record id="stage_new" model="helpdesk.stage"><field name="name">New</field><field name="sequence">1</field></record>
   <record id="stage_done" model="helpdesk.stage"><field name="name">Solved</field><field name="fold" eval="True"/></record>
   <record id="team_1" model="helpdesk.team"><field name="name">Customer Care</field></record>

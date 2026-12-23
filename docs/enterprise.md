@@ -52,6 +52,12 @@ fields and methods, is in `community/needs.json`. That is looked at first (`plan
 the pinned commit has not got all of it the step stops with `open_app_does_not_fit` in the log,
 before the script writes anything: pin a commit that has them.
 
+A record of an Enterprise model may have another id in the open app. Each script writes down where
+its records went (`kept.moved`), and a script that links to one asks for the new place
+(`kept.now`), so the order of `plan.LOADS` counts: tickets before work orders and signed documents,
+all of them before the files that are about them. Up to 17.0 a value per company is a row of
+`ir_property`; `kept.properties` reads those as the columns 18.0 made of them.
+
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
 as the place of a menu, and only an update puts those back. Updating only some modules could not be
@@ -92,7 +98,9 @@ Messages and files on a model that only one side has are not counted in checks 1
 along is in `report.community.tables`.
 
 `python scripts/try_enterprise.py 19.0` runs it on stand-in modules
-(`tests/fixtures/enterprise_stub`). That taking Enterprise off without its code works on a filled
+(`tests/fixtures/enterprise_stub`): Helpdesk only, or with `--all --open-apps` every app that has a
+load script, in one database with links between them. `check_all.py` there looks at the result record
+by record (`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
 Enterprise 19.0 demo with 151 of its modules was measured before this was built, with a simpler
 script ([spike](spikes/enterprise_to_community.md)). Not measured yet: these steps on a real
 Enterprise database.

@@ -21,6 +21,9 @@ assert one.payment_responsible_id.id == 2 and one.payment_next_action_date == to
     days=7
 )
 assert not one.manual_followup and env["res.partner"].browse(902).manual_followup
+of_17 = env["res.partner"].browse(903)  # its values were rows of ir_property
+assert (of_17.manual_followup, of_17.payment_responsible_id.id) == (True, 2)
+assert of_17.payment_next_action_date == today + timedelta(days=7)
 
 Order = env["account.payment.order"]
 orders = {o.name: o for o in Order.search([])}

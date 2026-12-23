@@ -1,6 +1,6 @@
 """An Enterprise backup to Community, start to end, on made-up data.
 
-    python scripts/try_enterprise.py 19.0 [--open-apps] [--work <folder>]
+    python scripts/try_enterprise.py 19.0 [--all] [--open-apps] [--work <folder>]
 
 Makes a database on the stand-in Enterprise modules (tests/fixtures/enterprise_stub: their
 shapes, none of Odoo's code), backs it up, runs the pipeline on it in Docker as the server
@@ -30,35 +30,72 @@ from odoo_open_migrate.runner.docker import DockerRunner  # noqa: E402
 STUB = ROOT / "tests" / "fixtures" / "enterprise_stub"
 
 
-def make(runner: DockerRunner, folder: Path, series: str) -> Path:
-    """A backup zip of a database with the stand-ins on it and a customer's records."""
-    folder.mkdir(parents=True, exist_ok=True)
-    runner.make_demo(folder, series, ["contacts", "account", "project"])
-    image = runner.image(f"odoo:{series}")
+CORE = ["contacts", "account", "project"]
+# Every app with a load script (`--all`), and Payroll, which nothing takes over.
+CORE_ALL = [*CORE, "sale_management", "hr_timesheet", "spreadsheet_dashboard"]
+ALL = [
+    "account_accountant",
+    "documents",
+    "documents_spreadsheet",
+    "helpdesk",
+    "helpdesk_fsm",
+    "helpdesk_sale",
+    "helpdesk_timesheet",
+    "hr_payroll",
+    "industry_fsm",
+    "knowledge",
+    "sale_subscription",
+    "sign",
+    "spreadsheet_dashboard_edition",
+]
+
+
+def stand_ins(folder: Path, series: str) -> Path:
+    """The stand-in modules as `series` writes them."""
     addons = folder / "stub"
-    if not addons.exists():
-        for path in STUB.rglob("*"):
-            if path.is_file():
-                text = path.read_text()
-                if int(series.split(".")[0]) < 18:  # 18.0 renamed both
-                    text = text.replace("list,form", "tree,form")
-                    text = text.replace(
-                        "<chatter/>",
-                        '<div class="oe_chatter"><field name="message_ids"/></div>',
-                    )
-                target = addons / path.relative_to(STUB)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(text)
+    for path in STUB.rglob("*"):
+        if path.is_file() and path.suffix != ".pyc":
+            text = path.read_text()
+            if int(series.split(".")[0]) < 18:  # 18.0 renamed both
+                text = text.replace("list,form", "tree,form")
+                text = text.replace(
+                    "<chatter/>",
+                    '<div class="oe_chatter"><field name="message_ids"/></div>',
+                )
+            target = addons / path.relative_to(STUB)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+    return addons
+
+
+def customer(addons: Path, everything: bool) -> str:
+    """What the customer entered, as one script for `odoo shell`."""
+    names = ["customer.py"]
+    if everything:
+        names += ["customer_all.py", "customer_all2.py", "customer_all3.py"]
+    return "\n".join((addons / name).read_text() for name in names)
+
+
+def make(runner: DockerRunner, folder: Path, series: str, everything: bool = False) -> Path:
+    """A backup zip of a database with the stand-ins on it and a customer's records;
+    `everything`: with every app that has a load script, not only Helpdesk."""
+    folder.mkdir(parents=True, exist_ok=True)
+    runner.make_demo(folder, series, CORE_ALL if everything else CORE)
+    image = runner.image(f"odoo:{series}")
+    addons = stand_ins(folder, series)
     base = [*runner.db_args(folder), "--no-http"]
     base += ["--addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/addons/0"]
+    apps = ",".join(["x_ticket_quote", *(ALL if everything else [])])
     with (folder / "make.log").open("w") as fh:
         for args, text in (
-            ([*base, "--stop-after-init", "-i", "x_ticket_quote"], ""),
-            (["shell", *base], script((addons / "customer.py").read_text())),
+            ([*base, "--stop-after-init", "-i", apps], ""),
+            (["shell", *base], script(customer(addons, everything))),
         ):
             if runner.odoo(folder, image, args, fh, addons=(addons,), input=text) != 0:
                 raise SystemExit(f"making the backup failed, see {folder}/make.log")
-    if "CUSTOMER ok" not in (folder / "make.log").read_text():
+    if ("CUSTOMER all ok" if everything else "CUSTOMER ok") not in (
+        folder / "make.log"
+    ).read_text():
         raise SystemExit(f"the customer's records failed, see {folder}/make.log")
     out = folder / f"enterprise-{series}.zip"
     runner.pack(folder, out, series)
@@ -86,6 +123,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("series")
     ap.add_argument("--open-apps", action="store_true")
+    ap.add_argument("--all", action="store_true", help="every app with a load script")
     ap.add_argument("--keep-app", action="store_true", help="the customer's app gets new code")
     ap.add_argument("--work", type=Path, default=None)
     ap.add_argument("--zip", type=Path, default=None, help="use this backup, make none")
@@ -94,7 +132,7 @@ def main() -> int:
     runner = DockerRunner()
     if not a.open_apps:
         plan_mod.plan = lambda modules: plan_mod.Plan([], [], [])
-    backup = a.zip or make(runner, work / f"make{re.sub(r'[^0-9]', '', a.series)}", a.series)
+    backup = a.zip or make(runner, work / f"make{re.sub(r'[^0-9]', '', a.series)}", a.series, a.all)
     started = time.monotonic()
     pipeline = Pipeline(JobStore(work / "jobs"), runner)
     with backup.open("rb") as fh:

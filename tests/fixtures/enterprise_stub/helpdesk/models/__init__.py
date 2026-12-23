@@ -11,6 +11,26 @@ class Team(models.Model):
     stage_ids = fields.Many2many("helpdesk.stage", relation="team_stage_rel")
     company_id = fields.Many2one("res.company", default=lambda s: s.env.company)
     active = fields.Boolean(default=True)
+    description = fields.Html(translate=True)
+    sequence = fields.Integer(default=10)
+    color = fields.Integer()
+    auto_assignment = fields.Boolean()
+    assign_method = fields.Selection([(k, k) for k in ("randomly", "balanced", "tags")])
+    privacy_visibility = fields.Selection(
+        [(k, k) for k in ("invited_internal", "internal", "portal")], default="portal"
+    )
+    use_alias = fields.Boolean()
+    alias_id = fields.Many2one("mail.alias", ondelete="restrict")
+    use_sla = fields.Boolean()
+    use_rating = fields.Boolean()
+    use_website_helpdesk_form = fields.Boolean()
+    allow_portal_ticket_closing = fields.Boolean()
+    auto_close_ticket = fields.Boolean()
+    auto_close_day = fields.Integer()
+    to_stage_id = fields.Many2one("helpdesk.stage")
+    from_stage_ids = fields.Many2many("helpdesk.stage", relation="team_stage_auto_close_from_rel")
+    resource_calendar_id = fields.Many2one("resource.calendar")
+    ticket_properties = fields.PropertiesDefinition()
 
 
 class Stage(models.Model):
@@ -21,6 +41,46 @@ class Stage(models.Model):
     name = fields.Char(required=True, translate=True)
     sequence = fields.Integer(default=10)
     fold = fields.Boolean()
+    active = fields.Boolean(default=True)
+    description = fields.Text(translate=True)
+    template_id = fields.Many2one("mail.template")
+
+
+class TicketType(models.Model):
+    _name = "helpdesk.ticket.type"
+    _description = "Ticket Type"
+
+    name = fields.Char(required=True, translate=True)
+    sequence = fields.Integer(default=10)
+
+
+class Sla(models.Model):
+    _name = "helpdesk.sla"
+    _description = "SLA Policy"
+
+    name = fields.Char(required=True)
+    description = fields.Html()
+    active = fields.Boolean(default=True)
+    team_id = fields.Many2one("helpdesk.team")
+    stage_id = fields.Many2one("helpdesk.stage")
+    exclude_stage_ids = fields.Many2many("helpdesk.stage")
+    tag_ids = fields.Many2many("helpdesk.tag")
+    partner_ids = fields.Many2many("res.partner")
+    priority = fields.Selection([(k, k) for k in "0123"])
+    company_id = fields.Many2one("res.company", related="team_id.company_id", store=True)
+    time = fields.Float()
+
+
+class SlaStatus(models.Model):
+    _name = "helpdesk.sla.status"
+    _description = "SLA Status"
+
+    ticket_id = fields.Many2one("helpdesk.ticket", ondelete="cascade")
+    sla_id = fields.Many2one("helpdesk.sla", ondelete="cascade")
+    sla_stage_id = fields.Many2one("helpdesk.stage")
+    deadline = fields.Datetime()
+    reached_datetime = fields.Datetime()
+    exceeded_hours = fields.Float()
 
 
 class Tag(models.Model):
@@ -49,6 +109,17 @@ class Ticket(models.Model):
     priority = fields.Selection([("0", "Low"), ("1", "Medium"), ("2", "High"), ("3", "Urgent")])
     active = fields.Boolean(default=True)
     close_date = fields.Datetime()
+    ticket_type_id = fields.Many2one("helpdesk.ticket.type")
+    partner_name = fields.Char()
+    partner_phone = fields.Char()
+    kanban_state = fields.Selection([(k, k) for k in ("normal", "done", "blocked")])
+    color = fields.Integer()
+    access_token = fields.Char()
+    email_cc = fields.Char()
+    assign_date = fields.Datetime()
+    date_last_stage_update = fields.Datetime()
+    close_hours = fields.Integer()
+    properties = fields.Properties(definition="team_id.ticket_properties")
     photo = fields.Image()  # an attachment with res_field
     signature = fields.Binary(attachment=False)  # a column of the table itself
 

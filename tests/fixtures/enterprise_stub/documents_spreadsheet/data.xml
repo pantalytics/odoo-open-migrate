@@ -1,0 +1,3 @@
+<odoo>
+  <record id="template_shipped" model="spreadsheet.template"><field name="name">Shipped with the app</field></record>
+</odoo>

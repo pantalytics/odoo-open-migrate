@@ -44,6 +44,15 @@ CREATE TABLE oom_enterprise.e_res_partner AS SELECT * FROM (VALUES
   (901, '{"1": 2}'::jsonb, jsonb_build_object('1', (CURRENT_DATE + 7)::text), '{"1": "automatic"}'::jsonb), (902, NULL, NULL, '{"1": "manual"}'),
   (999, '{"1": 2}', NULL, NULL)) v(id, followup_responsible_id, followup_next_action_date, followup_reminder_type);
 SELECT oom_enterprise.keep('res_partner', 'columns');
+-- up to 17.0: a row per company
+CREATE TABLE oom_enterprise.e_ir_property AS SELECT v.*, NULL::float AS value_float, NULL::int AS value_integer FROM (VALUES
+  (1, 1, 'res.partner,903', 'selection', 'manual', NULL, NULL::timestamp, 'followup_reminder_type'),
+  (2, 1, 'res.partner,903', 'many2one', NULL, 'res.users,2', NULL, 'followup_responsible_id'),
+  (3, 1, 'res.partner,903', 'date', NULL, NULL, CURRENT_DATE + 7, 'followup_next_action_date'),
+  (4, 1, NULL, 'selection', 'automatic', NULL, NULL, 'followup_reminder_type'),
+  (5, 1, 'res.partner,903', 'char', 'S-1', NULL, NULL, 'support_code'))
+  v(id, company_id, res_id, type, value_text, value_reference, value_datetime, field_name);
+SELECT oom_enterprise.keep('ir_property', 'rows');
 
 -- two payments in one file, one received in a batch of cheques, one batch that never left
 INSERT INTO account_payment (id, name, journal_id, company_id, state, payment_type, partner_type, date, partner_id, currency_id, amount, memo)

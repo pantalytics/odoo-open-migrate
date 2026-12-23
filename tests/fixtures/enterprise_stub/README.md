@@ -1,5 +1,10 @@
-Hand-written stand-ins for two Enterprise modules, to test how a backup comes to Community.
+Hand-written stand-ins for Enterprise modules, to test how a backup comes to Community.
 They hold no code of Odoo Enterprise: only the names a database shows and the shapes that matter
 here (own tables, columns on Community's tables, views, a view kind of their own, chatter). The
 manifests say `OEEL-1` and Odoo's name because that is what a real backup's module table says and
 what the tool looks at; the files themselves are AGPL-3 like the rest of this repository.
+
+`customer.py` enters a customer's records in Helpdesk and Studio. `customer_all*.py` go on in the
+same shell with every app that has a load script, linked to each other
+(`scripts/try_enterprise.py <version> --all --open-apps`); `check_all.py` says what has to be in
+the open apps afterwards (tests/integration/test_docker_enterprise_all.py runs both).

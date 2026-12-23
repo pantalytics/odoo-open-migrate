@@ -8,16 +8,16 @@ from . import coverage
 
 HERE = Path(__file__).parent
 # {load script: the open module it fills}, in the order they run: a script may point to
-# what an earlier one made (a field service job to its ticket).
+# what an earlier one made (a job to its ticket, a file to the request it was signed in).
 LOADS = {
     "accounting": "pan_accounting",
     "payments": "pan_accounting",
     "subscriptions": "product_contract",
     "helpdesk": "pan_helpdesk",
     "field_service": "pan_field_service",
-    "documents": "pan_documents",
     "sign": "pan_sign",
     "knowledge": "document_page",
+    "documents": "pan_documents",
     "dashboards": "pan_dashboards",
 }
 

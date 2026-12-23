@@ -1,0 +1,5 @@
+<odoo>
+  <record id="subscription_action" model="ir.actions.act_window"><field name="name">Subscriptions</field>
+    <field name="res_model">sale.order</field><field name="view_mode">list,form</field></record>
+  <menuitem id="menu_root" name="Subscriptions" action="subscription_action"/>
+</odoo>

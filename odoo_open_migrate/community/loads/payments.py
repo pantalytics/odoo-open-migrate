@@ -142,9 +142,10 @@ def reached(levels):
 def partners():
     names = ("followup_responsible_id", "followup_next_action_date", "followup_reminder_type")
     have = [n for n in names if n in kept.columns("res_partner")]
-    if not have:
-        return
-    rows = todo("res_partner", select("res_partner", " OR ".join(f"{n} IS NOT NULL" for n in have)))
+    where = " OR ".join(f"{n} IS NOT NULL" for n in have)
+    rows = select("res_partner", where) if have else []
+    rows += [{"id": i, **row} for i, row in kept.properties("res.partner", names).items()]
+    rows = todo("res_partner", rows)
     alive = kept.alive("res.partner", [r["id"] for r in rows])
 
     def own(value):  # a field per company: {"1": value} since 18.0

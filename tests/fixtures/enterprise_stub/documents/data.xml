@@ -1,0 +1,8 @@
+<odoo>
+  <record id="group_documents_user" model="res.groups"><field name="name">Documents User</field></record>
+  <record id="group_documents_manager" model="res.groups"><field name="name">Documents Administrator</field>
+    <field name="implied_ids" eval="[(4, ref('group_documents_user'))]"/></record>
+  <record id="document_action" model="ir.actions.act_window"><field name="name">Documents</field>
+    <field name="res_model">documents.document</field><field name="view_mode">list,form</field></record>
+  <menuitem id="menu_root" name="Documents" action="document_action"/>
+</odoo>

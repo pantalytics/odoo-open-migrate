@@ -35,7 +35,7 @@ def test_modules_of_one_app_are_one_answer():
         ("documents_spreadsheet", "Dashboards and spreadsheets", PARTLY),
         ("documents_project", "Documents", REPLACED),
         ("website_helpdesk_knowledge", "Knowledge", REPLACED),
-        ("helpdesk_fsm", "Field Service", REPLACED),
+        ("helpdesk_fsm", "Field Service from tickets", REPLACED),
         ("pos_iot_six", "Payment terminals", LOST),
         ("pos_iot", "IoT box", LOST),
         ("web_studio", "Studio", PARTLY),

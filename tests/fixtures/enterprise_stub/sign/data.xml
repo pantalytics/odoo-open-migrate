@@ -1,0 +1,17 @@
+<odoo>
+  <record id="group_sign_user" model="res.groups"><field name="name">Sign User</field></record>
+  <record id="group_sign_manager" model="res.groups"><field name="name">Sign Administrator</field>
+    <field name="implied_ids" eval="[(4, ref('group_sign_user'))]"/></record>
+  <record id="role_customer" model="sign.item.role"><field name="name">Customer</field></record>
+  <record id="role_company" model="sign.item.role"><field name="name">Company</field></record>
+  <record id="type_signature" model="sign.item.type"><field name="name">Signature</field>
+    <field name="item_type">signature</field></record>
+  <record id="type_name" model="sign.item.type"><field name="name">Name</field>
+    <field name="item_type">text</field><field name="auto_field">name</field></record>
+  <record id="type_date" model="sign.item.type"><field name="name">Date</field><field name="item_type">text</field></record>
+  <record id="type_choice" model="sign.item.type"><field name="name">Selection</field>
+    <field name="item_type">selection</field></record>
+  <record id="request_action" model="ir.actions.act_window"><field name="name">Sign Requests</field>
+    <field name="res_model">sign.request</field><field name="view_mode">list,form</field></record>
+  <menuitem id="menu_root" name="Sign" action="request_action"/>
+</odoo>

@@ -33,8 +33,7 @@ tag "Check after the move" instead of a guess.
 
 Not carried: prices per plan, saved payment tokens and automatic payment, the revenue history
 (MRR log), what a customer may do in the portal (close, renew, add), quotation templates' plans.
-Versions: written for 19; 17 and 18 have the same columns; 16 had stages and
-`sale_temporal_recurrence` instead of states and plans.
+17.0 and up have these columns; 16.0 had stages and `sale_temporal_recurrence`.
 """
 
 from collections import Counter, defaultdict
@@ -477,6 +476,7 @@ LOOSE = """SELECT count(*) FROM sale_order_line l JOIN sale_order o ON o.id = l.
     JOIN product_product p ON p.id = l.product_id WHERE o.state = 'sale'
     AND l.product_uom_qty > l.qty_invoiced AND p.product_tmpl_id = ANY(%s)
     AND NOT (o.id = ANY(%s))"""
+kept.portal_rule("contract.contract", "contract_id", "contract.line", "contract.modification")
 if new:
     env.ref("contract.contract_cron_for_invoice").sudo().active = False
     plan_table = "sale_subscription_plan" if kept.has("sale_subscription_plan") else None

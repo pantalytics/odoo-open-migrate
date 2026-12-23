@@ -279,6 +279,17 @@ def make_orders(tasks, extra, teams):
         kept.note("With OCA fieldservice_project every internal user can read the work orders of "
                   "their company. A technician sees their own only.")  # fmt: skip
     company, out = env.company.id, {}
+    # OCA helpdesk_mgmt_fieldservice, for who planned jobs from a ticket (helpdesk_fsm).
+    on_ticket = {}
+    if "ticket_id" in Order._fields:
+        asked = {
+            t["id"]: ("helpdesk.ticket", extra.get(t["id"], {}).get("helpdesk_ticket_id"))
+            for t in tasks
+        }
+        tickets = kept.now(asked.values())
+        on_ticket = {task: tickets[ref][1] for task, ref in asked.items() if ref in tickets}
+        for task in on_ticket:  # it has its place, so nothing is said about it below
+            extra[task] = {k: v for k, v in extra[task].items() if k != "helpdesk_ticket_id"}
 
     def order(task):
         more, people = extra.get(task["id"], {}), workers.get(task["id"], [])
@@ -302,6 +313,8 @@ def make_orders(tasks, extra, teams):
             values["scheduled_date_end"] = end
         if link:
             values |= {"project_id": task["project_id"], "project_task_id": task["id"]}
+        if task["id"] in on_ticket:
+            values["ticket_id"] = on_ticket[task["id"]]
         if more.get("worksheet_signed_by"):
             values["signed_by"] = more["worksheet_signed_by"]
             values["signed_on"] = more.get("worksheet_signed_on") or task.get("date_end")

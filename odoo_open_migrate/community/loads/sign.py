@@ -365,11 +365,11 @@ class Requests:
         partners = kept.alive("res.partner", {s.get("partner_id") for r in rows
                                               for s in items[r["id"]]})
         about = [str(r.get("reference_doc") or "").partition(",") for r in rows]
-        there = {m: kept.alive(m, {int(i) for n, _c, i in about if n == m and i.isdigit()})
-                 for m in {n for n, _c, _i in about} if m and m in env}
+        about = [(model, int(i)) if i.isdigit() else ("", 0) for model, _comma, i in about]
+        there = kept.now(about)
         companies = kept.alive("res.company", {r.get("communication_company_id") for r in rows})
         vals_list = []
-        for row, (model, _comma, res_id) in zip(rows, about, strict=True):
+        for row, record in zip(rows, about, strict=True):
             user = users.responsible(row.get("create_uid"))
             company = row.get("communication_company_id")
             state = STATE.get(row.get("state"), "3_cancel")
@@ -389,8 +389,7 @@ class Requests:
                 "user_id": user, "pan_managed": True, "pan_imported": True,
                 "company_id": company if company in companies else users.company[user],
                 "template_id": self.templates.made.get(row.get("template_id"), False),
-                "record_ref": f"{model},{res_id}" if res_id.isdigit()
-                              and int(res_id) in there.get(model, ()) else False,
+                "record_ref": "{},{}".format(*there[record]) if record in there else False,
                 "signatory_data": {}, "pan_message": row.get("message") or False,
                 "pan_reminder_days": days or 0,
                 "pan_completed_on": max(signed.values(), default=row.get("completion_date"))

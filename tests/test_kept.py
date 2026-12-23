@@ -4,6 +4,7 @@ It runs inside `odoo shell`; here `env` is a small stand-in.
 """
 
 import re
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -101,3 +102,73 @@ def test_what_a_loaded_file_shows_is_saved_before_the_clean_up():
 
     settle = (HERE / "settle.py").read_text()
     assert settle.index("kept.adopt_files()") < settle.index("def export_files")
+
+
+class Moved(Cursor):
+    """Says where the records of `ids` ({(old model, old id): (new model, new id)}) are."""
+
+    def __init__(self, tables, ids):
+        super().__init__(tables)
+        self.ids = ids
+
+    def execute(self, sql, params=()):
+        super().execute(sql, params)
+        self.asked = params
+
+    def fetchall(self):
+        if ".tables" in self.said[-1]:
+            return self.rows
+        model, wanted = self.asked
+        return [(i, *self.ids[model, i]) for i in wanted if (model, i) in self.ids]
+
+
+def test_a_link_to_a_moved_record_points_to_where_it_is_now():
+    """`account.asset` is a model of Enterprise and of OCA, with other ids: number 5 of the
+    backup is 9 here, and the 5 that is here is another one."""
+
+    class Here:
+        def sudo(self):
+            return self
+
+        def browse(self, ids):
+            self.ids = [i for i in ids if i == 5]
+            return self
+
+        def exists(self):
+            return self
+
+    cr = Moved(
+        [("account_asset", "e_account_asset", "table")],
+        {("account.asset", 5): ("account.asset", 9)},
+    )
+    k = kept(cr, account__asset=Here(), res__partner=Here())
+    refs = [("account.asset", 5), ("account.asset", 6), ("res.partner", 5), ("res.partner", 6)]
+    assert k.now([*refs, ("gone.model", 1), (None, 1), ("res.partner", False)]) == {
+        ("account.asset", 5): ("account.asset", 9),
+        ("res.partner", 5): ("res.partner", 5),
+    }
+
+
+def test_a_load_that_links_to_moved_records_comes_after_the_ones_that_move_them():
+    order = list(plan.LOADS)
+    for moves in ("accounting", "helpdesk", "sign", "knowledge"):
+        assert order.index("documents") > order.index(moves)
+    for later in ("sign", "field_service"):
+        assert order.index(later) > order.index("helpdesk")
+
+
+def test_a_value_per_company_of_17_reads_as_a_column_of_18():
+    k = kept()
+    row = {"company_id": 1, "value_text": None, "value_reference": None, "value_datetime": None}
+    row |= {"res_id": "res.partner,7"}
+    k.rows = lambda table: [
+        {**row, "id": 1, "type": "selection", "value_text": "manual", "field_name": "kind"},
+        {**row, "id": 2, "type": "many2one", "value_reference": "res.users,8", "field_name": "who"},
+        {**row, "id": 3, "type": "date", "value_datetime": datetime(2026, 1, 2), "field_name": "d"},
+        {**row, "id": 4, "type": "char", "value_text": "x", "field_name": "not asked"},
+        {**row, "id": 5, "type": "selection", "res_id": None, "field_name": "kind"},
+    ]
+    assert k.properties("res.partner", ("kind", "who", "d")) == {
+        7: {"kind": {"1": "manual"}, "who": {"1": 8}, "d": {"1": date(2026, 1, 2)}}
+    }
+    assert k.counts == {"ir_property": 3}

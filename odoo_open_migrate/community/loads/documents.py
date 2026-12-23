@@ -18,7 +18,6 @@ go to the first folder above it that is still there, archived.
 # fmt: off
 
 from collections import Counter, namedtuple
-from itertools import groupby
 
 from odoo.fields import Datetime
 
@@ -354,11 +353,9 @@ def load_addresses(tree):  # mail to a folder's address keeps landing in that fo
 
 
 def linked_records(rows):
-    """{(model, id)} of the records files were about that are still there."""
-    wanted = sorted({(r["res_model"], r["res_id"]) for r in rows if r.get("res_id")
-                     and r.get("res_model") in env and r["res_model"] not in PARKED})
-    return {(m, i) for m, group in groupby(wanted, key=lambda pair: pair[0])
-            for i in kept.alive(m, [i for _m, i in group])}
+    """{(model, id) a file was about: where that record is now}, of those that are here."""
+    return kept.now((r["res_model"], r["res_id"]) for r in rows if r.get("res_id")
+                    and r.get("res_model") not in PARKED)
 
 
 def load_files(rows, tree, tagged, shared, old):
@@ -399,7 +396,7 @@ def load_files(rows, tree, tagged, shared, old):
             "attachment_id": False, "pan_url": url, "tag_ids": [(6, 0, tagged(row["id"]))],
             "pan_owner_id": people.owner(row.get("owner_id")),
             "pan_partner_id": partner if partner in partners else False,
-            "pan_record_ref": f"{record[0]},{record[1]}" if record in records else False,
+            "pan_record_ref": "{},{}".format(*records[record]) if record in records else False,
             "locked_by": row.get("lock_uid") if row.get("lock_uid") in people.all else False,
             "pan_access_group_ids": [(6, 0, only_for)],
         })

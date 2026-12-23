@@ -344,6 +344,18 @@
       "repos": ["https://github.com/pantalytics/odoo-open-field-service", "https://github.com/OCA/field-service"],
       "note": "Open Field Service takes over, with your jobs and their planning."
     },
+    "helpdesk_fsm": {
+      "app": "Field Service from tickets",
+      "verdict": "replaced",
+      "install": ["pan_helpdesk", "pan_field_service", "fieldservice_project", "helpdesk_mgmt_fieldservice"],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-helpdesk",
+        "https://github.com/OCA/helpdesk",
+        "https://github.com/pantalytics/odoo-open-field-service",
+        "https://github.com/OCA/field-service"
+      ],
+      "note": "A work order stays on the ticket it was made from."
+    },
     "worksheets": {
       "app": "Worksheets",
       "verdict": "lost",
@@ -900,7 +912,7 @@
     ["*_helpdesk_knowledge", "knowledge"],
     ["industry_fsm", "field_service"],
     ["industry_fsm_*", "field_service"],
-    ["helpdesk_fsm*", "field_service"],
+    ["helpdesk_fsm*", "helpdesk_fsm"],
     ["*_industry_fsm*", "field_service"],
     ["helpdesk", "helpdesk"],
     ["helpdesk_*", "helpdesk"],
