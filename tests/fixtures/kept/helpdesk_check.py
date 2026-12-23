@@ -2,8 +2,8 @@ from datetime import datetime, timedelta
 
 Ticket = env["helpdesk.ticket"].with_context(active_test=False)
 tickets = Ticket.search([])
-assert sorted(tickets.ids) == [101, 102, 103, 104], tickets.ids
-oven, invoice, gone, away = (Ticket.browse(i) for i in (101, 102, 103, 104))
+assert sorted(tickets.ids) == [101, 102, 103, 104, 105], tickets.ids
+oven, invoice, gone, away, inside = (Ticket.browse(i) for i in range(101, 106))
 
 # the ticket
 assert (oven.number, invoice.number, gone.number) == ("00101", "00102", "00104")
@@ -33,14 +33,14 @@ assert care.user_ids.mapped("login") == ["rowan", "sky"] and care.use_sla
 assert care.pan_assign_method == "round_robin" and repairs.pan_assign_method == "manual"
 assert care.create_date == datetime(2023, 1, 2, 8)
 stages = env["helpdesk.ticket.stage"].search([])
-names = ["New", "In Progress", "On Hold", "Solved", "Cancelled"]
+names = ["New", "In Progress", "On Hold", "Solved", "Cancelled", "Taken off the team"]
 assert stages.mapped("name") == names, stages.mapped("name")
-assert len(set(stages.mapped("sequence"))) == 5
+assert len(set(stages.mapped("sequence"))) == 6
 assert stages.filtered("closed").mapped("name") == ["Solved", "Cancelled"]
 assert stages.filtered("unattended").name == "New"
 assert stages.filtered("close_from_portal").name == "Solved"
-assert [bool(s.mail_template_id) for s in stages] == [True, False, False, True, False]
-received, solved = stages.mapped("mail_template_id")
+assert [bool(s.mail_template_id) for s in stages] == [True, False, False, True, False, True]
+received, solved, shop = stages.mapped("mail_template_id")
 assert received.name == "Ticket: Received" and received.auto_delete, received.name
 assert received._render_field("subject", [101])[101] == "We have it: 00101"
 assert (
@@ -48,7 +48,19 @@ assert (
     and "00101" in received._render_field("body_html", [101])[101]
 )
 assert solved == env.ref("helpdesk_mgmt.closed_ticket_template")
-assert care._get_applicable_stages() == stages and len(repairs._get_applicable_stages()) == 3
+assert received.use_default_to and not shop.use_default_to
+assert shop.email_to == "shop@helpdesk.example.com" and shop.attachment_ids.name == "map.txt"
+# a stage no team had is not a stage of every team
+assert care._get_applicable_stages() == stages[:5] and len(repairs._get_applicable_stages()) == 4
+nobody = env["helpdesk.ticket.stage"].search([("active", "=", False), ("id", ">", stages[0].id)])
+assert "Nobody uses it" in nobody.mapped("name") and inside.stage_id == stages[5]
+
+# customers see what they saw: not the tickets of a team that was for colleagues
+assert care.pan_portal_visible and care.show_in_portal
+assert not repairs.pan_portal_visible and not repairs.show_in_portal
+kim = env["res.users"].browse(9011)
+assert kim.share and sorted(Ticket.with_user(kim).search([]).ids) == [101, 102, 104]
+assert inside.attachment_ids.name == "inside.txt" and not inside.with_user(kim).has_access("read")
 assert not repairs.close_inactive_tickets and repairs.inactive_tickets_day_limit_closing == 10
 assert repairs.closing_ticket_stage.name == "Solved"
 
@@ -99,7 +111,7 @@ assert env["res.users"].browse(9002).has_group("helpdesk_mgmt.group_helpdesk_man
 new = Ticket.with_user(rowan).create(
     {"name": "Fresh", "description": "<p>Now.</p>", "team_id": care.id, "priority": "1"}
 )
-assert new.number == "00105" and new.id > 104, (new.number, new.id)
+assert new.number == "00105" and new.id > 105, (new.number, new.id)
 assert new.stage_id.name == "New" and new.user_id.login == "sky", new.user_id.login
 assert set(new.ticket_sla_ids.sla_id.mapped("name")) == set(slas.mapped("name"))
 

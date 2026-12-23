@@ -12,11 +12,12 @@ VALUES (9001, 'Rowan Agent', 'rowan@helpdesk.example.com', NULL, NULL, true, 'co
 UPDATE res_partner SET parent_id = 9010 WHERE id = 9011;
 UPDATE res_partner SET complete_name = name, email_normalized = email WHERE id BETWEEN 9001 AND 9011;
 INSERT INTO res_users (id, login, partner_id, company_id, active, share, notification_type)
-VALUES (9001, 'rowan', 9001, 1, true, false, 'inbox'), (9002, 'sky', 9002, 1, true, false, 'email');
-INSERT INTO res_company_users_rel (cid, user_id) VALUES (1, 9001), (1, 9002);
+VALUES (9001, 'rowan', 9001, 1, true, false, 'inbox'), (9002, 'sky', 9002, 1, true, false, 'email'),
+       (9011, 'kim', 9011, 1, true, true, 'email');
+INSERT INTO res_company_users_rel (cid, user_id) VALUES (1, 9001), (1, 9002), (1, 9011);
 INSERT INTO res_groups_users_rel (gid, uid)
 SELECT d.res_id, u.id FROM ir_model_data d, res_users u
- WHERE d.module = 'base' AND d.name = 'group_user' AND u.id IN (9001, 9002);
+ WHERE d.module = 'base' AND (d.name = 'group_user' AND u.id IN (9001, 9002) OR d.name = 'group_portal' AND u.id = 9011);
 
 CREATE TABLE oom_enterprise.e_helpdesk_team (
   id int, name jsonb, description jsonb, active bool, company_id int, sequence int, color int,
@@ -55,16 +56,22 @@ INSERT INTO oom_enterprise.e_helpdesk_stage VALUES
  (12, '{"en_US": "In Progress"}', NULL, 1, false, true, NULL, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00'),
  (13, '{"en_US": "On Hold"}', NULL, 1, false, true, NULL, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00'),
  (14, '{"en_US": "Solved"}', NULL, 3, true, true, 901, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00'),
- (15, '{"en_US": "Cancelled"}', NULL, 4, true, true, NULL, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00');
+ (15, '{"en_US": "Cancelled"}', NULL, 4, true, true, NULL, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00'),
+ (16, '{"en_US": "Nobody uses it"}', NULL, 2, false, true, NULL, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00'),
+ (17, '{"en_US": "Taken off the team"}', NULL, 9, false, true, 902, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00');
 SELECT oom_enterprise.keep('helpdesk_stage');
--- 900 works here as it is; 901 calls something that is not here.
+-- 900 works here as it is; 901 calls something that is not here; 902 is for a colleague.
 CREATE TABLE oom_enterprise.e_mail_template (
-  id int, name jsonb, subject jsonb, body_html jsonb, email_from text, partner_to text, lang text, auto_delete bool);
+  id int, name jsonb, subject jsonb, body_html jsonb, email_from text, partner_to text, lang text, auto_delete bool,
+  email_to text, use_default_to bool);
 INSERT INTO oom_enterprise.e_mail_template VALUES
  (900, '{"en_US": "Ticket: Received"}', '{"en_US": "We have it: {{ object.ticket_ref }}"}',
-  '{"en_US": "<p>Our words for <t t-out=\"object.ticket_ref\">1</t>.</p>"}', NULL, '{{ object.partner_id.id or '''' }}', '{{ object.partner_id.lang }}', true),
- (901, '{"en_US": "Ticket: Solved"}', '{"en_US": "Solved"}', '{"en_US": "<p t-out=\"object.not_here\"/>"}', NULL, NULL, NULL, true);
+  '{"en_US": "<p>Our words for <t t-out=\"object.ticket_ref\">1</t>.</p>"}', NULL, '{{ object.partner_id.id or '''' }}', '{{ object.partner_id.lang }}', true, NULL, true),
+ (901, '{"en_US": "Ticket: Solved"}', '{"en_US": "Solved"}', '{"en_US": "<p t-out=\"object.not_here\"/>"}', NULL, NULL, NULL, true, NULL, false),
+ (902, '{"en_US": "To the shop"}', '{"en_US": "Shop"}', '{"en_US": "<p>Have a look.</p>"}', NULL, NULL, NULL, true, 'shop@helpdesk.example.com', false);
 SELECT oom_enterprise.keep('mail_template', 'rows');
+INSERT INTO ir_attachment (id, name, res_model, res_id, type, url, company_id)
+VALUES (9900003, 'map.txt', 'mail.template', 902, 'url', 'https://files.example.com/map.txt', 1);
 CREATE TABLE oom_enterprise.e_team_stage_rel (helpdesk_team_id int, helpdesk_stage_id int);
 INSERT INTO oom_enterprise.e_team_stage_rel VALUES (1,11),(1,12),(1,13),(1,14),(1,15),(2,11),(2,12),(2,14);
 SELECT oom_enterprise.keep('team_stage_rel', 'pairs');
@@ -118,7 +125,11 @@ INSERT INTO oom_enterprise.e_helpdesk_ticket VALUES
   NULL, NULL, NULL, NULL, 7777, now() - interval '9 days', NULL, now() - interval '2 days'),
  (104, '00103', 'Put away', '<p>Archived.</p>', NULL, NULL, NULL, NULL, 9010, 'Windmill Bakery', NULL,
   NULL, NULL, 1, NULL, 'done', 0, false, NULL, NULL, NULL, NULL, NULL, NULL,
-  NULL, NULL, NULL, NULL, 2, '2023-05-01 08:30:00', 2, '2023-05-01 08:30:00');
+  NULL, NULL, NULL, NULL, 2, '2023-05-01 08:30:00', 2, '2023-05-01 08:30:00'),
+ -- Of the team only colleagues saw, in a stage no team has.
+ (105, '00099', 'Not for the customer', '<p>Between us.</p>', 2, 17, NULL, NULL, 9011, 'Kim Baker', 'kim@windmill.example.com',
+  NULL, NULL, 1, '0', 'normal', 0, true, NULL, NULL, NULL, NULL, '2023-04-01 08:30:00', NULL,
+  NULL, NULL, NULL, NULL, 2, '2023-04-01 08:30:00', 2, '2023-04-01 08:30:00');
 UPDATE oom_enterprise.e_helpdesk_ticket SET medium_id =
   (SELECT res_id FROM ir_model_data WHERE module = 'utm' AND name = 'utm_medium_email') WHERE id = 101;
 SELECT oom_enterprise.keep('helpdesk_ticket');
@@ -147,7 +158,8 @@ SELECT m.id, 'oom:helpdesk.ticket', 101, m.kind, d.res_id, m.author, m.body, m.a
   JOIN ir_model_data d ON d.module = 'mail' AND d.name = m.subtype;
 INSERT INTO mail_followers (res_model, res_id, partner_id) VALUES ('oom:helpdesk.ticket', 101, 9011), ('oom:helpdesk.team', 1, 9001);
 INSERT INTO ir_attachment (id, name, res_model, res_id, type, url, company_id)
-VALUES (9900001, 'oven.txt', 'oom:helpdesk.ticket', 101, 'url', 'https://files.example.com/oven.txt', 1);
+VALUES (9900001, 'oven.txt', 'oom:helpdesk.ticket', 101, 'url', 'https://files.example.com/oven.txt', 1),
+       (9900002, 'inside.txt', 'oom:helpdesk.ticket', 105, 'url', 'https://files.example.com/inside.txt', 1);
 INSERT INTO rating_rating (res_model, res_id, parent_res_model, parent_res_id, rating, consumed, feedback, partner_id, rated_partner_id)
 VALUES ('oom:helpdesk.ticket', 102, 'helpdesk.team', 1, 5, true, 'Quick and kind', 9010, 9002);
 CREATE TABLE oom_enterprise.e_mail_activity AS SELECT * FROM mail_activity WHERE false;

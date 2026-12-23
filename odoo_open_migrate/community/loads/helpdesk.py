@@ -14,7 +14,6 @@ Both use the model name `helpdesk.ticket`; every other model has another name. W
 Tickets go in with SQL: the id stays and nothing fires (no mail, no SLA recount, no assignment).
 An SLA missed before the move counts as announced, so the SLA job stays quiet about old tickets.
 The setup `pan_helpdesk` comes with is archived when no ticket uses it.
-
 Not carried, and said in the report: assignment by tag, website forms, any other field.
 """
 
@@ -103,12 +102,12 @@ def load_teams(rows):
     methods = {"randomly": "round_robin", "balanced": "balanced"}
     for row in rows:
         automatic = row.get("auto_assignment")
-        portal = row.get("use_website_helpdesk_form") or row.get("privacy_visibility") == "portal"
+        seen = row.get("privacy_visibility") == "portal"
         values = {
             "name": kept.text(row["name"]), "sequence": row.get("sequence") or 10,
             "active": row.get("active") is not False, "company_id": row.get("company_id"),
             "color": row.get("color") or 0, "user_ids": [(6, 0, members.get(row["id"], []))],
-            "use_sla": bool(row.get("use_sla")), "show_in_portal": bool(portal),
+            "use_sla": bool(row.get("use_sla")), "show_in_portal": seen, "pan_portal_visible": seen,
             "pan_assign_method": methods.get(automatic and row.get("assign_method"), "manual"),
         }  # fmt: skip
         if row.get("resource_calendar_id") in calendars:
@@ -148,9 +147,13 @@ def load_teams(rows):
     return out
 
 
-def load_stages(rows, teams, team_rows):
+def load_stages(rows, teams, team_rows, ticket_rows):
     Stage, out = env["helpdesk.ticket.stage"], {}
     of_stage = links("team_stage_rel", "helpdesk_stage_id", "helpdesk_team_id", teams)
+    used = {(r.get("stage_id"), teams.get(r.get("team_id"))) for r in ticket_rows}
+    for row in (r for r in rows if not of_stage.get(r["id"])):  # nobody's, not everybody's
+        of_stage[row["id"]] = sorted(t for s, t in used if s == row["id"] and t)
+        row["active"] = bool(of_stage[row["id"]]) and row.get("active") is not False
     # SLAs compare the sequence of stages, so two may not share one.
     rows = sorted(rows, key=lambda r: (r.get("sequence") or 0, r["id"]))
     portal = {teams[r["id"]] for r in team_rows if r.get("allow_portal_ticket_closing")}
@@ -196,6 +199,7 @@ def set_mails(rows, stages, tickets):
                 mail = env["mail.template"].create({
                     **{n: text[n] or False for n in plain}, "name": kept.text(old["name"]),
                     "model_id": model, "auto_delete": bool(old.get("auto_delete")),
+                    "use_default_to": bool(old.get("use_default_to")),
                 })  # fmt: skip
                 for name in ("subject", "body_html"):
                     mail[name] = kept.text(text[name])
@@ -206,17 +210,18 @@ def set_mails(rows, stages, tickets):
             kept.note("The mail of a stage did not work here: it has the app's own text, check it.")
         else:
             env["helpdesk.ticket.stage"].browse(stages[row["id"]]).mail_template_id = mail
+            files = [("res_model", "=", "mail.template"), ("res_id", "=", old["id"])]
+            mail.attachment_ids = env["ir.attachment"].search(files)
+            mail.attachment_ids.res_id = mail.id
             kept.carried("mail_template", [old["id"]])
 
 
 def set_auto_close(team_rows, teams, stages):
-    """Filled in but off: OCA counts from the last stage, so a fresh answer would not count."""
-    Team = env["helpdesk.ticket.team"]
-    table = "team_stage_auto_close_from_rel"
-    froms = links(table, "helpdesk_team_id", "helpdesk_stage_id", stages)
+    """Filled in but off: the days count from the last change of stage, not the last answer."""
+    froms = links("team_stage_auto_close_from_rel", "helpdesk_team_id", "helpdesk_stage_id", stages)
     for row in team_rows:
         if row.get("auto_close_ticket"):
-            Team.browse(teams[row["id"]]).write({
+            env["helpdesk.ticket.team"].browse(teams[row["id"]]).write({
                 "inactive_tickets_day_limit_warning": 0, "close_inactive_mail_template_id": False,
                 "inactive_tickets_day_limit_closing": row.get("auto_close_day") or 7,
                 "closing_ticket_stage": stages.get(row.get("to_stage_id")),
@@ -275,8 +280,7 @@ def load_tickets(rows, teams, stages, types):
     users = kept.alive("res.users", known)
     channels = channel_of_medium({r.get("medium_id") for r in rows})
     unattended = set(env["helpdesk.ticket.stage"].search([("unattended", "=", True)]).ids)
-    cr.execute("SELECT id, company_id FROM helpdesk_ticket_team")
-    company_of, home = dict(cr.fetchall()), env.company.id
+    company_of = {t.id: t.company_id.id for t in env["helpdesk.ticket.team"].search([])}
 
     def ticket(row):
         team, stage = teams.get(row.get("team_id")), stages.get(row.get("stage_id"))
@@ -288,7 +292,7 @@ def load_tickets(rows, teams, stages, types):
             "team_id": team, "stage_id": stage, "unattended": stage in unattended,
             "category_id": types.get(row.get("ticket_type_id")),
             "channel_id": channels.get(row.get("medium_id")), "user_id": who("user_id"),
-            "company_id": row.get("company_id") or company_of.get(team) or home,
+            "company_id": row.get("company_id") or company_of.get(team) or env.company.id,
             "partner_id": row.get("partner_id") if row.get("partner_id") in partners else None,
             "partner_name": row.get("partner_name"), "partner_email": row.get("partner_email"),
             "pan_partner_phone": row.get("partner_phone"), "email_cc": row.get("email_cc"),
@@ -304,8 +308,7 @@ def load_tickets(rows, teams, stages, types):
 
     insert(TICKET, [ticket(row) for row in rows])
     cr.execute("""
-        SELECT setval(pg_get_serial_sequence('helpdesk_ticket', 'id'), max(id))
-          FROM helpdesk_ticket;
+        SELECT setval('helpdesk_ticket_id_seq', max(id)) FROM helpdesk_ticket;
         UPDATE helpdesk_ticket t SET commercial_partner_id = p.commercial_partner_id
           FROM res_partner p WHERE p.id = t.partner_id AND t.id = ANY(%s)""",
         [list(ids.values())])  # fmt: skip
@@ -325,18 +328,17 @@ def channel_of_medium(ids):
 
 
 def set_number(rows):
-    """The next ticket goes on where the numbers were, with the same front and width."""
+    """The next ticket goes on where the numbers were, with the same front and size."""
     refs = [re.fullmatch(r"(.*?)(\d+)", r.get("ticket_ref") or "") for r in rows]
     if not (refs := [found.groups() for found in refs if found]):
         return
-    prefix, width = refs[-1][0], len(refs[-1][1])
+    prefix, size = refs[-1][0], len(refs[-1][1])
     at = max(int(number) for front, number in refs if front == prefix) + 1
     sequence = env.ref("helpdesk_mgmt.helpdesk_ticket_sequence")
     old = env["ir.sequence"].search([("code", "=", TICKET), ("id", "!=", sequence.id)], limit=1)
     if old and (old.prefix or "") == prefix and not old.use_date_range:
         at = max(at, old.number_next_actual)
-    sequence.write({"prefix": prefix.replace("%", "%%"), "padding": width})
-    sequence.number_next_actual = at
+    sequence.write({"prefix": prefix.replace("%", "%%"), "padding": size, "number_next_actual": at})
     if re.search(r"\d", prefix):
         kept.note("Ticket numbers had digits in front, a year perhaps: check the sequence.")
 
@@ -356,7 +358,7 @@ def load_sla_status(tickets, slas, ticket_rows):
         if deadline and (reached or NOW) > deadline:
             state = "expired"
         if state in ("on_hold", "in_progress"):
-            # So that OCA, counting on from here, comes out at the same deadline.
+            # Counting on from here comes out at the same deadline.
             team = of[ticket].get("team_id")
             if team not in calendars:
                 calendar = env[TICKET].browse(tickets[ticket]).team_id.resource_calendar_id
@@ -385,9 +387,8 @@ def load_links(tickets, tags, ticket_rows):
         bulk(f"INSERT INTO {into} VALUES %s ON CONFLICT DO NOTHING", sorted(set(pairs)))
 
     ours = env[TICKET]._fields
-    table = "helpdesk_tag_helpdesk_ticket_rel"
-    tagged = links(table, "helpdesk_ticket_id", "helpdesk_tag_id", tags)
-    link(ours["tag_ids"], [(tickets[t], g) for t in tagged if t in tickets for g in tagged[t]])
+    has = links("helpdesk_tag_helpdesk_ticket_rel", "helpdesk_ticket_id", "helpdesk_tag_id", tags)
+    link(ours["tag_ids"], [(tickets[t], g) for t in has if t in tickets for g in has[t]])
     sold = [(r["id"], r["sale_order_id"]) for r in ticket_rows if r.get("sale_order_id")]
     if "sale_order_ids" in ours:
         orders = kept.alive("sale.order", {o for _t, o in sold})
@@ -403,7 +404,6 @@ def load_links(tickets, tags, ticket_rows):
         UPDATE account_analytic_line l SET ticket_id = v.ticket
           FROM (VALUES %s) v(id, ticket) WHERE l.id = v.id""",
         [(r["id"], tickets[r["helpdesk_ticket_id"]]) for r in rows])  # fmt: skip
-    # The ticket names the project of its hours; without one, OCA would empty it on them.
     cr.execute("""
         UPDATE helpdesk_ticket t SET project_id = l.project_id
           FROM (SELECT ticket_id, max(project_id) AS project_id FROM account_analytic_line
@@ -426,8 +426,8 @@ def finish_chatter(tickets, teams):
            AND r.parent_res_model IN ('helpdesk.team', 'oom:helpdesk.team')""",
         list(teams.items()))  # fmt: skip
     env.invalidate_all()
-    cr.execute("SELECT DISTINCT res_id FROM rating_rating WHERE res_model = %s", (TICKET,))
-    rated = {i for (i,) in cr.fetchall()} & set(tickets.values())
+    ratings = env["rating.rating"].search([("res_model", "=", TICKET)])
+    rated = set(ratings.mapped("res_id")) & set(tickets.values())
     recompute(TICKET, ["rating_last_value", "positive_rate_percentage"], rated)
     cr.execute("""
         UPDATE helpdesk_ticket t SET pan_first_response_date = m.date FROM (
@@ -467,7 +467,7 @@ def main():
         env["helpdesk.ticket.stage"].search([]).active = False
     teams = load_teams(team_rows)
     stage_rows = kept.rows("helpdesk_stage")
-    stages = load_stages(stage_rows, teams, team_rows)
+    stages = load_stages(stage_rows, teams, team_rows, ticket_rows)
     set_auto_close(team_rows, teams, stages)
     leftover(team_rows, WEBSITE + " use_helpdesk_timesheet project_id", "Helpdesk team")
     tags = load_simple("helpdesk_tag", "helpdesk.ticket.tag", ["color"])
