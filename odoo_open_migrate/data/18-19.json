@@ -2710,5 +2710,14 @@
    "note": "No DB layout changes.",
    "new": true
   }
+ },
+ "renamed": {
+  "mail_debrand": "mail_debranding",
+  "portal_odoo_debranding": "portal_debranding",
+  "project_timesheet_time_control": "hr_timesheet_time_control",
+  "sale_procurement_group_by_line": "sale_stock_reference_by_line",
+  "sales_team_invoiced_target_domain": "sales_team_invoiced_target_report",
+  "stock_valuation_layer_usage": "stock_move_valuation_usage",
+  "website_odoo_debranding": "website_debranding"
  }
 }

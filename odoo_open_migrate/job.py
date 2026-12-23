@@ -50,6 +50,7 @@ class App:
     source: str = ""  # "oca", "zip", or a GitHub URL with branch: https://github.com/o/r@19.0
     version: str = ""  # the version its manifest says, once found
     detail: str = ""  # why it is not found yet, one sentence
+    was: str = ""  # its name in the backup, when a hop renames it to `module`
 
 
 @dataclass
@@ -88,6 +89,11 @@ class Job:
         """(this hop's number, number of hops), for "Step 2 of 4"."""
         n = len(self.hops)
         return (min(len(self.done_hops) + 1, n), n)
+
+    @property
+    def result_name(self) -> str:
+        """What the upgraded zip is called when it leaves: `acme-odoo19.zip`."""
+        return f"{Path(self.filename).stem}-odoo{self.target.split('.')[0]}.zip"
 
     def to_dict(self) -> dict:
         data = asdict(self)

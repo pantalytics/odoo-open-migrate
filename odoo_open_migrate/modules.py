@@ -5,6 +5,10 @@ from source to target, followed under their new name when a hop merged or
 renamed them (as `check.trace` does). OpenUpgrade upgrades those; they need
 no code from anyone.
 
+A module a hop renames to one that is not Odoo's (`Hop.renamed`) is an app
+under its new name: Odoo dropped spreadsheet_dashboard_purchase in 18.0 and
+OCA went on with it. Without that code it would stay `to upgrade` for good.
+
 Every other module is an app, and an app needs its code for the target
 version before any hop runs (docs/plan.md 3.6):
 
@@ -69,6 +73,14 @@ def _is_odoo(module: str, hops: list[Hop]) -> bool:
     return any(step.module in hop.rows for step, hop in zip(verdict.steps, hops, strict=True))
 
 
+def app_name(module: str, hops: list[Hop]) -> str:
+    """The name `module` has as an app on the target, or "" when it is Odoo's own."""
+    name = module
+    for hop in hops:
+        name = hop.renamed.get(name, name)
+    return name if name != module or not _is_odoo(module, hops) else ""
+
+
 def pypi_releases(module: str) -> list[str]:
     """Release versions of `odoo-addon-<module>` on PyPI; [] when there is no such package.
 
@@ -123,7 +135,7 @@ def sort_apps(
     target: str,
     pypi: Callable[[str], list[str]] | None = None,
 ) -> list[App]:
-    """The installed modules that are not Odoo's own, each as an App, sorted by name.
+    """The installed modules that are not Odoo's own on the target, each as an App, sorted by name.
 
     `modules` is the backup manifest's {name: version}; `source` and `target`
     are series like "16.0" and "19.0". Raises `hops.NoWay` when there is no
@@ -132,16 +144,18 @@ def sort_apps(
     """
     ask = pypi or pypi_releases
     hops = _hops(source, target)
-    candidates = [m for m in sorted(modules) if not _is_odoo(m, hops)]
+    named = {m: app_name(m, hops) for m in modules}
+    old = {new: m for m, new in named.items() if new and (new != m)}
+    candidates = sorted({new for new in named.values() if new})
     with ThreadPoolExecutor(max_workers=PYPI_WORKERS) as pool:
         releases = list(pool.map(ask, candidates))
     apps = []
     for module, found in zip(candidates, releases, strict=True):
-        version = oca_release(found, target)
+        version, was = oca_release(found, target), old.get(module, "")
         if version:
-            apps.append(App(module, "oca", state="found", source="oca", version=version))
+            apps.append(App(module, "oca", state="found", source="oca", version=version, was=was))
         else:
-            apps.append(App(module, "other", detail=NEEDS_CODE.format(target=target)))
+            apps.append(App(module, "other", detail=NEEDS_CODE.format(target=target), was=was))
     return apps
 
 
@@ -154,7 +168,7 @@ def odoo_modules_not_analysed(modules: dict[str, str], source: str, target: str)
     hops = _hops(source, target)
     found = []
     for module in sorted(modules):
-        if not _is_odoo(module, hops):
+        if app_name(module, hops):
             continue
         verdict = trace(module, hops)
         step = next((s for s in verdict.steps if s.status == "not analysed"), None)

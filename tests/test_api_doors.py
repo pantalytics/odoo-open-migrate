@@ -16,6 +16,7 @@ import odoo_open_migrate.server.mcp as mcp_mod
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline
 from odoo_open_migrate.runner.fake import FakeRunner
+from odoo_open_migrate.serveconf import SOURCE_URL
 from odoo_open_migrate.server.api import create_app
 from odoo_open_migrate.server.mcp import create_mcp
 
@@ -88,6 +89,7 @@ def test_health_says_whether_docker_and_the_ai_are_there(client):
         "docker": False,
         "ai": True,
         "support_url": None,
+        "source_url": SOURCE_URL,
         "bucket": False,
     }
 
@@ -97,9 +99,10 @@ def test_the_backup_is_written_to_the_job_while_it_arrives(client, pipeline, mon
         raise AssertionError("the form parser spools the file to /tmp")
 
     monkeypatch.setattr("starlette.requests.Request.form", no_spool)
-    r = upload(client)
+    sent = backup_zip()  # once: a zip holds the time it was made
+    r = upload(client, sent)
     assert r.status_code == 201, r.text
-    assert (pipeline.job_dir(r.json()["id"]) / "backup.zip").read_bytes() == backup_zip()
+    assert (pipeline.job_dir(r.json()["id"]) / "backup.zip").read_bytes() == sent
 
 
 def test_a_backup_over_the_cap_is_refused_early_and_while_it_streams(client, tmp_path, monkeypatch):

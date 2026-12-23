@@ -1,8 +1,9 @@
 """The HTTP API under /api, the MCP server at /mcp and the tool's screens at /.
 
-Who may in is `gate.py`: with OIDC (`identity.py`) a session or a bearer
-token, without it local use only. Every job route sees only the caller's own
-jobs: another person's job is `no_job`, the same as one that is not there.
+Who may in is `gate.py`: with OIDC (`identity.py`) or a shared password
+(`password.py`) a session or a bearer token, without either local use only.
+Every job route sees only the caller's own jobs: another person's job is
+`no_job`, the same as one that is not there.
 
 Errors are JSON `{"reason": "<fixed word>", "detail": "<sentence>"}` with a
 4xx status.
@@ -29,9 +30,9 @@ from starlette.concurrency import run_in_threadpool
 from .. import __version__
 from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
+from ..serveconf import SOURCE_URL
 from ..sources import MAX_BYTES as CODE_MAX_BYTES
-from . import bucket_upload, gate
-from .identity import OIDC
+from . import bucket_upload, gate, links
 from .mcp import create_mcp
 from .upload import SLACK, content_length, receive_file
 
@@ -62,20 +63,24 @@ async def body_json(request: Request, *, empty_ok: bool = False) -> dict:
 
 def create_app(
     pipeline: Pipeline,
-    oidc: OIDC | None = None,
+    signin: gate.SignIn | None = None,
     *,
     commit: str | None = None,
     support_url: str | None = None,
+    source_url: str = SOURCE_URL,
     bucket: Bucket | None = None,
 ) -> FastAPI:
-    """The worker's app: signed in through `oidc` (discovered), or local without it.
+    """The worker's app: signed in through `signin` (OIDC, discovered, or a password), or
+    local without it.
 
     `commit` is the git commit the image was built from, for `/version`;
-    `support_url` where a person gets help, for the screens (`/api/health`).
+    `support_url` where a person gets help, and `source_url` where this version's source is
+    (AGPL-3.0, section 13), both for the screens (`/api/health`).
     `bucket` is where the browser uploads a backup (`bucket_upload.py`); without
     it the multipart upload at `POST /api/jobs` is the only way in.
     """
-    mcp_server, mcp_app = create_mcp(pipeline, protected=oidc is not None)
+    signed = links.Links(pipeline, signin, bucket=bucket is not None)
+    mcp_server, mcp_app = create_mcp(pipeline, signed, protected=signin is not None)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -89,7 +94,7 @@ def create_app(
     app = FastAPI(title="odoo-open-migrate", version=__version__, lifespan=lifespan)
     app.state.pipeline = pipeline
 
-    gate.install(app, oidc)
+    gate.install(app, signin)
 
     def mine(request: Request, job_id: str) -> str:
         pipeline.mine(job_id, gate.who(request).sub)
@@ -121,6 +126,7 @@ def create_app(
             "docker": pipeline.docker_ok(),
             "ai": pipeline.agent is not None,
             "support_url": support_url,
+            "source_url": source_url,
             "bucket": bucket is not None,
         }
 
@@ -246,11 +252,10 @@ def create_app(
     def result(job_id: str, request: Request):
         job = pipeline.mine(job_id, gate.who(request).sub)
         path = pipeline.result(job_id)
-        stem = Path(job.filename).stem
-        name = f"{stem}-odoo{job.target.split('.')[0]}.zip"
-        return FileResponse(path, media_type="application/zip", filename=name)
+        return FileResponse(path, media_type="application/zip", filename=job.result_name)
 
-    bucket_upload.install(app, pipeline, bucket, oidc)
+    links.install(app, pipeline, signed)
+    bucket_upload.install(app, pipeline, bucket, signin)
     app.router.routes.extend(mcp_app.routes)
     app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app

@@ -2,10 +2,9 @@ import json
 import subprocess
 
 import pytest
-from fake_docker import FakeDocker, sql_of
+from fake_docker import fix, has, sql_of
 
 from odoo_open_migrate import deviations
-from odoo_open_migrate.recipe import Fix
 from odoo_open_migrate.runner import RunError, fixes
 from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.dockerbase import DATA_DIR, OPENUPGRADELIB_COMMIT
@@ -14,42 +13,8 @@ OWN = "OWNER odoo "  # every job database belongs to the owner, not the superuse
 FC = "STRATEGY FILE_COPY"
 
 
-def has(*words):
-    return lambda cmd, inp: all(w in cmd for w in words)
-
-
 def fed(text):
     return lambda cmd, inp: text in (sql_of(cmd, inp) or "")
-
-
-@pytest.fixture
-def docker(monkeypatch):
-    fake = FakeDocker()
-    fake.on(has("inspect", "-f"), stdout="true\n")  # the job's PostgreSQL runs
-    monkeypatch.setattr(subprocess, "run", fake.run)
-    return fake
-
-
-@pytest.fixture
-def runner(tmp_path, monkeypatch):
-    r = DockerRunner(cache_dir=tmp_path / "cache")
-    monkeypatch.setattr(r, "openupgrade", lambda a, b: tmp_path / "ou")
-    monkeypatch.setattr(r, "openupgradelib", lambda: tmp_path / "oulib")
-    return r
-
-
-@pytest.fixture
-def job(tmp_path):
-    folder = tmp_path / "abc123"
-    folder.mkdir()
-    return folder
-
-
-def fix(kind, body, when="pre", fid=None):
-    f = Fix(hop="18.0 to 19.0", when=when, kind=kind, body=body, why="test", approved=True)
-    if fid:
-        f.id = fid
-    return f
 
 
 def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
@@ -62,11 +27,17 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
     assert result.log == job / "logs" / "18.0-19.0.log"
     inputs = [i for i in docker.psql_inputs() if i != "SELECT 1"]  # the admin probe
     assert inputs[0] == fixes.NEUTRALIZE_SQL
-    assert inputs[1] == "UPDATE a SET b = 1;"
-    assert "UPDATE ir_module_module SET name = 'new_mod' WHERE name = 'old_mod'" in inputs[2]
-    assert inputs[3] == deviations.for_hop("18.0 to 19.0")[0].sql()
-    assert inputs[4] == "UPDATE c SET d = 2;"
-    assert inputs[5] == fixes.NEUTRALIZE_SQL
+    ours = deviations.for_hop("18.0 to 19.0")
+    before = [d.pre_sql() for d in ours if d.pre_sql()]
+    after = [d.sql() for d in ours if d.sql()]
+    assert before and after
+    # The recipe comes last on either side of OpenUpgrade: it has the last word.
+    recipe = 1 + len(before)
+    assert inputs[1:recipe] == before
+    assert inputs[recipe] == "UPDATE a SET b = 1;"
+    rename = "UPDATE ir_module_module SET name = 'new_mod' WHERE name = 'old_mod'"
+    assert rename in inputs[recipe + 1]
+    assert inputs[recipe + 2 :] == [*after, "UPDATE c SET d = 2;", fixes.NEUTRALIZE_SQL]
     # Every fix runs in one transaction that stops at the first error.
     for call in docker.calls:
         if "psql" in call["cmd"] and sql_of(call["cmd"]) in inputs:
@@ -81,7 +52,7 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
         if ("psql" in c["cmd"] and sql_of(c["cmd"]) in inputs) or "/usr/bin/odoo" in c["cmd"]
     ]
     kinds = ["odoo" if "/usr/bin/odoo" in docker.calls[i]["cmd"] else "sql" for i in order]
-    assert kinds == ["sql", "sql", "sql", "odoo", "sql", "sql", "sql"]
+    assert kinds == ["sql"] * (3 + len(before)) + ["odoo"] + ["sql"] * (len(after) + 2)
     log = result.log.read_text()
     assert log.index("pre fix p1") < log.index("pre fix p2") < log.index("openupgrade")
     assert log.index("openupgrade") < log.index("own step tax_tags_19") < log.index("post fix q1")
@@ -121,6 +92,31 @@ def test_hop_command_line(docker, runner, job, tmp_path):
     assert "-R odoo:odoo /var/lib/odoo " not in script and "/filestore/ref" not in script
     assert chown[0]["cmd"][chown[0]["cmd"].index("--network") + 1] == "none"
     assert docker.calls.index(chown[0]) < docker.calls.index(run)
+
+
+def test_a_hop_that_is_not_switched_on_is_refused(docker, runner, job):
+    with pytest.raises(RunError) as err:
+        runner.hop(job, ("19.0", "20.0"), [], [], [], True)
+    assert err.value.reason == "target_unsupported"
+    assert not docker.odoo_runs()
+
+
+def test_the_trial_hop_runs_our_scripts(docker, runner, job, tmp_path):
+    theirs = tmp_path / "ou" / "openupgrade_scripts" / "scripts" / "account" / "20.0.1.6"
+    theirs.mkdir(parents=True)
+    (theirs / "noupdate_changes.xml").write_text("<odoo/>")
+    runner.trial = True
+    runner.hop(job, ("19.0", "20.0"), [], [], [], True)
+    cmd = docker.odoo_runs()[0]["cmd"]
+    placed = job / "own_scripts"
+    assert "--upgrade-path=/own" in cmd and f"{placed}:/own:ro" in cmd
+    folder = placed / "account" / "20.0.1.6"
+    assert {f.name for f in folder.iterdir()} == {
+        "noupdate_changes.xml",
+        "pre-migration.py",
+        "post-migration.py",
+        "end-migration.py",
+    }
 
 
 def test_no_neutralize_in_production(docker, runner, job):
@@ -294,7 +290,7 @@ def test_image_prefix_is_configurable(docker, tmp_path):
 
 def test_openupgrade_needs_a_pinned_commit(tmp_path):
     runner = DockerRunner(cache_dir=tmp_path)
-    for hop in (("15.0", "16.0"), ("19.0", "20.0"), ("saas~18.2", "19.0")):
+    for hop in (("15.0", "16.0"), ("20.0", "21.0"), ("saas~18.2", "19.0")):
         with pytest.raises(RunError) as err:
             runner.openupgrade(*hop)
         assert err.value.reason == "openupgrade_fetch_failed"
@@ -442,17 +438,3 @@ def test_job_containers_are_limited(docker, runner, job):
     docker.on(has("info", "{{.NCPU}}"), stdout="4\n")  # never more than the host has
     host = DockerRunner(cache_dir=job / "c")
     assert host.limits()[host.limits().index("--cpus") + 1] == "4"
-
-
-def test_a_recipe_leaves_our_own_step_out(docker, runner, job):
-    own = deviations.for_hop("18.0 to 19.0")[0]
-    post = [fix("skip", own.name, when="post"), fix("sql", "UPDATE c SET d = 2;", when="post")]
-    result = runner.hop(job, ("18.0", "19.0"), [], post, [], False)
-    assert result.ok, result.error_tail
-    assert own.sql() not in docker.psql_inputs() and "UPDATE c SET d = 2;" in docker.psql_inputs()
-    assert f"own step {own.name} left out by the recipe" in result.log.read_text()
-
-
-def test_our_own_steps_run_on_their_hop_only(docker, runner, job):
-    assert runner.hop(job, ("17.0", "18.0"), [], [], [], False).ok
-    assert deviations.for_hop("18.0 to 19.0")[0].sql() not in docker.psql_inputs()

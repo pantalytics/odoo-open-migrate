@@ -8,3 +8,4 @@ dist/
 *.zip
 !tests/fixtures/*.zip
 .claude/worktrees/
+.env

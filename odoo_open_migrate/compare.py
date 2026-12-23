@@ -23,23 +23,31 @@ failing, when a model with records only in the source is moved into it
 (`MOVES`: OpenUpgrade's `upgrade_analysis.txt` "renamed to" and "merged to"
 lines of each hop, plus the merges its scripts do); then the target must
 hold at least the records of both. A model new in the target that
-records move into must hold at least the records moved there. Every other
-difference fails the check. A move that carries only some rows (`PARTIAL`)
+records move into must hold at least the records moved there. A count that
+differs while the records themselves are all there (compare_records.py) is
+listed too. Every other difference fails the check. A move that carries only some rows (`PARTIAL`)
 is listed and not counted. `TECHNICAL`, `MOVES` and `PARTIAL` are in compare_data.py.
+Check 4 is in compare_stock.py.
 
 **Time.** The checks read every row of big tables, so they run with their
 own statement timeout (`CHECK_TIMEOUT_MS`), not the 60 s of the agent's
 queries; a table with more than `BIG_TABLE` rows is counted in a statement
 of its own. A check that still runs out of time reports `ok=None` with
-`check_timeout`: the job is not failed for a check that could not finish.
+`check_timeout`, and one whose query PostgreSQL refuses with `check_failed`:
+an upgrade that worked is not thrown away for a check that could not finish.
 """
 
+import logging
 import re
 from pathlib import Path
 
+from . import compare_stock
 from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
+from .compare_records import explain
 from .recipe import Recipe
 from .runner import RunError, logtail
+
+log = logging.getLogger(__name__)
 
 __all__ = ["MOVES", "PARTIAL", "TECHNICAL", "Compare", "check", "quality"]
 
@@ -152,18 +160,20 @@ class Compare:
             } - TECHNICAL
         return self._models[db]
 
+    def customers(self, db: str, model: str) -> str:
+        """SQL: the row `t` of `model` is the customer's (see the module's docstring)."""
+        where = f"NOT {_owned(repr(model))}"
+        if model in ONLY:
+            where += f" AND {ONLY[model]}"
+        column = self.attached(db).get(model.replace(".", "_"))
+        return where + (f" AND NOT {_parent_owned(column)}" if column else "")
+
     def counts(self, db: str, models: list[str]) -> dict[str, int]:
         """The customer's records per model (see the module's docstring)."""
         out: dict[str, int] = {}
-        attached = self.attached(db)
 
         def part(m: str) -> str:
-            table = m.replace(".", "_")
-            where = f"NOT {_owned(repr(m))}"
-            if m in ONLY:
-                where += f" AND {ONLY[m]}"
-            if table in attached:
-                where += f" AND NOT {_parent_owned(attached[table])}"
+            table, where = m.replace(".", "_"), self.customers(db, m)
             return f"SELECT '{m}' AS model, count(*) AS n FROM \"{table}\" t WHERE {where}"
 
         big = [m for m in models if self.big(db, m.replace(".", "_"))]
@@ -204,6 +214,8 @@ class Compare:
                 explained.append(f"{line} (from {', '.join(sources)})")
             elif m in ADDED and b[m] > a[m] and self.added(m) == b[m] - a[m]:
                 explained.append(f"{line} (added by OpenUpgrade)")
+            elif why := explain(self, m, a[m], b[m]):
+                explained.append(f"{line} ({why})")
             else:
                 bad.append(line)
         # A destination new in the target: it holds at least what was moved into it.
@@ -257,42 +269,20 @@ class Compare:
     def open_items(self) -> dict:
         sql = (
             "SELECT l.company_id, l.partner_id, a.account_type, "
-            "round(sum(l.amount_residual), 2)::text AS residual "
+            "round(sum(l.amount_residual), 2)::text AS residual, "
+            # An item too far paid hides one still open in the sum, not in this.
+            "round(sum(abs(l.amount_residual)), 2)::text AS items "
             "FROM account_move_line l JOIN account_account a ON a.id = l.account_id "
             "WHERE l.parent_state = 'posted' "
             "AND a.account_type IN ('asset_receivable', 'liability_payable') "
-            "GROUP BY 1, 2, 3 HAVING round(sum(l.amount_residual), 2) <> 0"
+            "GROUP BY 1, 2, 3 HAVING round(sum(abs(l.amount_residual)), 2) <> 0"
         )
         key = ("company_id", "partner_id", "account_type")
         models = ("account.move.line", "account.account")
         return self._same(3, "Open receivables and payables", models, sql, key, "open balances")
 
     def stock(self) -> dict:
-        sql = (
-            "SELECT product_id, location_id, round(sum(quantity), 4)::text AS qty "
-            "FROM stock_quant GROUP BY 1, 2 HAVING round(sum(quantity), 4) <> 0"
-        )
-        result = self._same(
-            4, "Stock", ("stock.quant",), sql, ("product_id", "location_id"), "quantities"
-        )
-        if not self.present("stock.quant"):
-            return result
-        layer = "stock_valuation_layer"
-        if self.present("stock.valuation.layer"):
-            value = self._same(
-                4,
-                "Stock",
-                ("stock.valuation.layer",),
-                f"SELECT company_id, product_id, round(sum(value), 2)::text AS value "
-                f"FROM {layer} GROUP BY 1, 2",
-                ("company_id", "product_id"),
-                "product values",
-            )
-            result["ok"] = result["ok"] and value["ok"]
-            result["detail"] += f"; value: {value['detail']}"
-        elif "stock.valuation.layer" in self.models("ref"):
-            result["detail"] += "; value not compared: stock.valuation.layer is not in the target"
-        return result
+        return compare_stock.stock(self)
 
     # -- 5 --------------------------------------------------------------------------
 
@@ -387,19 +377,24 @@ class Compare:
 
     @staticmethod
     def log(hop_logs: list[Path]) -> dict:
-        errors, warnings, missing, own = 0, 0, [], []
+        errors, warnings, kept, missing, own = 0, 0, 0, [], []
         shown: list[tuple[str, str]] = []
-        for path in hop_logs:
+        for n, path in enumerate(hop_logs, 1):
             path = Path(path)
             if not path.exists():
                 missing.append(path.name)
                 continue
-            n_errors, n_warnings, first, by_hand = logtail.scan(path, keep=3)
+            n_errors, n_warnings, first, by_hand, n_kept = logtail.scan(
+                path, keep=3, last=n == len(hop_logs)
+            )
+            kept += n_kept
             own += by_hand
             errors += n_errors
             warnings += n_warnings
             shown += [(path.stem, line) for line in first]
         detail = f"{errors} error lines, {warnings} warnings in {len(hop_logs)} hop logs"
+        if kept:
+            detail += f"; {kept} obsolete records kept, something still refers to them"
         if missing:
             detail += f"; no log for {_few(missing)}"
         if errors:
@@ -450,6 +445,10 @@ class Compare:
         return check(8, "Apps installed", not (pending or lost), detail)
 
 
+# A query's reason to stop, and what the check then says.
+NOT_FINISHED = {"query_timeout": "check_timeout", "query_failed": "check_failed"}
+
+
 def quality(runner, job_dir: Path, hop_logs: list[Path]) -> list[dict]:
     """Checks 1 to 10 of docs/plan.md section 5, in order."""
     c = Compare(runner, job_dir)
@@ -468,9 +467,10 @@ def quality(runner, job_dir: Path, hop_logs: list[Path]) -> list[dict]:
         try:
             out.append(run())
         except RunError as exc:
-            if exc.reason != "query_timeout":
+            if exc.reason not in NOT_FINISHED:
                 raise
-            out.append(check(n, name, None, "check_timeout"))
+            log.warning("check %d not finished: %s", n, exc.reason)
+            out.append(check(n, name, None, NOT_FINISHED[exc.reason]))
     return [
         *out,
         check(9, "Every view renders", None, "not run in v1"),

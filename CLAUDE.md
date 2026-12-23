@@ -45,9 +45,9 @@ write down what ran and what came out, on demo data.
 |---|---|
 | `odoo_open_migrate/backup.py` | Reads a backup zip's `manifest.json`: version, edition, installed modules; refuses a zip that is not Odoo's with a fixed reason |
 | `odoo_open_migrate/backup_dump.py` | No manifest.json (Cloudpepper's download): the installed modules streamed out of `dump.sql`'s `ir_module_module` COPY block |
-| `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and loads the shipped tables |
+| `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and its renames to modules that are not Odoo's, and loads the shipped tables |
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `odoo_upgrade_service`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
-| `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other |
+| `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other; an app a hop renames goes under its new name |
 | `odoo_open_migrate/oca.py` | An OCA app's release from PyPI when the run starts: the wheel for the exact version, SHA-256 checked, only `odoo/addons/<module>/` unpacked and verified; `oca_fetch_failed` otherwise |
 | `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
 | `odoo_open_migrate/agent.py` | The AI that proposes one fix per failed hop and answers the chat; read-only tools, cost cap per job |
@@ -59,23 +59,30 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/expiry.py` | Every job goes `KEEP_DAYS` (7) after it was last touched, as `delete` removes it; not while running or checked. At startup (`_sweep`) and hourly on one thread (`start_expiry`); the job's `delete_at` |
 | `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
-| `odoo_open_migrate/serveconf.py` | `serve`'s settings besides OIDC: cache folder, image prefix, AI cap, trusted proxies, the image's commit; a named reason for a value that does not fit |
+| `odoo_open_migrate/serveconf.py` | `serve`'s settings besides who may in: cache folder, image prefix, AI cap, trusted proxies, the image's commit, the source link; a named reason for a value that does not fit |
 | `Dockerfile`, `docs/deploy.md`, `.github/workflows/image.yml` | The server as a container on the host's Docker (same-path mounts, socket group), its run line, the image built on main and tags |
+| `compose.yaml`, `docs/self-host.md` | The same container for a self-hoster: one password, bound to loopback, Caddy for HTTPS as the profile `https`; the quickstart |
 | `odoo_open_migrate/server/api.py` | FastAPI: `/api`, `/mcp` and the screens at `/`; each job route sees only the caller's own jobs |
 | `odoo_open_migrate/server/identity.py` | Generic OIDC (Pantalytics configures its Zitadel): discovery, login with PKCE, ID token check, signed cookies, token introspection; `OOM_OIDC_*` settings |
-| `odoo_open_migrate/server/gate.py` | Who may in, chosen at startup: OIDC (session or bearer) or local (loopback only); the `/auth/*` routes |
+| `odoo_open_migrate/server/gate.py` | Who may in, chosen at startup: OIDC, one password (session or bearer) or local (loopback only); the session cookie and the `/auth/*` routes of OIDC |
+| `odoo_open_migrate/server/password.py` | One shared password for a self-hoster (`OOM_PASSWORD`, `_FILE`): its settings, the limit on wrong tries, its `/auth/*` routes, `OOM_API_TOKEN` for the API and MCP |
 | `odoo_open_migrate/server/fetch.py` | `migrate_upload(url=...)`: https only, public addresses only (checked per redirect, at most 3, connection pinned to the checked address), `fetch_failed` otherwise |
+| `odoo_open_migrate/server/links.py` | Signed links that need no sign-in: one PUT of a backup (`migrate_upload_link`), the result zip for 2 hours (`migrate_handover`); each kind its own key, `/api/links/*` |
 | `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
-| `odoo_open_migrate/server/web/` | The tool: six screens, vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
+| `odoo_open_migrate/server/web/` | The tool: six screens and the password sign-in (`signin.html`), vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
-| `scripts/make_test_zip.py` | Makes a filled 18.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
+| `scripts/trial_hop.py` | The only way to run the hop to 20.0 (`hops.TRIAL`), which nobody can pick yet (docs/spikes/hop_19_20.md) |
+| `scripts/make_test_zip.py` | Makes a filled 18.0, 17.0, 16.0 or 19.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
-| `odoo_open_migrate/compare.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; the per-hop rename and merge tables |
+| `odoo_open_migrate/compare.py`, `compare_records.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; check 1's look at the records themselves when a count differs; the per-hop rename and merge tables |
+| `odoo_open_migrate/compare_stock.py` | Quality check 4: stock quantities, the value of the moves and the cost prices |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
-| `odoo_open_migrate/server/upload.py` | Streams a multipart upload into the job folder with the cap enforced |
-| `odoo_open_migrate/deviations/`, `docs/deviations.md` | Our own steps after OpenUpgrade on a hop, one SQL file each, with where each stands upstream; a recipe leaves one out with a `skip` fix |
+| `odoo_open_migrate/server/upload.py` | Streams a multipart upload, or a PUT's body, into the job folder with the cap enforced |
+| `odoo_open_migrate/openupgrade_20/scripts/` | Our migration scripts for 19.0 to 20.0, in OpenUpgrade's layout and style, to be offered to OCA |
+| `odoo_open_migrate/runner/ownscripts.py` | Lays those over a copy of OpenUpgrade's folder in the job; `own_scripts_overlap` when OpenUpgrade has the same one |
+| `odoo_open_migrate/deviations/`, `docs/deviations.md` | Our own steps on a hop, one SQL file each after OpenUpgrade (`<name>.pre.sql` runs before it), with where each stands upstream; a recipe leaves one out with a `skip` fix |
 | `docs/screens/` | Screenshots of every screen state at 1440 and 390 wide |
 | `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |
 | `odoo_open_migrate/runner/dumpguard.py`, `isolation.py` | The backup is untrusted: dump.sql filtered into psql's restricted mode as a non-superuser owner; job containers' capabilities, runtime (`OOM_JOB_RUNTIME`) and log cap (docs/spikes/restore_isolation.md) |

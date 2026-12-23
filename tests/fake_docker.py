@@ -3,6 +3,8 @@
 import os
 import subprocess
 
+from odoo_open_migrate.recipe import Fix
+
 
 def sql_of(cmd, input=None):
     cmd = list(cmd)
@@ -44,3 +46,14 @@ class FakeDocker:
 
     def odoo_runs(self):
         return [c for c in self.calls if "/usr/bin/odoo" in c["cmd"]]
+
+
+def has(*words):
+    return lambda cmd, inp: all(w in cmd for w in words)
+
+
+def fix(kind, body, when="pre", fid=None):
+    f = Fix(hop="18.0 to 19.0", when=when, kind=kind, body=body, why="test", approved=True)
+    if fid:
+        f.id = fid
+    return f

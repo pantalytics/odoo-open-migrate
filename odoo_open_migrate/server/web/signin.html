@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in - Migrate</title>
+<link rel="icon" href="/logo.png">
+<link rel="preload" href="/fonts/murecho-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top">
+<a class="home" href="/" aria-label="Migrate, start page"><img src="/logo.png" alt="" width="24" height="24"><span>Migrate</span></a>
+</header>
+<main>
+<h1>Sign in</h1>
+<form class="stack" method="post" action="/auth/login">
+<div class="field">
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus aria-describedby="error">
+<p class="field-error" id="error" role="alert"></p>
+</div>
+<div class="row-actions"><button class="btn btn-primary" type="submit">Sign in</button></div>
+</form>
+</main>
+<script src="/ui.js"></script>
+<script src="/signin.js"></script>
+</body>
+</html>

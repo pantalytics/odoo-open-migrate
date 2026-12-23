@@ -123,11 +123,59 @@ def test_check2_without_accounting(tmp_path):
     assert result["ok"] and "nothing to compare" in result["detail"]
 
 
-def test_check4_value_not_compared_when_layer_gone(tmp_path):
+def test_check3_an_item_open_again_does_not_hide_behind_one_too_far_paid(tmp_path):
+    models = {"account.move.line": 1, "account.account": 1}
+    r = runner_for(models, models)
+    Compare(r, tmp_path).open_items()
+    (sql,) = {s for _, s in r.seen if "amount_residual" in s}
+    assert "HAVING round(sum(abs(l.amount_residual)), 2) <> 0" in sql
+
+
+def stock_runner(moved, left=((), ()), revalued=(), prices=("5", "5"), keep_table=True):
+    """Product 7 of company 1: what the moves are worth before and after, and so on."""
     ref = {"stock.quant": 1, "stock.valuation.layer": 1}
-    r = runner_for(ref, {"stock.quant": 1})
-    result = Compare(r, tmp_path).stock()
-    assert result["ok"] and "value not compared" in result["detail"]
+
+    def rows(value):
+        return [{"company_id": 1, "product_id": 7, "value": value}] if value else []
+
+    tables = [{"t": "stock_quant"}] + [{"t": "stock_valuation_layer"}] * keep_table
+    return runner_for(
+        ref,
+        {"stock.quant": 1},
+        {
+            ("work", ("pg_class",)): tables,
+            ("ref", ("SELECT company_id, product_id, value FROM stock_val",)): rows(moved[0]),
+            ("work", ("CASE WHEN is_in",)): rows(moved[1]),
+            ("ref", ("round(sum(remaining_value), 2)",)): rows(left[0]),
+            ("work", ("m.value * l.left_qty",)): rows(left[1]),
+            ("ref", ("left_value - value",)): [{"company_id": 1, "product_id": 7}] * bool(revalued),
+            ("ref", ("jsonb_each_text",)): [{"company_id": "1", "product_id": 7, "price": "5"}],
+            ("work", ("jsonb_each_text",)): [
+                {"company_id": "1", "product_id": 7, "price": prices[1]}
+            ],
+        },
+    )
+
+
+def test_check4_compares_the_value_on_the_moves(tmp_path):
+    same = Compare(stock_runner((130.0, 130.0)), tmp_path).stock()
+    assert same["ok"] and "1 product values compared" in same["detail"]
+    other = Compare(stock_runner((130.0, 190.0)), tmp_path).stock()
+    assert not other["ok"] and "1 differ (company_id/product_id): 1/7" in other["detail"]
+    price = Compare(stock_runner((130.0, 130.0), prices=("5", "6")), tmp_path).stock()
+    assert not price["ok"] and "1 cost prices differ" in price["detail"]
+
+
+def test_check4_a_revalued_receipt_is_compared_on_what_is_left(tmp_path):
+    good = stock_runner((130.0, 162.0), left=(66.0, 66.0), revalued=True)
+    assert Compare(good, tmp_path).stock()["ok"]
+    lost = stock_runner((130.0, 162.0), left=(66.0, 40.0), revalued=True)
+    assert not Compare(lost, tmp_path).stock()["ok"]
+
+
+def test_check4_says_so_when_the_old_values_are_gone(tmp_path):
+    result = Compare(stock_runner((130.0, 130.0), keep_table=False), tmp_path).stock()
+    assert not result["ok"] and "cannot be compared" in result["detail"]
 
 
 def test_check5_missing_attachment(tmp_path):
@@ -270,10 +318,24 @@ def test_a_check_that_times_out_is_not_a_failure(tmp_path):
     assert checks[7]["name"] == "Apps installed"
 
 
+def test_a_check_whose_query_fails_leaves_the_others_and_never_passes(tmp_path, caplog):
+    class Refused(FakeRunner):
+        def query(self, job_dir, db, sql, limit=50, timeout_ms=60_000):
+            if "FROM res_users" in sql:
+                raise RunError("query_failed", "a customer's value")
+            return super().query(job_dir, db, sql, limit, timeout_ms)
+
+    (tmp_path / "18.0-19.0.log").write_text("")
+    checks = quality(Refused({}), tmp_path, [tmp_path / "18.0-19.0.log"])
+    assert (checks[5]["ok"], checks[5]["detail"]) == (None, "check_failed")
+    assert checks[7]["name"] == "Apps installed"
+    assert "check 6" in caplog.text and "a customer's value" not in caplog.text
+
+
 def test_other_runner_errors_still_raise(tmp_path):
     class Broken(FakeRunner):
         def query(self, *a, **k):
-            raise RunError("query_failed", "boom")
+            raise RunError("no_such_db", "boom")
 
     with pytest.raises(RunError):
         quality(Broken({}), tmp_path, [])
@@ -327,3 +389,66 @@ def test_check1_counts_no_vat_box_tags(tmp_path):
     r = runner_for({"account.account.tag": 1}, {"account.account.tag": 1})
     Compare(r, tmp_path).records()
     assert any("applicability IS DISTINCT FROM 'taxes'" in sql for _, sql in r.seen)
+
+
+def with_ids(model, ref, work, all_ref, all_work, extra=None):
+    """A runner where `model` has these customer's ids and these ids in all."""
+    table = model.replace(".", "_")
+
+    def ids(mine, every):
+        def answer(sql):
+            if "WHERE t.id IN (" in sql:
+                asked = {int(i) for i in sql.split("IN (")[1].split(")")[0].split(",")}
+                return [{"id": i} for i in sorted(asked & set(every))]
+            return [{"id": i} for i in mine]
+
+        return answer
+
+    r = runner_for({model: len(ref)}, {model: len(work)})
+    words = (f'SELECT t.id FROM "{table}" t',)
+    r.answers = {
+        **(extra or {}),
+        ("ref", words): ids(ref, all_ref),
+        ("work", words): ids(work, all_work),
+        **r.answers,
+    }
+    return r
+
+
+def test_check1_records_that_only_gained_an_xml_id_are_not_lost(tmp_path):
+    r = with_ids("account.journal", [1, 2], [], [1, 2], [1, 2])
+    result = Compare(r, tmp_path).records()
+    assert result["ok"] and "account.journal 2 to 0 (the same records" in result["detail"]
+
+
+def test_check1_a_record_really_gone_still_fails(tmp_path):
+    r = with_ids("account.journal", [1, 2], [], [1, 2], [1])
+    assert not Compare(r, tmp_path).records()["ok"]
+
+
+def test_check1_new_records_fail_unless_odoo_makes_them_itself(tmp_path):
+    r = with_ids("res.partner", [1], [1, 9], [1], [1, 9])
+    assert not Compare(r, tmp_path).records()["ok"]
+    r = with_ids("ir.sequence", [1], [1, 9], [1], [1, 9])
+    result = Compare(r, tmp_path).records()
+    assert result["ok"] and "ir.sequence 1 to 2 (1 made by the hop)" in result["detail"]
+
+
+@pytest.mark.parametrize("schedule_left, ok", [([], True), ([2], False)])
+def test_check1_lines_that_went_with_a_module_schedule(tmp_path, schedule_left, ok):
+    model = "resource.calendar.attendance"
+    extra = {
+        ("ref", ("AS parent",)): [{"id": 5, "parent": 2}],
+        ("work", ('FROM "resource_calendar" t',)): [{"id": i} for i in schedule_left],
+    }
+    r = with_ids(model, [4, 5], [4], [4, 5], [4], extra)
+    assert Compare(r, tmp_path).records()["ok"] is ok
+
+
+@pytest.mark.parametrize("of_warehouse, ok", [([9, 10], True), ([9], False)])
+def test_check1_new_operation_types_must_be_the_ones_the_hop_makes(tmp_path, of_warehouse, ok):
+    extra = {("work", ("xdock_type_id",)): [{"id": i} for i in of_warehouse]}
+    r = with_ids("stock.picking.type", [1], [1, 9, 10], [1], [1, 9, 10], extra)
+    result = Compare(r, tmp_path).records()
+    assert result["ok"] is ok
+    assert ("stock.picking.type 1 to 3 (2 made by the hop)" in result["detail"]) is ok

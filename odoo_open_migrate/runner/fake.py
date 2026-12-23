@@ -93,7 +93,7 @@ class FakeRunner:
         self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
     ) -> list[dict]:
         self.calls.append(("query", db, sql))
-        return [{"db": db, "rows": 0}]
+        return []  # an empty database: the quality checks have nothing to compare
 
     def reactivate(self, job_dir: Path) -> dict[str, int]:
         self.calls.append(("reactivate",))

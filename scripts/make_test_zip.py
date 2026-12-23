@@ -1,6 +1,9 @@
-"""Make a filled Odoo 18.0 Community backup zip, to try the tool with by hand.
+"""Make a filled Odoo Community backup zip, to try the tool with by hand.
 
-    python scripts/make_test_zip.py <out.zip>
+    python scripts/make_test_zip.py <out.zip> [16.0 | 17.0 | 18.0 | 19.0]
+
+18.0 is the default; 17.0 goes through two hops, 16.0 through all three; 19.0
+is for the hop to 20.0, which is off by default (docs/spikes/hop_19_20.md).
 
 Needs Docker. Odoo's demo data with sales, purchase, stock, accounting,
 project, website and l10n_nl (docs/plan.md, "The test set"), plus records of
@@ -18,15 +21,16 @@ from pathlib import Path
 from odoo_open_migrate.runner import RunError
 from odoo_open_migrate.runner.docker import DockerRunner
 
-SERIES = "18.0"
 APPS = ["sale_management", "purchase", "stock", "account", "project", "website", "l10n_nl"]
 
 CUSTOMER = """\
 from odoo import Command, fields
 
-company, today, nl = env.ref('base.demo_company_nl'), fields.Date.today(), env.ref('base.nl')
+company, today, nl = env.ref('COMPANY'), fields.Date.today(), env.ref('base.nl')
 env = env(context=dict(env.context, allowed_company_ids=company.ids))
-assert company.chart_template == 'nl', company.chart_template
+assert company.CHART, company.name
+if not env['stock.warehouse'].search([('company_id', '=', company.id)]):  # 19.0 makes none
+    env['stock.warehouse'].create({'name': 'NL', 'code': 'NL', 'company_id': company.id})
 
 def tax(kind):
     return env['account.tax'].search([('company_id', '=', company.id), ('amount', '=', 21),
@@ -37,7 +41,7 @@ def partner(name):
 
 def validate(picking):
     for move in picking.move_ids:
-        move.write({'quantity': move.product_uom_qty, 'picked': True})
+        move.write(DONE)
     picking.button_validate()
     assert picking.state == 'done', picking.state
 
@@ -47,8 +51,8 @@ def pay(move):
     assert move.payment_state in ('paid', 'in_payment'), move.payment_state
 
 customer, vendor = partner('Test Customer BV'), partner('Test Vendor BV')
-product = env['product.product'].create({'name': 'Test Widget', 'type': 'consu',
-    'is_storable': True, 'list_price': 50, 'standard_price': 30, 'invoice_policy': 'order',
+product = env['product.product'].create({'name': 'Test Widget', STORABLE,
+    'list_price': 50, 'standard_price': 30, 'invoice_policy': 'order',
     'taxes_id': [Command.set(tax('sale').ids)],
     'supplier_taxes_id': [Command.set(tax('purchase').ids)]})
 
@@ -86,23 +90,58 @@ env['website.page'].create({'name': 'Test page', 'url': '/test-page', 'type': 'q
     'arch': '<t t-name="website.test_page"><t t-call="website.layout">'
             '<div id="wrap"><h1>Test page</h1></div></t></t>'})
 env['res.users'].create({'name': 'Test Clerk', 'login': 'clerk@example.com',
-    'groups_id': [Command.set([env.ref('base.group_user').id,
+    'GROUPS': [Command.set([env.ref('base.group_user').id,
                                env.ref('sales_team.group_sale_salesman').id])]})
 env.cr.commit()
 print('OOM made', invoices.mapped('amount_total'), bill.amount_total, product.qty_available)
 """
 
+# What the script calls by another name per version.
+WORDS = {
+    "16.0": {
+        "COMPANY": "l10n_nl.demo_company_nl",
+        "CHART": "chart_template_id",
+        "STORABLE": "'detailed_type': 'product'",
+        "DONE": "{'quantity_done': move.product_uom_qty}",
+        "GROUPS": "groups_id",
+    },
+    "17.0": {
+        "COMPANY": "l10n_nl.demo_company_nl",
+        "CHART": "chart_template == 'nl'",
+        "STORABLE": "'detailed_type': 'product'",
+        "DONE": "{'quantity': move.product_uom_qty, 'picked': True}",
+        "GROUPS": "groups_id",
+    },
+    "18.0": {
+        "COMPANY": "base.demo_company_nl",
+        "CHART": "chart_template == 'nl'",
+        "STORABLE": "'type': 'consu', 'is_storable': True",
+        "DONE": "{'quantity': move.product_uom_qty, 'picked': True}",
+        "GROUPS": "groups_id",
+    },
+    "19.0": {
+        "COMPANY": "base.demo_company_nl",
+        "CHART": "chart_template == 'nl'",
+        "STORABLE": "'type': 'consu', 'is_storable': True",
+        "DONE": "{'quantity': move.product_uom_qty, 'picked': True}",
+        "GROUPS": "group_ids",
+    },
+}
 
-def main(out: Path) -> None:
+
+def main(out: Path, series: str) -> None:
+    script = CUSTOMER
+    for word, value in WORDS[series].items():
+        script = script.replace(word, value)
     runner = DockerRunner()
     with tempfile.TemporaryDirectory() as tmp:
         job = Path(tmp) / f"testzip{secrets.token_hex(3)}"
         job.mkdir()
         try:
-            runner.make_demo(job, SERIES, APPS, CUSTOMER)
-            runner.pack(job, out, SERIES)
+            runner.make_demo(job, series, APPS, script)
+            runner.pack(job, out, series)
         except RunError as exc:
-            logs = sorted(job.rglob(f"demo-{SERIES}.log"))
+            logs = sorted(job.rglob(f"demo-{series}.log"))
             sys.exit(f"{exc}\n{logs[0].read_text()[-3000:] if logs else ''}")
         finally:
             runner.cleanup(job)
@@ -110,6 +149,6 @@ def main(out: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], *([s] for s in WORDS)):
         sys.exit(__doc__)
-    main(Path(sys.argv[1]).resolve())
+    main(Path(sys.argv[1]).resolve(), (sys.argv[2:] or ["18.0"])[0])

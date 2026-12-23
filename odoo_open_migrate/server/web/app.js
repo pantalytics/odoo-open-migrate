@@ -372,7 +372,7 @@ window.addEventListener("beforeunload", (e) => { if (ui.upload) { e.preventDefau
 
 async function account() {
   const me = await fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!me || me.mode !== "oidc") return;
+  if (!me || me.mode === "local") return;
   const out = h("form", { class: "account", method: "post", action: "/auth/logout" },
     me.email ? h("span", { class: "who" }, me.email) : null,
     h("button", { type: "submit", class: "btn btn-ghost btn-sm" }, "Sign out"));
@@ -396,6 +396,7 @@ document.querySelector(".top .home").addEventListener("click", (e) => {
     pushNext = true;
   }
   fetch("/api/health").then((r) => r.json()).then((d) => {
+    sourceLine(d.source_url);
     ui.support = d.support_url || null; ui.bucket = d.bucket === true;
     if (ui.job || ui.bucket) render();
   }).catch(() => {});

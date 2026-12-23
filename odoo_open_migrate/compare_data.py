@@ -25,6 +25,12 @@ TECHNICAL = {
     "res.users.log",
 }
 
+_NOT_ON_A_MODULES_RECORD = (
+    "NOT EXISTS (SELECT 1 FROM mail_message mm JOIN ir_model_data md "
+    "ON md.model = mm.model AND md.res_id = mm.res_id JOIN ir_module_module mo "
+    "ON mo.name = md.module WHERE mm.id = t.mail_message_id)"
+)
+
 # Of these models only some rows are the customer's (SQL on the row `t`); the rest
 # comes with a localization (docs/spikes/tax_tags_19.md).
 ONLY = {
@@ -36,12 +42,95 @@ ONLY = {
         "ON rm.name = rd.module WHERE rd.model = 'account.report.line' "
         "AND rd.res_id = t.report_line_id)"
     ),
+    # Mails about a record of a module go with it, like the chatter they belong to.
+    "mail.mail": _NOT_ON_A_MODULES_RECORD,
+    "mail.notification": _NOT_ON_A_MODULES_RECORD,
 }
 
 # Rows OpenUpgrade adds itself: more of them, by exactly that many, is explained.
 ADDED = {
     # website 19.0 end-migration: the footer colour, one file per website that had none.
     "ir.asset": "t.path LIKE '/\\_custom/%/user\\_color\\_palette.scss'",
+}
+
+# Rows a hop makes itself: new ones are no loss and no duplicate of something the customer
+# entered. The value is SQL on the row `t` in the target that every new one must meet
+# ("true": any): a row that is not of that kind still fails check 1. A column of an app
+# that may be absent is read through to_jsonb, which gives null instead of an error.
+HOP_MAKES = {
+    "ir.sequence": "true",  # the numbering of a warehouse's new operation types
+    "account.payment.term.line": "true",  # the line a payment term without lines gets
+    "uom.uom": "true",  # 19.0: a unit of measure per packaging
+    "mail.message": "true",  # lines in the chatter of what a hop changes
+    # sale_management 19.0 post-migration: a template's options and the section above them.
+    "sale.order.template.line": (
+        "(to_jsonb(t)->>'openupgrade_legacy_19_0_option_id' IS NOT NULL OR "
+        "(t.display_type = 'line_section' AND to_jsonb(t)->>'is_optional' = 'true'))"
+    ),
+    # stock 18.0 post-migration: quality control, storage and cross dock, per warehouse.
+    "stock.picking.type": (
+        "EXISTS (SELECT 1 FROM stock_warehouse w WHERE t.id::text IN (to_jsonb(w)->>'qc_type_id', "
+        "to_jsonb(w)->>'store_type_id', to_jsonb(w)->>'xdock_type_id'))"
+    ),
+    # repair 18.0 post-migration: the MTO rule for repair parts, one per warehouse.
+    "stock.rule": (
+        "EXISTS (SELECT 1 FROM stock_warehouse w "
+        "WHERE t.id::text = to_jsonb(w)->>'repair_mto_pull_id')"
+    ),
+    # The administrator joins a channel that a module made.
+    "discuss.channel.member": (
+        "EXISTS (SELECT 1 FROM ir_model_data cd JOIN ir_module_module cm ON cm.name = cd.module "
+        "WHERE cd.model = 'discuss.channel' AND cd.res_id = t.channel_id)"
+    ),
+}
+
+# Lines that go when a hop removes the record they belong to, and that record came with
+# a module: 17.0 drops the 35 and 38 hour schedules where nothing refers to them.
+PARENTS = {
+    "resource.calendar.attendance": ("resource.calendar", "calendar_id"),
+    "ir.actions.server.history": ("ir.actions.server", "action_id"),
+}
+
+# Lines Odoo makes itself with a record of a module: the versions of the code of a
+# server action. The same line on a record of the customer's stays a difference.
+MADE_WITH_PARENT = {"ir.actions.server.history"}
+
+# Rows a hop takes out because the target has no such thing, and keeps in a table of its
+# own: model to that table and what the rows are (SQL on its row `t`). 20.0 has no lunch
+# lines and no titles for the two weeks (openupgrade_20, resource pre-migration).
+KEPT_ASIDE = {
+    "resource.calendar.attendance": (
+        "openupgrade_legacy_20_0_resource_calendar_attendance",
+        "t.day_period = 'lunch' OR t.display_type IS NOT NULL",
+    ),
+}
+
+# Rows a hop makes of something else: model to what of, and which rows those are (SQL on
+# the target's row `t`; through to_jsonb, as an older target has no such column).
+# 19.0 to 20.0, by the scripts in openupgrade_20.
+_SCRAP = "(to_jsonb({0}) ->> 'is_scrap')::bool AND to_jsonb({0}) ->> 'scrap_id' IS NOT NULL"
+MADE_OF = {
+    "account.account": (
+        "account.group",
+        "NOT t.active AND t.id IN "
+        "(SELECT (to_jsonb(c) ->> 'parent_id')::int FROM account_account c)",
+    ),
+    "payment.method": (
+        "payment.method, one per provider",
+        "to_jsonb(t) ->> 'provider_id' IS NOT NULL AND EXISTS "
+        "(SELECT 1 FROM payment_method o WHERE o.code = t.code AND o.id <> t.id)",
+    ),
+    "resource.calendar": (
+        "resources without one",
+        "to_jsonb(t) ->> 'calendar_type' = 'undefined' AND t.id IN "
+        "(SELECT calendar_id FROM resource_resource) "
+        "AND NOT EXISTS (SELECT 1 FROM resource_calendar_attendance a WHERE a.calendar_id = t.id)",
+    ),
+    "stock.move": ("draft stock.scrap", _SCRAP.format("t")),
+    "stock.move.line": (
+        "draft stock.scrap",
+        f"t.move_id IN (SELECT m.id FROM stock_move m WHERE {_SCRAP.format('m')})",
+    ),
 }
 
 # Models that a hop renames or merges into another, from OCA/OpenUpgrade's
@@ -86,6 +175,8 @@ MOVES = {
     "hr.candidate.skill": "hr.applicant.skill",
     "sale.order.option": "sale.order.line",  # script: sale_management post-migration
     "sale.order.template.option": "sale.order.template.line",  # script, as above
+    # 19.0 to 20.0, by a script in openupgrade_20
+    "website.base.unit": "product.base.unit",
 }
 
 # Moves that carry only some of the source's rows, so the destination's count

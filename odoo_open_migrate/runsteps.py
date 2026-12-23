@@ -20,8 +20,11 @@ spent waiting for a person in `needs_fix` does not count. Past it the run
 stops with `too_long`, checked before and after every hop.
 """
 
+import hashlib
+import logging
 import threading
 import time
+import traceback
 from pathlib import Path
 
 from . import compare as compare_mod
@@ -52,6 +55,8 @@ RETRYABLE = frozenset(
 RESUME = {"snapshot": "snapshot", "hop": "rollback", "finish": "finish"}
 TOO_LONG = "The upgrade ran longer than 8 hours, the most one job may take."
 KEEP_STATES = ("running", "needs_fix")  # the states whose containers a sweep leaves alone
+
+log = logging.getLogger(__name__)
 
 
 class RunSteps:
@@ -161,6 +166,12 @@ class RunSteps:
             except RunError as exc:
                 self._fail(job_id, exc.reason, exc.detail, at["step"])
             except Exception as exc:  # the thread must never leave a job running
+                at_code = traceback.extract_tb(exc.__traceback__)[-1]
+                # Where, never the message: it can hold a value from the backup.
+                log.error(
+                    "job %s: %s at %s:%s",
+                    *(job_id, type(exc).__name__, Path(at_code.filename).name, at_code.lineno),
+                )
                 self._fail(
                     job_id,
                     "worker_error",
@@ -182,7 +193,11 @@ class RunSteps:
             raise RunError("too_long", TOO_LONG)
 
     def _addons(self, job: Job) -> list[Path]:
-        """The code folder of every app that has its code. A found app without one stops."""
+        """The code folder of every app that has its code. A found app without one stops.
+
+        For the last hop only: the code is for the target version, and Odoo 18 refuses to
+        load a module that says 19.0. On the hops before, its app waits as `to upgrade`.
+        """
         code = self.job_dir(job.id) / "code"
         paths = []
         for app in job.apps:
@@ -232,13 +247,13 @@ class RunSteps:
                 at["step"] = "snapshot"
                 self.runner.snapshot(job_dir, n)
             at["step"] = "hop"
-            recipe = self.store.recipe(job_id)
+            recipe, addons = self.store.recipe(job_id), self._addons(job)
             result = self.runner.hop(
                 job_dir,
                 tuple(label.split(" to ")),
                 recipe.for_hop(label, "pre"),
                 recipe.for_hop(label, "post"),
-                self._addons(job),
+                addons if label == job.hops[-1] else [],
                 job.mode == "test",
             )
             with self.lock(job_id):
@@ -298,10 +313,17 @@ class RunSteps:
         # what was on in the backup, a test result stays neutralized.
         test = job.mode == "test"
         back_on = None if test else self.runner.reactivate(job_dir)
-        self.runner.pack(job_dir, job_dir / "result.zip", job.target)
+        result = job_dir / "result.zip"
+        self.runner.pack(job_dir, result, job.target)
+        with result.open("rb") as fh:
+            packed = {
+                "size": result.stat().st_size,
+                "sha256": hashlib.file_digest(fh, "sha256").hexdigest(),
+            }
         with self.lock(job_id):
             job = self.store.get(job_id)
             job.report["checks"] = checks
+            job.report["result"] = packed
             job.report["schedules"] = {
                 "off_during_run": True,
                 "in_result": "off" if test else "as_in_backup",

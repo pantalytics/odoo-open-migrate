@@ -132,20 +132,28 @@ bind-mount them), else `mount_mismatch` (exit 2). As a container:
 [docs/deploy.md](docs/deploy.md), with the rest of the settings
 (`OOM_CACHE_DIR`, `OOM_IMAGE_PREFIX`, `OOM_AI_CAP_EUR`,
 `OOM_TRUSTED_PROXIES`, `OOM_JOB_MEMORY`, `OOM_JOB_CPUS`, `OOM_SUPPORT_URL`,
-and `OOM_UPLOAD_S3_*` for uploads through a bucket;
+`OOM_SOURCE_URL`, and `OOM_UPLOAD_S3_*` for uploads through a bucket;
 a value that does not fit is refused with its
 reason, exit 2).
 
-**Auth.** Identity is OpenID Connect, chosen once at startup, with no
-fallback between the two modes:
+**Auth.** Identity is OpenID Connect or, for a self-hoster, one shared
+password, chosen once at startup, with no fallback between the modes:
 
 - **OIDC**, when `OOM_OIDC_ISSUER` is set. The code is generic OIDC;
   Pantalytics points it at its Zitadel, so a person signs in with the same
   account as Odoo MCP Pro. The screens at `/` and every `/api` route want a
   session or a bearer token, `/mcp` wants a bearer token. Open:
   `GET /api/health`, `GET /version`, `/auth/*` and `GET /.well-known/oauth-protected-resource`
-  (RFC 9728: this resource and its authorization server, for MCP clients).
-- **Local**, without `OOM_OIDC_ISSUER`: no sign-in, every job is owned by
+  (RFC 9728: this resource and its authorization server, for MCP clients),
+  and `/api/links/*`, where the signed link itself is the permission
+  ("Signed links").
+- **Password**, when `OOM_PASSWORD` or `OOM_PASSWORD_FILE` is set: the same
+  routes are closed and open as with OIDC, the session comes from the one
+  password and the bearer token is `OOM_API_TOKEN` ("With one password",
+  below). The files of the sign-in page are open too (`/app.css`, `/ui.js`,
+  `/signin.js`, `/logo.png`, the font); there is no protected-resource
+  metadata (404). Beside any `OOM_OIDC_*` it is `two_sign_ins` (exit 2).
+- **Local**, without either: no sign-in, every job is owned by
   `local`, and `serve` refuses to listen on anything but a loopback address
   (`no_token`, exit 2).
 
@@ -158,10 +166,34 @@ fallback between the two modes:
 | `OOM_OIDC_AUDIENCE` | A value the introspected token's `aud` must hold; for Zitadel, the project's id. Required with OIDC: without it a token the issuer made for any of its apps would do |
 | `OOM_OIDC_ALLOWED_ORGS` | Optional: comma-separated organisation ids. Only people whose organisation is listed get in, `403 not_allowed` otherwise; unset, everyone the issuer signs in may in. Read from `urn:zitadel:iam:user:resourceowner:id` in the ID token (the login asks for scope `urn:zitadel:iam:user:resourceowner`), else userinfo (discovery must then name a `userinfo_endpoint`), and in every introspection answer |
 
+*With one password.* Everyone who signs in is the same person, `local`, so a
+jobs folder used in local mode keeps its jobs; everyone sees all jobs.
+
+| Variable | What |
+|---|---|
+| `OOM_PASSWORD` | 12 to 1024 characters (`bad_password`) |
+| `OOM_PASSWORD_FILE` | Or a file that holds it; a line end at the end does not count. `bad_password_file` when it cannot be read, `two_passwords` when both are set |
+| `OOM_BASE_URL` | As with OIDC, needed (`password_incomplete`, `not_https`) |
+| `OOM_SESSION_SECRET` | Optional, at least 32 characters. Unset: random per process, so a restart ends the sessions and the signed links |
+| `OOM_API_TOKEN` | Optional: the static bearer token for `/api` and `/mcp`, 32 to 1024 ASCII characters without spaces, not the password (`bad_api_token`). Unset: no bearer token gets in. Without a password it is `password_incomplete` |
+
+`GET /auth/login?next=<path>` is the sign-in page. `POST /auth/login` with
+`{"password", "next"}` answers `{"next"}` (a path on this site only) and sets
+`oom_session` as below, with a key that holds the password too, so a new
+password ends every session. Refused: `401 wrong_password`, `403 bad_origin`
+(an `Origin` other than the base URL's), `422 bad_request`, and
+`429 too_many_tries` with `Retry-After` after 5 wrong ones from one address
+(an IPv6 /64 counts as one) or 100 from everyone in 15 minutes, for the right
+password too. The address is the proxy's unless `OOM_TRUSTED_PROXIES` names it.
+`POST /auth/logout` clears the session and goes to the sign-in page. Signing
+out clears that browser's cookie only; a restart (without
+`OOM_SESSION_SECRET`) or a new password ends all of them. A `401` on the API
+or MCP carries `WWW-Authenticate: Bearer`.
+
 `OOM_OIDC_ISSUER` without the other five is `oidc_incomplete` (exit 2),
 never local mode.
 
-*Browser.* Without a session, a page request is sent to
+*Browser, with OIDC.* Without a session, a page request is sent to
 `/auth/login?next=<path>`, which redirects to the issuer (Authorization Code
 with PKCE S256, scope `openid email profile`). The state, the nonce and the
 verifier go in a signed cookie `oom_login` (ten minutes, path `/auth`); the
@@ -169,7 +201,7 @@ server keeps no state. `/auth/callback` swaps the code and checks the ID
 token: RS256 against the issuer's JWKS (fetched again once for an unknown
 key id), `iss`, `aud` (and `azp` when there are several), `exp`, `nonce`.
 Then it sets `oom_session`: a signed cookie with `sub`, `email` and `name`,
-HttpOnly, Secure (unless the base URL is loopback), SameSite=Lax, eight
+HttpOnly, Secure (when the base URL is https), SameSite=Lax, eight
 hours, and goes back to `next` (a path on this site only). A refused sign-in
 is a page with the reason: `login_expired`, `idp_refused`, `bad_state`,
 `no_code`, `token_exchange_failed`, `bad_id_token`, and `not_allowed`
@@ -180,7 +212,7 @@ has one) with `post_logout_redirect_uri=<base>/`. A cookie-signed request
 that changes something and carries an `Origin` other than the base URL's is
 `403 bad_origin`.
 
-*API and MCP.* `Authorization: Bearer <access token>` from the same issuer,
+*API and MCP, with OIDC.* `Authorization: Bearer <access token>` from the same issuer,
 checked by token introspection (RFC 7662) with the client's credentials:
 `active` must be `true`, and `iss`, `exp` and `aud` (holding
 `OOM_OIDC_AUDIENCE`) must fit; with `OOM_OIDC_ALLOWED_ORGS` the
@@ -192,7 +224,7 @@ an issuer that does not answer is `503 idp_unreachable`.
 *Whose job.* A job belongs to the `sub` that uploaded it (`owner` on the
 job). Every job route and every `migrate_*` tool sees only the caller's own
 jobs; another person's job is `404 no_job`, the same answer as for a job
-that is not there. `GET /api/me` says who is signed in. A person has at
+that is not there. `GET /api/me` says who is signed in, and how (`mode`: `oidc`, `password`, `local`). A person has at
 most 3 jobs that are not `done` or `failed` (uploads still coming in
 count); a fourth upload is `409 too_many_jobs` until one finishes or is
 removed (`DELETE /api/jobs/{id}`).
@@ -205,7 +237,9 @@ goes in the same project as Odoo MCP Pro's apps, so that the access tokens
 MCP Pro's clients get are ones this client may introspect.
 
 **Errors** are JSON `{"reason": "<fixed word>", "detail": "<sentence>"}` with
-a 4xx or 5xx status: 401 `unauthorized`, 401 or 403 `upload_refused`, 404
+a 4xx or 5xx status: 401 `unauthorized`, 401 or 403 `upload_refused`, 403
+`bad_link` (a signed link that is changed, expired or of the other kind),
+405 `method_not_allowed` (on `/api/links/*`), 404
 `no_job` / `no_such_app` / `no_such_fix` / `no_log` / `no_bucket` /
 `no_upload`, 409 `wrong_state` (the job is not in a state that
 takes the call; a query while the job is `running` too) / `no_ai_key` /
@@ -215,7 +249,8 @@ is stale) / `fix_not_pending` (the fix was already approved) / `other_hop`
 (approve, retry or a chat while the AI is still looking, `report.agent.busy`,
 or answering another chat, `report.agent.chatting`) /
 `not_retryable` (retry on a failure a retry cannot cure) / `too_many_jobs`
-/ `busy` (`migrate_upload` by link while two downloads run), 403
+/ `busy` (`migrate_upload` by link while two downloads run) / `link_used`
+(an upload link takes one upload), 403
 `not_allowed`, 422 for a body
 that does not fit (`bad_request`, also a multipart body that is broken, has
 a part header past 8 headers or 4096 bytes, or broke off before its
@@ -298,7 +333,7 @@ gVisor) stays the boundary; this gate is in front of it.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true, "bucket": false, "support_url": null}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set; `bucket`: uploads go through the bucket (`OOM_UPLOAD_S3_*` set, see "Uploads through a bucket"), and the screen shows the bucket's drop zone instead of the multipart form; `support_url`: `OOM_SUPPORT_URL`, where the screens send a person for help (null: no link) |
+| `GET /api/health` | | `{"ok": true, "version": "0.1.0", "docker": true, "ai": true, "bucket": false, "support_url": null, "source_url": "https://..."}`, no auth. `docker`: the runner is Docker and it answers (false with `--fake`); `ai`: an AI key is set; `bucket`: uploads go through the bucket (`OOM_UPLOAD_S3_*` set, see "Uploads through a bucket"), and the screen shows the bucket's drop zone instead of the multipart form; `support_url`: `OOM_SUPPORT_URL`, where the screens send a person for help (null: no link); `source_url`: `OOM_SOURCE_URL`, where this version's source is, the link at the bottom of every screen |
 | `GET /version` | | `{"version": "0.1.0", "commit": "<40 hex>"}`, no auth: the commit the image was built from (build arg `GIT_SHA`), `null` without it |
 | `GET /api/me` | | `{"mode": "oidc" or "local", "sub", "email", "name"}` |
 | `GET /api/jobs` | | `{"jobs": [...]}`: the caller's own jobs, newest first |
@@ -319,6 +354,9 @@ gVisor) stays the boundary; this gate is in front of it.
 | `GET /api/jobs/{id}/report` | | `{"job", "state", "error", "report"}` |
 | `GET /api/jobs/{id}/log?hop=16.0 to 17.0&lines=200` | | `text/plain`: the last lines (at most 2000) of a hop's log (default: the hop the job is at), quoted values taken out line by line; `no_log` when there is none |
 | `GET /api/jobs/{id}/result` | | the upgraded zip (`<name>-odoo19.zip`), once `done` |
+| `POST /api/jobs/{id}/handover` | | a signed link to the upgraded zip, for the program that builds a server from it ("Signed links"); only the job's owner, only once `done` (`409 wrong_state`) |
+| `PUT /api/links/upload/{token}` | the backup zip itself, no multipart | `201`, "Signed links" |
+| `GET /api/links/result/{token}` | | the upgraded zip, "Signed links" |
 
 The job, as `GET /api/jobs/{id}` answers it:
 
@@ -330,7 +368,7 @@ The job, as `GET /api/jobs/{id}` answers it:
   "hops": ["16.0 to 17.0", "17.0 to 18.0", "18.0 to 19.0"],
   "hop": "17.0 to 18.0", "done_hops": ["16.0 to 17.0"], "step": [2, 3],
   "apps": [{"module": "x_custom_quote", "kind": "other", "state": "found",
-            "source": "https://github.com/o/r@19.0", "version": "19.0", "detail": ""}],
+            "source": "https://github.com/o/r@19.0", "version": "19.0", "detail": "", "was": ""}],
   "error": {"reason": "hop_failed", "detail": "<the error in a few words>",
             "hop": "17.0 to 18.0", "log_tail": "<last lines of the hop's log>"},
   "tries": {"17.0 to 18.0": 0},
@@ -338,6 +376,7 @@ The job, as `GET /api/jobs/{id}` answers it:
              "agent": {"busy": false, "calls": [{"tool": "query", "sql": "SELECT ...", "is_error": false}]},
              "approvals": [{"fix": "a1b2c3d4", "door": "screen", "sub": "<sub>", "at": "<iso time>"}],
              "check": {"ok": true, "checked_at": "<iso time>"},
+             "result": {"size": 734003200, "sha256": "<64 hex>"},
              "run_seconds": 1624.8, "checks": [{"n": 7, "name": "...", "ok": true, "detail": ""}]},
   "chat": [{"role": "person", "text": "..."}, {"role": "ai", "text": "..."}],
   "proposal": {"id": "a1b2c3d4", "hop": "17.0 to 18.0", "when": "pre", "kind": "sql",
@@ -348,6 +387,9 @@ The job, as `GET /api/jobs/{id}` answers it:
 }
 ```
 
+`apps[].was` is the app's name in the backup when a hop renames it
+(`spreadsheet_dashboard_purchase` is OCA's `spreadsheet_dashboard_purchase_oca`
+from 18.0 on); `module` is then the new name, the one its code must have.
 `proposal` is the newest fix not yet approved for the hop the job stopped
 at. `report.agent.busy` is true while the AI is still looking; on a failed
 look it has `reason` and `detail` (`ai_cap`, `ai_steps`, `ai_refused`,
@@ -359,7 +401,7 @@ nothing else can spend it; both go once the AI answered, and `ai_cost_eur`
 keeps what it really cost.
 `report.agent.calls` logs every tool call the AI made (`tool`, the `sql`
 or `hop`, `is_error`; never the rows).
-`report.hops[].own_steps` names our own standard steps this job runs after
+`report.hops[].own_steps` names our own standard steps this job runs around
 OpenUpgrade on that hop (docs/deviations.md); a `skip` fix leaves one out for this job.
 `report.approvals` says who said yes to which fix: `door` is `screen` (a
 session, or local use), `api` (a bearer token) or `mcp`, `sub` the person.
@@ -370,7 +412,97 @@ result zip, containers, volumes) at startup and then every hour; a job
 `running` or being checked at that moment waits for the next round.
 `retryable` is true on a `failed` job that `retry` takes. `checks` is the
 quality test (docs/plan.md section 5); `ok: null` means not run
-(`detail` "not run in v1") or not finished (`detail` `check_timeout`).
+(`detail` "not run in v1") or not finished
+(`detail` `check_timeout`, or `check_failed` when its query stopped on an error).
+
+### Signed links
+
+Two links that carry their own permission: no bearer, no cookie, whoever
+holds the link may use it. The token is a payload with an expiry and its
+HMAC-SHA256, signed with a key derived from `OOM_SESSION_SECRET` (random per
+process in local mode), a different key per kind: an upload link is no
+result link, and neither is a session. The base is `OOM_BASE_URL`, never a
+request header (in local mode the address the caller used). Every answer
+under `/api/links/`, and the handover's, has `Cache-Control: no-store`. This
+server's own access log shows `/api/links/upload/<token>`, never the token;
+a proxy in front logs what it is told to (docs/deploy.md).
+
+**Upload link**, from the MCP tool `migrate_upload_link`: for a backup on
+the person's own computer. The person sends the file; it never goes through
+the AI. The tool answers:
+
+```json
+{
+  "upload_url": "https://migrate.example.com/api/links/upload/<token>",
+  "page_url": "https://migrate.example.com/",
+  "curl": "curl --globoff -T backup.zip https://migrate.example.com/api/links/upload/<token>",
+  "expires_at": "<iso time>",
+  "afterwards": "<what the person does, which of the two ways, and what comes next>"
+}
+```
+
+`PUT` with the zip as the body (`curl -T`), with a `Content-Length` or
+chunked. The link is for that person only, must be started within 15
+minutes and takes one upload: it is used up once the server starts to take
+the bytes, also when the upload then breaks off or the zip is refused
+(`409 link_used`; ask for a new link). What is refused before that
+(`too_many_jobs`, `no_disk`, a `Content-Length` over the cap) leaves it
+usable. A restart of the server ends every upload link (`bad_link`), so a
+used one never works again. From there it is `POST /api/jobs`: the 10 GiB
+cap while it streams, the same refusals, the check in the background, the
+job owned by that person. The answer is `201`:
+
+```json
+{"job": "3f9a0c1b2d4e", "state": "uploaded", "checking": true, "error": null,
+ "next": "<one sentence: what to do now>"}
+```
+
+`state` is `failed`, with `error`, for a backup v1 does not upgrade.
+
+The PUT always goes through this server, with a bucket too: one plain `curl`
+cannot send more than 5 GiB to a bucket nor hold it to a cap, and would need
+a second call to make the job. So it needs a proxy that lets the body
+through: a reverse proxy or CDN with a body limit refuses a larger file
+itself (usually `413`, not in our JSON). This server cannot see that limit;
+the tool says so and points to `page_url`, the upload screen, which with a
+bucket sends the file in parts past the proxy. Without a bucket the screen
+meets the same limit.
+
+**Handover link**, from `POST /api/jobs/{id}/handover` or
+`migrate_handover`: for the program that fills a new Odoo server with the
+result. It answers:
+
+```json
+{
+  "url": "https://migrate.example.com/api/links/result/<token>",
+  "filename": "acme-odoo19.zip",
+  "size": 734003200,
+  "sha256": "<64 hex, or null>",
+  "version": "19.0",
+  "edition": "community",
+  "apps": [{"module": "x_custom_quote", "kind": "other", "version": "19.0.1.0",
+            "source": "https://github.com/o/r@19.0"}],
+  "expires_at": "<iso time>"
+}
+```
+
+`GET url` streams exactly that job's result zip, and nothing else. It is
+valid 2 hours and **not** single use: building a server takes a while and a
+download may be tried again (`Range` works). Every other method is `405`.
+It dies earlier when the job is removed (`404 no_job`), by hand or at its
+`delete_at`; `expires_at` is the earlier of the two. A download that already
+runs is finished. `sha256` is made when the zip is packed (`report.result`,
+`{"size", "sha256"}`); `null` for a job from before that. `apps` are the
+apps not from Odoo that are in the database: the new server needs their
+code. The zip holds the whole database, so the link is a secret: fetch it,
+do not show or store it.
+
+*Platform change that follows.* The platform (`odoo-mcp-pro-admin`) calls
+`migrate_handover` (or the route) with the member's own bearer when the
+member asks for a server from a job, fetches `url` server side, compares
+`size` and `sha256`, and never logs the link. `migrate_upload_link` and
+`migrate_handover` need nothing else where it forwards every `migrate_*`
+tool; where it keeps a list of them, both join it.
 
 ### Uploads through a bucket
 
@@ -430,6 +562,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | Tool | Arguments | Does |
 |---|---|---|
 | `migrate_upload` | `url` (a public https link the worker can GET) or `data_base64` (at most 64 MiB of text, else `too_big`: send a url); `filename` | `POST /api/jobs`. The link's host must resolve to public addresses only (no private, loopback, link-local or reserved address), checked again on each redirect (at most 3), else `bad_url`; any other failure to download is `fetch_failed`; over 10 GiB is `too_big`. At most 2 downloads by link at a time on a worker, a third is `busy` (try again in a few minutes); `too_many_jobs` as for the route |
+| `migrate_upload_link` | `filename` (default `backup.zip`) | a link and a `curl` line with which the person sends a backup from their own computer ("Signed links"); `too_many_jobs` as for the route |
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
@@ -440,6 +573,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`/`skip`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
 | `migrate_approve_fix` | `job`, `fix_id` | `.../fixes/{fix}/approve`, only after the person said yes; recorded with `door: mcp` |
 | `migrate_report` | `job` | `.../report`, the same `{job, state, error, report}` |
+| `migrate_handover` | `job` | `.../handover`, the same answer and refusals |
 | `migrate_delete` | `job` | `DELETE /api/jobs/{id}`, the same answer and refusals |
 
 ## Worker HTTP API for the platform (planned)
@@ -544,6 +678,13 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-22, signed links: the MCP tools `migrate_upload_link` and
+  `migrate_handover`, the routes `POST /api/jobs/{id}/handover`,
+  `PUT /api/links/upload/{token}` and `GET /api/links/result/{token}`, the
+  reasons `bad_link`, `link_used` and `method_not_allowed`, and
+  `report.result`. The platform change that follows is under "Signed
+  links": it fetches the handover link to fill a new server.
 
 - 2026-12-22, jobs expire: every job, whatever its state, is removed 7 days
   after it was last touched (not while running or being checked); the job

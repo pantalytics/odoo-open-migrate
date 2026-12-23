@@ -111,6 +111,8 @@ def test_mcp_lists_the_tools(pipeline):
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert names == {
         "migrate_upload",
+        "migrate_upload_link",
+        "migrate_handover",
         "migrate_status",
         "migrate_set_target",
         "migrate_add_code",

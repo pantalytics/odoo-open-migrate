@@ -97,6 +97,13 @@ function announce(text) {
   liveTimer = setTimeout(() => { live.textContent = text; }, 50);
 }
 
+// -- the bottom line: the licence and where the source is (AGPL-3.0, section 13) --------
+
+function sourceLine(url) {
+  document.body.append(h("footer", { class: "foot" }, "Open source, AGPL-3.0. ",
+    h("a", { href: url, target: "_blank", rel: "noopener" }, "Source code")));
+}
+
 // -- buttons ----------------------------------------------------------------------
 
 // `id` keeps focus on the same button across renders. A disabled button stays focusable

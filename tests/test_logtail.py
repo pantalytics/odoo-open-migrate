@@ -87,3 +87,54 @@ def test_tail_reads_backwards(tmp_path, monkeypatch):
     small = tmp_path / "small.log"
     small.write_text("a\nb")
     assert logtail.tail(small, 10) == ["a", "b"]
+
+
+REFUSED = """2026-12-22 12:00:00,000 1 ERROR work odoo.sql_db: bad query: \
+DELETE FROM "res_partner" WHERE id IN (31)
+ERROR: update or delete on table "res_partner" violates foreign key constraint "x" on table "y"
+DETAIL:  Key (id)=(31) is still referenced from table "y".
+"""
+KEPT = (
+    "2026-12-22 12:00:00,001 1 WARNING work odoo.addons.openupgrade_framework: Could not delete "
+    "obsolete record with ids [31] of model res.partner: update or delete on table\n"
+)
+
+
+def _scan(tmp_path, text):
+    log = tmp_path / "16.0-17.0.log"
+    log.write_text(text)
+    return logtail.scan(log)
+
+
+def test_an_obsolete_record_openupgrade_kept_is_no_error(tmp_path):
+    errors, warnings, first, _own, kept = _scan(tmp_path, REFUSED + KEPT)
+    assert (errors, warnings, first, kept) == (0, 1, [], 1)
+    as_bytes = REFUSED.replace("DELETE", "b'DELETE").replace("(31)\n", "(31)'\n")
+    assert "b'DELETE" in as_bytes
+    assert _scan(tmp_path, as_bytes + KEPT)[::4] == (0, 1)
+
+
+def test_a_refused_delete_without_that_word_stays_an_error(tmp_path):
+    other = KEPT.replace("[31]", "[32]")
+    model = KEPT.replace("res.partner:", "res.users:")
+    for text in (REFUSED, REFUSED + other, REFUSED + model, REFUSED + REFUSED + other):
+        errors, _warnings, first, _own, kept = _scan(tmp_path, text)
+        assert errors == text.count(" ERROR ") == len(first) and kept == 0
+    errors, _warnings, _first, _own, kept = _scan(tmp_path, REFUSED + REFUSED + KEPT)
+    assert (errors, kept) == (1, 1)
+
+
+def test_a_company_without_a_chart_is_no_error_an_unknown_chart_is(tmp_path):
+    row = "2026-12-22 13:00:00,000 1 ERROR work OpenUpgrade: chart template %s unknown (x)\n"
+    assert _scan(tmp_path, row % "False")[:2] == (0, 1)
+    assert _scan(tmp_path, row % "nl")[:2] == (1, 0)
+
+
+def test_an_app_that_waits_for_its_code_is_an_error_after_the_last_hop_only(tmp_path):
+    log = tmp_path / "17.0-18.0.log"
+    log.write_text(
+        "2026-12-22 13:00:00,000 1 ERROR work odoo.modules.loading: Some modules have "
+        "inconsistent states, some dependencies may be missing: ['x_app']\n"
+    )
+    assert logtail.scan(log, last=False)[:2] == (0, 1)
+    assert logtail.scan(log)[:2] == (1, 0)

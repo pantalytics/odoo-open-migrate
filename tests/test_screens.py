@@ -63,10 +63,12 @@ def test_a_check_that_did_not_finish_is_not_a_check_that_was_not_run():
     checks = [
         {"n": 1, "name": "Trial balance", "ok": True, "detail": ""},
         {"n": 6, "name": "Users", "ok": None, "detail": "check_timeout"},
+        {"n": 7, "name": "Stock", "ok": None, "detail": "check_failed"},
         {"n": 9, "name": "Every view renders", "ok": None, "detail": "not run in v1"},
     ]
     shown = render(job(state="done", report={"checks": checks}))[0]["text"]
-    assert "1 of 3 checks passed, 1 not finished, 1 not run" in shown
+    assert "1 of 4 checks passed, 2 not finished, 1 not run" in shown
+    assert "Stopped on an error, so this was not compared" in shown
     assert "Took too long to finish" in shown and "Not finished" in shown
     assert "not run in v1" not in shown.lower()
 

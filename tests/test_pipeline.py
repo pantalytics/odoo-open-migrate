@@ -10,7 +10,7 @@ import odoo_open_migrate.hops as hops_mod
 import odoo_open_migrate.pipeline as pipeline_mod
 import odoo_open_migrate.runsteps as runsteps_mod
 import odoo_open_migrate.uploadsteps as uploadsteps_mod
-from odoo_open_migrate.job import MAX_FIXES_PER_HOP, JobStore
+from odoo_open_migrate.job import MAX_FIXES_PER_HOP, App, JobStore
 from odoo_open_migrate.pipeline import Pipeline, PipelineError
 from odoo_open_migrate.runner.fake import FakeRunner
 from odoo_open_migrate.stops import summary
@@ -105,6 +105,30 @@ def test_add_code_moves_to_ready_and_refusals_are_named(make):
     with pytest.raises(PipelineError) as exc:
         p.start(p.upload("b.zip", backup_zip()).id)
     assert exc.value.reason == "wrong_state"
+
+
+def test_an_app_a_hop_renames_is_left_out_under_its_name_in_the_backup(make, monkeypatch):
+    app = App("x_new", "other", was="x_old")
+    p = make()
+    monkeypatch.setattr(pipeline_mod.modules_mod, "sort_apps", lambda *a, **k: [app])
+    job = p.set_target(p.upload("acme.zip", backup_zip()).id, "19.0")
+    p.start(p.add_code(job.id, "x_new", leave_out=True).id)
+    assert p.wait(job.id).state == "done"
+    assert [(f.kind, f.body) for f in p.store.recipe(job.id).fixes] == [("uninstall", "x_old")]
+
+
+def test_app_code_goes_to_the_last_hop_only(make, monkeypatch):
+    """It is for the target version: Odoo 18 does not start with a module that says 19.0."""
+    p, given = make(), {}
+    hop = p.runner.hop
+
+    def spy(job_dir, label, pre, post, addons, neutralize):
+        given[label[1]] = [path.name for path in addons]
+        return hop(job_dir, label, pre, post, addons, neutralize)
+
+    monkeypatch.setattr(p.runner, "hop", spy)
+    p.wait(p.start(ready_job(p).id).id)
+    assert given["17.0"] == given["18.0"] == [] and "x_custom_quote" in given["19.0"]
 
 
 def test_a_clean_run_is_done_with_checks_and_a_19_zip(make):
@@ -241,7 +265,7 @@ def test_chat_and_agent_tools(make):
     job = ready_job(p)
     p.start(job.id)
     p.wait(job.id)
-    assert p.chat(job.id, "Why?") == "I looked at 1 row(s). Why?"
+    assert p.chat(job.id, "Why?") == "I looked at 0 row(s). Why?"
     chat = p.store.get(job.id).chat
     assert [m["role"] for m in chat] == ["ai", "person", "ai"]
     assert [m["text"] for m in chat].count("Why?") == 1  # the person's turn, once

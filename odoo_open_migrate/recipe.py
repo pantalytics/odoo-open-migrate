@@ -171,7 +171,10 @@ class Recipe:
         return cls([Fix(**f) for f in data.get("fixes", [])])
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps(self.to_dict(), indent=1))
+        """In one go: a status request that reads meanwhile sees the old recipe or the new."""
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(self.to_dict(), indent=1))
+        tmp.replace(path)
 
     @classmethod
     def load(cls, path: Path) -> "Recipe":
