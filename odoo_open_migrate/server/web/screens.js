@@ -102,10 +102,11 @@ function recentList() {
 
 // After the upload, while the server copies and reads the backup (bucket uploads only).
 const CHECKING = "Checking your backup...";
+const WAITING = "Connection lost. Trying again...";
 
 function screenUpload() {
   if (ui.upload) {
-    const { name, sent, total, checking } = ui.upload;
+    const { name, sent, total, checking, waiting } = ui.upload;
     const [fmt, unit] = size(total);
     const pct = total ? (100 * sent) / total : 0;
     // Once the bytes are in, the server makes the job: nothing left to cancel.
@@ -117,7 +118,7 @@ function screenUpload() {
     }
     return [h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
       h("div", { class: "stack" },
-        fileRow(name, `${fmt(sent)} of ${fmt(total)} ${unit}`),
+        fileRow(name, waiting ? WAITING : `${fmt(sent)} of ${fmt(total)} ${unit}`),
         progressBar(pct, `Uploading ${name}`),
         h("div", {}, btn("cancel-upload", "Cancel upload", cancelUpload, { kind: "outline" })))];
   }

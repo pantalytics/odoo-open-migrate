@@ -209,7 +209,8 @@ function bucketZone() {
   }
   if (bucket.el && Date.now() - bucket.at < 3600e3) return bucket.el;
   dropBucket();
-  const el = h("div", { class: "zone zone-s3", "onfile-upload:done": bucketDone, "onfile-upload:error": bucketError });
+  const el = h("div", { class: "zone zone-s3", "onfile-upload:done": bucketDone, "onfile-upload:error": bucketError,
+    "onfile-upload:waiting": bucketWaiting });
   bucket.el = el; bucket.at = Date.now();
   Promise.all([loadAssets(), api("POST", "/uploads")]).then(([, t]) => {
     if (bucket.el !== el) return;
@@ -291,10 +292,17 @@ async function bucketDone(e) {
   if (status === 201) { ui.fresh = true; ui.recent = null; setJob(data.id); setJobData(data); } else fail(data);
 }
 
+// The line is down and the upload goes on by itself (odoo-open-file-upload 0.1.3).
+function bucketWaiting(e) {
+  if (!ui.upload || ui.upload.checking) return;
+  ui.upload.waiting = Boolean(e.detail && e.detail.waiting); render();
+  if (ui.upload.waiting) announce(WAITING);
+}
+
 function bucketError(e) {
-  const { reason } = e.detail || {};
+  const { reason, message } = e.detail || {};
   if (!ui.upload) return;
-  const words = bucket.words[reason] || STOPPED;
+  const words = bucket.words[reason] || message || STOPPED;
   ui.upload = null; dropBucket();
   fail({ reason, detail: navigator.onLine ? words : OFFLINE });
 }

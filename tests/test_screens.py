@@ -221,3 +221,18 @@ def test_a_backup_on_the_newest_version_is_not_called_an_upgrade():
         body = shown["text"].replace("Upgrade your Odoo", "")
         assert "pgrad" not in body.replace("Left out of the upgrade", ""), shown["screen"]
     assert "19 is ready" in done["text"]
+
+
+def test_an_upload_that_waits_for_the_connection_says_so():
+    def upload(**more):
+        up = {"name": "acme.zip", "sent": 5 * 2**20, "total": 10 * 2**20, **more}
+        data = json.dumps({"ui": {"upload": up}, "call": "screenUpload()", "jobs": []})
+        done = subprocess.run(
+            [NODE, str(HARNESS)], input=data, capture_output=True, text=True, timeout=30, check=True
+        )
+        return json.loads(done.stdout)[0]
+
+    assert " of " in upload()["text"]
+    waiting = upload(waiting=True)
+    assert "Connection lost. Trying again..." in waiting["text"] and " of " not in waiting["text"]
+    assert "Cancel upload" in waiting["buttons"]
