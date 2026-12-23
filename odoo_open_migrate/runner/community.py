@@ -80,7 +80,7 @@ class CommunitySteps:
             ("Enterprise's screens and rights", self._shell(job_dir, image, [], "strip_records")),
         ]
         todo += self._fixes(job_dir, fixes_post, image, [], "post")
-        return self._wrapped(job_dir, "enterprise-community.log", todo, neutralize)
+        return self._wrapped(job_dir, logtail.STRIP_LOG, todo, neutralize)
 
     def open_apps(
         self,

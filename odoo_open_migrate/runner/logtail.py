@@ -24,6 +24,9 @@ from .. import deviations
 TAIL_LINES = 40
 BEFORE = 5
 BLOCK = 1 << 16
+# While Enterprise is on, every start of Odoo says so: its code is never here.
+_NO_CODE = re.compile(r" odoo\.modules\.loading: Some modules are not loaded, ")
+STRIP_LOG = "enterprise-community.log"
 STEP = "=== oom: "
 TAKING_OUT = f"{STEP}Enterprise's screens and rights"
 OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
@@ -185,6 +188,8 @@ def scan(
         if taking_out:
             warnings += _is_error(row) or _is_warning(row)
         elif not last and _WAITING.search(row):
+            warnings += 1
+        elif path.name == STRIP_LOG and _NO_CODE.search(row):
             warnings += 1
         elif _is_error(row):
             if refused:

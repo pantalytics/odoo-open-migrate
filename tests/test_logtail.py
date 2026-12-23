@@ -148,3 +148,10 @@ def test_errors_while_enterprise_is_taken_off_are_warnings_those_after_it_are_no
     assert logtail.scan(log)[:2] == (0, 1)
     log.write_text("\n".join([*out, missing]))
     assert logtail.scan(log)[:2] == (1, 1)
+
+
+def test_enterprise_without_its_code_is_no_error_before_it_is_off_only(tmp_path):
+    row = "2026-01-01 1 ERROR work odoo.modules.loading: Some modules are not loaded, x: ['sign']"
+    for name, found in ((logtail.STRIP_LOG, (0, 1)), ("18.0-19.0.log", (1, 0))):
+        (tmp_path / name).write_text(row)
+        assert logtail.scan(tmp_path / name, last=False)[:2] == found
