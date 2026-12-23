@@ -18,6 +18,8 @@ version before any hop runs (docs/plan.md 3.6):
 
 - `oca`: PyPI has `odoo-addon-<module>` with a release for the target
   series. The tool fetches it itself and asks nothing.
+- `theme`: one of Odoo's own website themes, in a repository of their own.
+  The tool fetches it itself too (themes.py).
 - `other`: a vendor's app or code written for this customer. The person
   points to its new code (sources.py) or leaves it out.
 """
@@ -33,9 +35,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from .check import NOT_ANALYSED, trace
-from .coverage import Hop, load_hop, load_odoo, odoo_modules
+from .coverage import Hop, load_hop, load_odoo, load_themes, odoo_modules
 from .hops import OLDEST, plan
 from .job import App
+from .themes import REPO as THEMES
 
 PYPI_URL = "https://pypi.org/pypi/{name}/json"
 PYPI_TIMEOUT = 10  # seconds
@@ -172,10 +175,14 @@ def sort_apps(
     ask = pypi or pypi_releases
     places = {m: p for m in modules if not (p := place(m, source, target)).odoo}
     old = {p.name: m for m, p in places.items()}
-    candidates = sorted(old)
+    themes = load_themes(_major(target))
+    candidates = sorted(set(old) - themes.modules)
     with ThreadPoolExecutor(max_workers=PYPI_WORKERS) as pool:
         releases = list(pool.map(ask, candidates))
-    apps = []
+    apps = [
+        App(name, "theme", state="found", source=f"{THEMES}@{themes.commit}", version=target)
+        for name in set(old) & themes.modules
+    ]
     for module, found in zip(candidates, releases, strict=True):
         version, before = oca_release(found, target), old[module]
         was = before if before != module else ""
@@ -185,7 +192,7 @@ def sort_apps(
         since = places[before].dropped
         detail = DROPPED if since else NEEDS_CODE
         apps.append(App(module, "other", detail=detail.format(since=since, target=target), was=was))
-    return apps
+    return sorted(apps, key=lambda a: a.module)
 
 
 def odoo_modules_not_analysed(modules: dict[str, str], source: str, target: str) -> list[dict]:

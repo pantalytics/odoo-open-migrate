@@ -297,7 +297,13 @@ when a hop had passed and the worker did not restart since, `running`
 again from where it broke (`report.snapshots_kept` says how: `snapshot`
 takes the snapshot that broke again, `rollback` goes back to the snapshot
 of the hop that broke, `finish` only checks and packs again when every hop
-had passed). A broken rollback keeps nothing: its retry starts afresh. A run that cannot get an
+had passed). A broken rollback keeps nothing: its retry starts afresh.
+
+A job on `needs_fix` has `retryable: true` too: what stopped the step can have
+been passing, or a fault of this tool that is mended by now. `retry` then
+answers `running` and runs that step again from its snapshot with the fixes
+already approved. It counts no try, and a proposal keeps waiting for its yes;
+while the AI looks it is `409 ai_busy`. A run that cannot get an
 app's code ends `failed` before the restore: `oca_fetch_failed` (the OCA
 release on PyPI could not be fetched or checked; the code is fetched when
 the run starts, not when the target is picked) or `code_missing` (an app
@@ -351,7 +357,7 @@ gVisor) stays the boundary; this gate is in front of it.
 | `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
 | `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
 | `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed`; `checking`, `check_not_passed` as above |
-| `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states) |
+| `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states); from `needs_fix` always `running` |
 | `POST /api/jobs/{id}/fixes/{fix}/approve` | | the job, `running`: the fix joins the recipe and the hop runs again from its snapshot |
 | `POST /api/jobs/{id}/fixes/{fix}/reject` | | the job, still `needs_fix`; the proposal is gone |
 | `POST /api/jobs/{id}/chat` | `{"text": "..."}` | `{"answer": "...", "job": {...}}`. When the person asks for a change and the AI proposes one, it is the job's `proposal`, waiting for approve or reject. Only on a job in `needs_fix`, `failed` or `gave_up` (`wrong_state`); one chat at a time (`ai_busy`) |
@@ -390,6 +396,12 @@ The job, as `GET /api/jobs/{id}` answers it:
   "ai_cost_eur": 0.0, "created_at": "...", "updated_at": "..."
 }
 ```
+
+`apps[].kind` is `oca` (its release on PyPI), `theme` (one of Odoo's own
+website themes, from https://github.com/odoo/design-themes at a pinned
+commit; `source` is that repository `@` the commit) or `other` (the person
+gives its code). The first two are `found` from the start and fetched when the
+run starts; a theme that cannot be fetched then is `open_app_fetch_failed`.
 
 `apps[].was` is the app's name in the backup when a hop renames it
 (`spreadsheet_dashboard_purchase` is OCA's `spreadsheet_dashboard_purchase_oca`
@@ -561,7 +573,8 @@ It dies earlier when the job is removed (`404 no_job`), by hand or at its
 runs is finished. `sha256` is made when the zip is packed (`report.result`,
 `{"size", "sha256"}`); `null` for a job from before that. `apps` are the
 apps not from Odoo that are in the database: the new server needs their
-code. After an Enterprise backup the open apps are among them, `kind` `open`
+code. One of Odoo's own website themes is among them with `kind` `theme` and
+`source` its repository at a commit. After an Enterprise backup the open apps are among them, `kind` `open`
 and `source` a repository at a commit; `enterprise` names the Enterprise
 modules the backup had and the result does not (`[]` for a Community backup); `python` is what they need installed;
 `left_behind` (else `null`) is a second link, to the zip with what is not in
@@ -640,7 +653,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
 | `migrate_start` | `job`, `target` (optional, the version expected) | `.../start`. While the backup is checked it is `checking` (poll `migrate_status` until `checking` is false, then start again); `check_not_passed` when the check failed |
-| `migrate_retry` | `job` | `.../retry` |
+| `migrate_retry` | `job` | `.../retry`, on `failed` with `retryable` and on `needs_fix` |
 | `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log, redacted line by line (quoted values out, names kept) |
 | `migrate_query` | `job`, `sql`, `db` (`work` or `ref`) | one read-only `SELECT` or `WITH` statement, the same rule as the AI's (`runner/readonly.py`); at most 20 rows, each value cut at 200 characters; not while `running` |
 | `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`/`skip`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
@@ -751,6 +764,18 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-23, try again: `POST /api/jobs/{id}/retry` and `migrate_retry` also
+  take a job on `needs_fix`, whose `retryable` is now `true` (it was always
+  `false`). *Platform change that follows.* A screen or a text there that
+  offers a retry on `failed` only offers it on `retryable`, whatever the
+  state.
+
+- 2026-12-23, Odoo's own themes: an app has the new `kind` `theme` with
+  `state` `found`; it was `other` with `needs_code`, and Odoo's own code for it
+  was refused (`wrong_version`). *Platform change that follows.* A server built
+  from the handover attaches the repository of such an app at its commit, the
+  way it does for `kind` `open`.
 
 - 2026-12-23, what Enterprise leaves behind: `report.community` also has
   `links`, `files_missing` and `ratings`, `notes` is written down, `views`

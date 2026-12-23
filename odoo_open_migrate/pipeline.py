@@ -145,7 +145,9 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, Enter
         open_ = job.state in ("uploaded", "needs_code", "ready") and major
         data["targets"] = [f"{t}.0" for t in _targets(job, int(major[1]))] if open_ else []
         reason = job.error.reason if job.error else ""
-        data["retryable"] = job.state == "failed" and reason in RETRYABLE
+        data["retryable"] = job.state == "needs_fix" or (
+            job.state == "failed" and reason in RETRYABLE
+        )
         data["checking"] = checking(job)
         data["delete_at"] = delete_at(job)
         return data
@@ -194,7 +196,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, Enter
                 raise PipelineError(exc.reason, exc.detail, 503) from None
             # Code given was for the old target and goes; an app left out stays out.
             out = {a.was or a.module for a in job.apps if a.state == "left_out"}
-            given = sorted(a.module for a in job.apps if a.state == "found" and a.kind != "oca")
+            given = sorted(a.module for a in job.apps if a.state == "found" and a.kind == "other")
             apps = [sources_mod.leave_out(a) if (a.was or a.module) in out else a for a in apps]
             job.report.pop("code_reset", None)
             if job.target:

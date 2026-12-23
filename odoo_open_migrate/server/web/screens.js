@@ -2,7 +2,8 @@
 // Uses ui.js; the actions (act, upload, refresh) are in app.js.
 "use strict";
 
-const otherApps = (j) => j.apps.filter((a) => a.kind !== "oca");
+// The apps a person gives code for: what we fetch ourselves (OCA's, Odoo's own themes) is not asked.
+const otherApps = (j) => j.apps.filter((a) => a.kind === "other");
 const UPLOAD_STOPS = new Set(["saas_series", "too_old", "too_new", "no_filestore"]);
 
 const AI_REASON = {
@@ -15,7 +16,7 @@ const STOP_TITLE = {
   saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
   too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted", container_killed: "Stopped halfway",
   oca_fetch_failed: "An OCA app could not be fetched", open_app_fetch_failed: "An open app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
-  restore_failed: "The backup did not restore", too_big: "Backup too big", empty_file: "Empty file",
+  restore_failed: "The backup did not restore", left_behind_refused: "The other data could not be saved", too_big: "Backup too big", empty_file: "Empty file",
 };
 
 const appsSub = (j) => `${odoo(j.source)} ${edition(j.edition)}, ${plural(j.modules, "app", "apps")}`;
@@ -295,6 +296,7 @@ function screenFix(j) {
   const hop = hopWords(j.hop || err.hop);
   const fix = j.proposal;
   const agent = j.report.agent || {};
+  const retry = (kind) => j.retryable ? btn("retry", "Try again", () => act("POST", `/jobs/${j.id}/retry`), { kind }) : null;
   const title = fix ? sentence(fix.why) : `The upgrade stopped at ${hop}`;
   const out = [
     fix ? h("p", { class: "eyebrow" }, icon("pause", 14, "ico-warn", 2.4), `Paused at ${hop}`) : null,
@@ -307,13 +309,14 @@ function screenFix(j) {
     out.push(h("div", { class: "fix" }, h("p", { class: "muted" }, fix.kind === "skip" ? "The fix: leave out our own step" : `The fix, run ${fix.when === "post" ? "after" : "before"} this step`), h("pre", {}, fix.body)));
     out.push(h("div", { class: "row-actions" },
       btn("apply", "Apply fix", () => act("POST", `/jobs/${j.id}/fixes/${fix.id}/approve`)),
-      ui.chat ? null : btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" })));
+      ui.chat ? null : btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" }),
+      retry("outline")));
     if (ui.chat) out.push(chat(j));
   } else {
     const why = !j.ai ? null : AI_REASON[agent.reason] || (agent.reason ? sentence(agent.detail) : "The AI has no fix for this.");
     if (why) out.push(h("p", { class: "muted" }, why));
     const ask = j.ai && !ui.chat ? btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" }) : null;
-    out.push(h("div", { class: "row-actions" }, logLink(j), ask, j.ai ? null : helpLink(), btn("another", "Upload another backup", newBackup, { kind: "outline" })));
+    out.push(h("div", { class: "row-actions" }, retry("primary"), logLink(j, j.retryable ? "outline" : "primary"), ask, j.ai ? null : helpLink(), btn("another", "Upload another backup", newBackup, { kind: "outline" })));
     if (j.ai && ui.chat) out.push(chat(j));
   }
   out.push(logFold(j));

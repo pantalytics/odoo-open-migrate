@@ -134,6 +134,7 @@ Rutger 2026-12-21):
    Odoo 19. Other target versions sit in the menu on that button; the edition
    is read from the backup, not asked.
 3. **New code, only when needed.** Apps not from Odoo or OCA are listed
+   (Odoo's own website themes are Odoo's: the tool fetches those itself)
    (2 apps need new code). Each has Add code: upload a zip, link a GitHub
    repository (a small dialog), or leave the app out; each choice can be
    changed. Start upgrade once each has one. While the backup is checked after
@@ -146,8 +147,10 @@ Rutger 2026-12-21):
    the start page.
 5. **A question, only when needed.** When the AI has a fix, the run pauses:
    the title is the fix in one plain sentence, the fix itself is shown, with
-   Apply fix and Ask the AI; the raw error is in Show the log. Without a fix
-   or without AI: Download log and Upload another backup.
+   Apply fix, Ask the AI and Try again; the raw error is in Show the log.
+   Without a fix or without AI: Try again, Download log and Upload another
+   backup. Try again runs the step once more from its snapshot, for a cause
+   that has passed or that we have mended.
 6. **Done.** Download Odoo 19 backup; the checks are folded (8 run in v1,
    9 and 10 later), with the apps that were left out. Moving the live Odoo is
    a fresh backup through the same recipe.

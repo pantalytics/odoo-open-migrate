@@ -54,9 +54,11 @@ class App:
     """A module that is not Odoo's own: where its target-version code comes from."""
 
     module: str
-    kind: str  # oca | other
+    kind: str  # oca | theme (Odoo's own, themes.py) | other
     state: str = "needs_code"  # needs_code | found | left_out
-    source: str = ""  # "oca", "zip", or a GitHub URL with branch: https://github.com/o/r@19.0
+    source: str = (
+        ""  # "oca", "zip", or a GitHub URL with branch or commit: https://github.com/o/r@19.0
+    )
     version: str = ""  # the version its manifest says, once found
     detail: str = ""  # why it is not found yet, one sentence
     was: str = ""  # its name in the backup, when a hop renames it to `module`

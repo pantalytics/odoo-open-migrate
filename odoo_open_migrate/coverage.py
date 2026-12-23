@@ -17,7 +17,8 @@ apriori.py renames or merges while the page has no row for them.
 
 The page does not name every module of Odoo Community (payment_ogone on 17.0,
 l10n_sk_peppol on 18.0). What Odoo Community has on a version is read from
-Odoo's own repository into `data/odoo-<series>.json` (`load_odoo`).
+Odoo's own repository into `data/odoo-<series>.json` (`load_odoo`), its website themes from
+their repository into `data/themes.json` (`load_themes`).
 
 This module parses the page and reads the data files; it never fetches
 anything itself.
@@ -156,6 +157,23 @@ def load_odoo(major: int) -> OdooModules:
     except FileNotFoundError:
         raise LookupError(f"no list of Odoo Community's modules on {major}.0") from None
     return OdooModules(frozenset(raw["modules"]), frozenset(raw["removed"]))
+
+
+@dataclass(frozen=True)
+class Themes:
+    """Odoo's own website themes on one version, by their repository at `commit`."""
+
+    commit: str
+    modules: frozenset[str]
+
+
+@cache
+def load_themes(major: int) -> Themes:
+    path = resources.files("odoo_open_migrate") / "data" / "themes.json"
+    found = json.loads(path.read_text(encoding="utf-8"))["series"].get(f"{major}.0")
+    if not found:
+        raise LookupError(f"no list of Odoo's themes on {major}.0")
+    return Themes(found["commit"], frozenset(found["modules"]))
 
 
 @cache

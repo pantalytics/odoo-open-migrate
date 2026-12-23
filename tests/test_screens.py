@@ -42,6 +42,22 @@ def test_try_again_follows_the_servers_retryable():
     assert "Try again" not in shown["buttons"]
 
 
+def test_a_paused_job_offers_try_again_beside_a_fix_and_without_one():
+    fix = {"id": "f1", "hop": HOPS[0], "when": "pre", "kind": "sql", "body": "x", "why": "y"}
+    paused = {"state": "needs_fix", "reason": "hop_failed", "runs": 1, "retryable": True}
+    alone, beside = render(job(**paused), job(**paused, proposal=fix))
+    assert "Try again" in alone["buttons"]
+    assert beside["buttons"].index("Apply fix") < beside["buttons"].index("Try again")
+    looking = job(**paused, ai=True)
+    looking["report"]["agent"] = {"busy": True}
+    assert "Try again" not in render(looking)[0]["buttons"]
+
+
+def test_a_refused_zip_of_other_data_has_a_title_of_its_own():
+    shown = render(job(reason="left_behind_refused", hop="Community to open apps"))[0]
+    assert "The other data could not be saved" in shown["text"]
+
+
 def test_no_log_to_download_before_a_hop_ran_only_the_errors_lines():
     shown = render(job(reason="pack_failed"))[0]
     assert not [a for a in shown["links"] if a["text"] == "Download log"]

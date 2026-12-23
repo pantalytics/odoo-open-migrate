@@ -77,7 +77,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
             "shows where a job stands. After upload the backup is checked in the background "
             "(status says checking: true); while it is, migrate_start answers checking. "
             "On needs_fix: migrate_read_log and migrate_query show why, migrate_propose_fix "
-            "offers a fix and migrate_approve_fix runs it once the person says yes. "
+            "offers a fix and migrate_approve_fix runs it once the person says yes; "
+            "migrate_retry runs the same step again without a fix, when the cause has passed. "
             "On failed with retryable true: migrate_retry. On done: migrate_handover gives "
             "the program that builds a new server a link to the upgraded zip."
         ),
@@ -166,7 +167,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @server.tool()
     @_guard
     def migrate_retry(job: str) -> dict:
-        """Try a failed job again when its failure is retryable (status says retryable)."""
+        """Try a job again (status says retryable): a failed one whose failure can pass, or
+        one on needs_fix, which runs its step again from the snapshot without a new fix."""
         pipeline.retry(mine(job))
         return pipeline.view(job)
 

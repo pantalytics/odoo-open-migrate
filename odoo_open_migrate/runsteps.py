@@ -30,6 +30,7 @@ from pathlib import Path
 from . import compare as compare_mod
 from . import deviations
 from . import oca as oca_mod
+from . import themes as themes_mod
 from .agentsteps import ai_working
 from .community import steps
 from .job import MAX_FIXES_PER_HOP, Error, Job, PipelineError
@@ -128,13 +129,18 @@ class RunSteps:
 
     def retry(self, job_id: str) -> Job:
         """A run that failed for a reason a retry can cure: on from where it broke when the
-        snapshots were kept (`RESUME`), else back to `ready` for a fresh start."""
+        snapshots were kept (`RESUME`), else back to `ready` for a fresh start.
+
+        A paused job (`needs_fix`) runs its hop again from its snapshot with the fixes it has:
+        what stopped it can have been passing, or a fault of ours that is mended by now. No
+        try is counted, and a proposal keeps waiting for its yes."""
         with self.lock(job_id):
-            job = self._job(job_id, "failed")
+            job = self._job(job_id, "failed", "needs_fix")
             if ai_working(job):
                 raise PipelineError("ai_busy", "The AI is still answering. Try again in a moment.")
+            paused = job.state == "needs_fix"
             reason = job.error.reason if job.error else ""
-            if reason not in RETRYABLE:
+            if not paused and reason not in RETRYABLE:
                 raise PipelineError(
                     "not_retryable", "This failure does not go away by trying again."
                 )
@@ -143,8 +149,10 @@ class RunSteps:
                 self.store.save(job)
                 self._spawn_check(job_id)
                 return job
-            how = job.report.pop("snapshots_kept", None)
-            kept = how in RESUME.values() and bool(job.done_hops)
+            how = RESUME["hop"] if paused else job.report.pop("snapshots_kept", None)
+            kept = paused or (how in RESUME.values() and bool(job.done_hops))
+            if paused:
+                self._agent_state(job, busy=False)
             job.error = None
             n = len(job.done_hops)
             if kept:
@@ -215,8 +223,9 @@ class RunSteps:
             paths.append(code / app.module)
         return paths
 
-    def _fetch_oca(self, job_id: str) -> None:
-        """Fetch each OCA app's release from PyPI before the restore (oca.py).
+    def _fetch_apps(self, job_id: str) -> None:
+        """Fetch each OCA app's release from PyPI (oca.py) and Odoo's own themes (themes.py)
+        before the restore.
 
         On the first run only: a rerun from a snapshot keeps the code it had.
         """
@@ -228,6 +237,11 @@ class RunSteps:
                 oca_mod.fetch(self.job_dir(job_id), app, job.target)
             except oca_mod.FetchFailed as exc:
                 raise RunError(exc.reason, exc.detail) from None
+        found = [a for a in job.apps if a.kind == "theme" and a.state == "found"]
+        try:
+            themes_mod.fetch(self.job_dir(job_id), found)
+        except themes_mod.FetchFailed as exc:
+            raise RunError(exc.reason, exc.detail) from None
 
     def _run_hops(self, job_id: str, start_at: int, how: str, deadline: float, at: dict) -> bool:
         """Run from hop `start_at`; True when a hop failed and the AI should look.
@@ -238,7 +252,7 @@ class RunSteps:
         """
         job_dir = self.job_dir(job_id)
         if how == "restore":
-            self._fetch_oca(job_id)
+            self._fetch_apps(job_id)
             self.runner.restore(job_dir, job_dir / "backup.zip")
         elif how == "rollback":
             self.runner.rollback(job_dir, start_at)
