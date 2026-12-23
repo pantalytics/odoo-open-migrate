@@ -6,6 +6,7 @@ Makes a fresh database, installs the modules, runs `tests/fixtures/kept/<name>.s
 (it fills `oom_enterprise`, see `KEEP` below), then the load script twice (the second run
 must change nothing), then `tests/fixtures/kept/<name>_check.py` in the same shell: plain
 asserts on `env`. Everything it starts has its own name and is removed. Needs Docker.
+--fixture takes other rows for the same script, such as the tables of an older version.
 --keep-db leaves the database for a look in the browser and prints how to start Odoo on it.
 """
 
@@ -39,9 +40,11 @@ def main() -> int:
     ap.add_argument("name")
     ap.add_argument("--install", required=True)
     ap.add_argument("--addons", action="append", default=[])
+    ap.add_argument("--fixture", default="", help="other rows, e.g. documents_17 (default: name)")
     ap.add_argument("--pip", default="", help="python packages the modules need")
     ap.add_argument("--keep-db", action="store_true")
     a = ap.parse_args()
+    fixture = a.fixture or a.name
     net = f"oom-load-{a.name}-{secrets.token_hex(3)}"
     db = f"{net}-db"
 
@@ -118,12 +121,12 @@ def main() -> int:
             time.sleep(1)
         time.sleep(2)  # the image restarts PostgreSQL once after its first start
         run(*odoo, f"{pip}odoo {base} --stop-after-init --log-level=warn -i {a.install}")
-        psql(KEEP + (FIXTURES / f"{a.name}.sql").read_text())
+        psql(KEEP + (FIXTURES / f"{fixture}.sql").read_text())
         prelude = (LOADS / "kept.py").read_text()
         load = (LOADS / "loads" / f"{a.name}.py").read_text()
-        check = (FIXTURES / f"{a.name}_check.py").read_text()
+        check = (FIXTURES / f"{fixture}_check.py").read_text()
         for text in (prelude + load + "\nkept.done()\n",) * 2 + (
-            prelude + check + f"\nprint('OOM check {a.name} ok')\n",
+            prelude + check + f"\nprint('OOM check {fixture} ok')\n",
         ):
             # exec: a script, not lines typed at a prompt, so blocks and errors behave
             wrapped = f"exec(compile({text!r}, '{a.name}', 'exec'), globals())\n"

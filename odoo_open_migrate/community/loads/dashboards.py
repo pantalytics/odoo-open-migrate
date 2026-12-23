@@ -3,25 +3,40 @@
 
 Dashboards are Community's own table and are there already, but without what was changed in them:
 Enterprise keeps the last saved state (the snapshot) and the changes after it (the revisions)
-apart. Both are made by o-spreadsheet, the open engine Community and OCA use too. Where it goes:
+apart. Both are made by o-spreadsheet, the open engine Community and OCA use too, so that engine
+puts them together here (`REPLAY`, in the node of Odoo's image) and what is written is the finished
+spreadsheet. Where it goes:
 
-    a dashboard someone made      its snapshot becomes the dashboard, in place
+    a dashboard someone made      the finished one becomes the dashboard, in place
+    a dashboard of an Enterprise  the same: strip_records.py left it, and no module is left whose
+    module, changed               upgrade would write over it
     a dashboard of Odoo that      a new dashboard "<name> (edited)" next to it: an upgrade of the
     someone changed               module would put Odoo's version back over the changes
     documents_document,           spreadsheet.spreadsheet, the app Spreadsheets: name, owner, who
     handler spreadsheet           may read or edit it, company, archived, chatter, its folder as tag
     spreadsheet_template          spreadsheet.spreadsheet with the tag "Template"
-    spreadsheet_revision          spreadsheet.oca.revision, only those after the snapshot
+    spreadsheet_revision          part of the finished spreadsheet
 
-Not carried: comments in cells, versions with a name, thumbnails, links to a shared copy. A
-sheet that reads an app that is not here opens with errors in those cells; the report counts them.
+Until 17.0 the folder says who may open a spreadsheet: its read groups become readers, its write
+groups contributors, and for a group that is gone the people who had it. Someone reads or changes
+only their own where the folder said so.
+
+Changes that this version of the engine cannot make end where the first of them is; the report
+counts those spreadsheets. Not carried: comments in cells, versions with a name, thumbnails, links
+to a shared copy. A sheet that reads an app that is not here opens with errors in those cells; the
+report counts them.
 """
 
 import json
+import subprocess
+import tempfile
 from base64 import b64encode
 from collections import defaultdict
+from pathlib import Path
 
 from odoo import Command
+from odoo.tools import file_open
+from odoo.tools.js_transpiler import is_odoo_module, transpile_javascript
 
 quiet = "tracking_disable mail_create_nosubscribe mail_create_nolog mail_notrack"
 quiet += " mail_auto_subscribe_no_notify"
@@ -81,27 +96,130 @@ class Revisions:
             row = chain.pop(at)
             out.append((at, row))
             at = row["revision_uuid"]
+        self.in_saved(chain, data.get("revisionId"))
         return out
 
-    def write(self, changes, model, record):
-        vals, done = [], []
-        for before, row in changes:
-            message = json.loads(row["commands"])
-            if isinstance(message, list):  # only the commands, without the message around them
-                message = {"type": "REMOTE_REVISION", "version": 1, "commands": message}
-            for name in ("clientId", "serverRevisionId", "nextRevisionId"):
-                message.pop(name, None)
-            vals.append({
-                "model": model, "res_id": record, "type": message.get("type"),
-                "client_id": "before", "server_revision_id": before,
-                "next_revision_id": row["revision_uuid"], "commands": json.dumps(message),
-            })  # fmt: skip
-            done.append(row["id"])
-        env["spreadsheet.oca.revision"].sudo().create(vals)
-        kept.carried("spreadsheet_revision", done)
+    def in_saved(self, chain, saved):
+        """The changes before the saved state are in it."""
+        at, ids = START, []
+        while at != saved and at in chain:
+            row = chain.pop(at)
+            ids.append(row["id"])
+            at = row["revision_uuid"]
+        if at == saved:
+            kept.carried("spreadsheet_revision", ids)
 
 
-revisions, missing = Revisions(), 0
+# argv: the engine's files, the work, the answer. Odoo's screens are not needed to read, change
+# and write a spreadsheet: what they ask of a browser gets a stand-in that does nothing.
+REPLAY = r"""
+const fs = require("fs"), vm = require("vm");
+const read = (i) => JSON.parse(fs.readFileSync(process.argv[i]));
+function nothing() {
+    const p = new Proxy(function () {}, {
+        get: (t, k) => k === "prototype" ? t.prototype : k === "then" ? undefined
+            : k === Symbol.toPrimitive ? () => "" : k === Symbol.iterator ? function* () {} : p,
+        construct: () => p, apply: () => p, set: () => true, has: () => true,
+    });
+    return p;
+}
+globalThis.crypto ??= require("crypto").webcrypto;
+for (const name of ("document window navigator location history localStorage sessionStorage " +
+    "HTMLElement Element Node Text Comment CharacterData DocumentFragment ShadowRoot Image " +
+    "DOMTokenList DOMParser XMLSerializer XMLHttpRequest MutationObserver ResizeObserver " +
+    "customElements CSS Range Event Chart matchMedia getComputedStyle " +
+    "requestAnimationFrame").split(" "))
+    if (!(name in globalThis)) globalThis[name] = nothing();
+const defined = {}, loaded = {};
+globalThis.odoo = {
+    debug: "", loader: nothing(), define: (name, _deps, make) => { defined[name] = make; },
+};
+function need(name) {
+    if (name in loaded) return loaded[name];
+    loaded[name] = {};
+    try { loaded[name] = defined[name](need); } catch { loaded[name] = nothing(); }
+    return loaded[name];
+}
+console.debug = console.log = () => {};
+for (const [path, code] of read(2)) try { vm.runInThisContext(code, { filename: path }); } catch {}
+const { Model, registries } = need("@odoo/o-spreadsheet");
+Object.keys(defined).filter((name) => name.startsWith("@spreadsheet")).forEach(need);
+if (registries.corePluginRegistry.contains("odooChartCorePlugin") !== true)
+    throw new Error("no engine");
+for (const kind of ["coreViewsPluginRegistry", "statefulUIPluginRegistry", "featurePluginRegistry"])
+    registries[kind].getKeys().forEach((key) => registries[kind].remove(key));
+function finish(data, changes) {
+    const copy = JSON.parse(JSON.stringify([data, changes]));
+    const model = new Model(copy[0], { mode: "readonly", custom: {} }, copy[1]);
+    for (const id of model.getters.getOdooChartIds()) {
+        // A chart writes the look of its series only when it has figures: as many as it has looks.
+        const chart = model.getters.getChart(id), look = chart._dataSets;
+        chart.dataSource = { isReady: () => true, getData: () => ({ datasets: look }) };
+    }
+    const out = JSON.parse(JSON.stringify(model.exportData()));
+    if (changes.length && out.revisionId !== changes[changes.length - 1].nextRevisionId)
+        throw new Error("not all changes were made");
+    return out;
+}
+fs.writeFileSync(process.argv[4], JSON.stringify(read(3).map(([data, changes]) => {
+    try { return [finish(data, changes), changes.length]; } catch {}
+    let good = 0, bad = changes.length, best = null;
+    while (bad - good > 1) {  // the most changes that can be made
+        const n = (good + bad) >> 1;
+        try { best = finish(data, changes.slice(0, n)); good = n; } catch { bad = n; }
+    }
+    return [best, good];
+})));
+process.exit(0);
+"""
+
+
+def engine():
+    """The engine and Odoo's own parts of it, as the browser gets them."""
+    out, wanted = {}, ("/spreadsheet/static/src/", "/web/static/src/", "/web/static/lib/luxon/")
+    for bundle in ("web.assets_backend", "spreadsheet.o_spreadsheet"):
+        for path, full, *_more in env["ir.asset"]._get_asset_paths(bundle, {}):
+            if not path.endswith(".js") or not path.startswith(wanted) or path in out:
+                continue
+            with file_open(full, "r") as file:
+                code = file.read()
+            out[path] = transpile_javascript(path, code) if is_odoo_module(path, code) else code
+    return list(out.items())
+
+
+def message(before, row):
+    """A kept change as the engine reads it."""
+    out = json.loads(row["commands"])
+    if isinstance(out, list):  # only the commands, without the message around them
+        out = {"type": "REMOTE_REVISION", "version": 1, "commands": out}
+    return dict(
+        out, clientId="before", serverRevisionId=before, nextRevisionId=row["revision_uuid"]
+    )
+
+
+def finished(work):
+    """[(saved state, its changes)] to the finished spreadsheets. One whose changes cannot all
+    be made is as far as they can; the rest of its changes stays in what did not come along."""
+    global partly
+    todo = [i for i, (_data, changes) in enumerate(work) if changes]
+    out = [data for data, _changes in work]
+    if not todo:
+        return out
+    with tempfile.TemporaryDirectory() as folder:
+        paths = [Path(folder, name) for name in ("replay.js", "engine", "work", "answer")]
+        messages = [[work[i][0], [message(*c) for c in work[i][1]]] for i in todo]
+        for path, text in zip(paths, (REPLAY, engine(), messages), strict=False):
+            path.write_text(text if isinstance(text, str) else json.dumps(text))
+        subprocess.run(["node", *paths], check=True, timeout=1800)
+        answer = json.loads(paths[-1].read_text())
+    for i, (data, made) in zip(todo, answer, strict=True):
+        out[i] = data or out[i]
+        partly += made < len(work[i][1])
+        kept.carried("spreadsheet_revision", [row["id"] for _before, row in work[i][1][:made]])
+    return out
+
+
+revisions, missing, partly = Revisions(), 0, 0
 
 
 def reads_what_is_gone(data):
@@ -130,11 +248,17 @@ def load_dashboards():
     changed = set(snapshots) | {i for m, i in revisions.next if m == model}
     dashboards = env[model].browse(sorted(kept.alive(model, changed - done)))
     cr.execute(
+        # No upgrade writes over what a module that is gone brought: that is theirs now.
+        "DELETE FROM ir_model_data WHERE model = %s AND res_id = ANY(%s) "
+        "AND module IN (SELECT name FROM oom_enterprise.off)",
+        (model, dashboards.ids),
+    )
+    cr.execute(
         "SELECT res_id FROM ir_model_data WHERE model = %s AND module != '__export__' "
         "AND NOT coalesce(noupdate, false)",
         (model,),
     )
-    of_odoo, later, copies = {i for (i,) in cr.fetchall()}, 0, 0
+    of_odoo, copies, work = {i for (i,) in cr.fetchall()}, 0, []
     for dashboard in dashboards:
         data = parse(raw(snapshots.get(dashboard.id))) or parse(dashboard.spreadsheet_data)
         if not data:
@@ -142,23 +266,28 @@ def load_dashboards():
         changes = revisions.after(model, dashboard.id, data)
         if not changes and dashboard.id not in snapshots:
             continue
+        work.append((dashboard, data, changes))
+    for (dashboard, *_saved), data in zip(work, finished([w[1:] for w in work]), strict=True):
         target = dashboard
         if dashboard.id in of_odoo:
             target = dashboard.copy({"name": f"{dashboard.name} (edited)"})
             copies += 1
         target.spreadsheet_binary_data = encoded(data)
-        revisions.write(changes, model, target.id)
-        later += bool(changes)
         missing += reads_what_is_gone(data)
         if dashboard.id in snapshots:
             env["ir.attachment"].sudo().browse(snapshots[dashboard.id]).unlink()
         kept.carried("spreadsheet_dashboard", dashboard.ids)
+    cr.execute(
+        "SELECT count(*) FROM spreadsheet_dashboard d WHERE d.active AND d.is_published AND NOT "
+        "EXISTS (SELECT 1 FROM res_groups_spreadsheet_dashboard_rel r "
+        "WHERE r.spreadsheet_dashboard_id = d.id)"
+    )
+    if hidden := cr.fetchone()[0]:
+        kept.note(f"Dashboards for a user group that is gone: {hidden}. Only who manages "
+                  "dashboards sees them: choose who may under Configuration.")  # fmt: skip
     if copies:
         kept.note(f"Dashboards of Odoo that were changed: {copies}. The changed one is next to "
                   "Odoo's own, with (edited) behind its name.")  # fmt: skip
-    if later:
-        kept.note(f"Dashboards with changes made after they were last saved: {later}. Open "
-                  "them once with Edit and close them: then everyone sees them.")  # fmt: skip
 
 
 # Spreadsheets ---------------------------------------------------------------------------------
@@ -179,30 +308,71 @@ class Access:
         self.users = set(users.ids)
         self.internal = set(users.filtered(lambda u: not u.share and u.active).ids)
         self.of_partner = {u.partner_id.id: u.id for u in users if u.id in self.internal}
-        self.shared = defaultdict(list)
+        self.shared, self.unsure, self.need = defaultdict(list), 0, set()
         for row in kept.rows("documents_access"):
             if row.get("role") and not row.get("expiration_date"):
                 self.shared[row["document_id"]].append(row)
-        self.old = any("access_internal" not in r for r in rows)
-        self.need = set()
+        if any("access_internal" not in r for r in rows):
+            self.old_folders()
+
+    def old_folders(self):
+        self.folders = {r["id"]: r for r in kept.rows("documents_folder")}
+        self.gone, self.documents, self.managers = defaultdict(set), set(), set()
+        for row in kept.rows("res_groups_users_rel", order="uid, gid"):
+            self.gone[row["gid"]].add(row["uid"])
+            if row["group_name"].startswith("documents."):
+                self.documents.add(row["uid"])
+                if row["group_name"].endswith(("_manager", "_system")):
+                    self.managers.add(row["uid"])
+        self.write, self.read = (  # columns: documents_folder_id, res_groups_id
+            kept.pairs(table, *sorted(kept.columns(table))[:2]) if kept.has(table) else None
+            for table in ("documents_folder_res_groups_rel", "documents_folder_read_groups")
+        )
+        used = {g for m in (self.write, self.read) for ids in (m or {}).values() for g in ids}
+        self.here = kept.alive("res.groups", used) - set(self.gone)
+
+    def of_folder(self, row):
+        """({readers}, {editors}, [groups that read], [groups that edit])"""
+        folder = self.folders.get(row.get("folder_id"))
+        write, read = (
+            set((m or {}).get(row.get("folder_id"), [])) for m in (self.write, self.read)
+        )
+        if not folder or None in (self.write, self.read) or (
+            (write | read) - self.here - set(self.gone)
+        ):  # fmt: skip
+            self.unsure += 1
+            return set(), set(self.managers), set(), set()
+        if not write | read:
+            view, edit = set(), set(self.documents)
+        else:
+            view, edit = ({u for g in groups for u in self.gone.get(g, ())}
+                          for groups in (read, write))  # fmt: skip
+        read, write = read & self.here, write & self.here
+        if folder.get("user_specific"):
+            view, read = set(), set()
+        if folder.get("user_specific_write"):
+            view, read, edit, write = view | edit, read | write, set(), set()
+        return view, edit | self.managers, read, write
 
     def of(self, row):
-        may = {"view": set(), "edit": set()}
-        for access in self.shared[row["id"]]:
-            user = self.of_partner.get(access["partner_id"])
-            if user:
-                may[access["role"]].add(user)
-        owner = row.get("owner_id") if row.get("owner_id") in self.users else env.uid
-        self.need |= {owner} | may["view"] | may["edit"]
+        view, edit, read, write = set(), set(), set(), set()
         every = row.get("access_internal")
-        if every in may:
-            self.need |= self.internal
+        if "access_internal" not in row:
+            view, edit, read, write = self.of_folder(row)
+        elif every in ("view", "edit"):
+            (read if every == "view" else write).add(EVERYONE.id)
+        for access in self.shared[row["id"]]:
+            if user := self.of_partner.get(access["partner_id"]):
+                (view if access["role"] == "view" else edit).add(user)
+        owner = row.get("owner_id") if row.get("owner_id") in self.users else env.uid
+        of_groups = env["res.groups"].browse(sorted(read | write)).all_user_ids.ids
+        self.need |= {owner, *view, *edit, *of_groups}
         return {
             "owner_id": owner,
-            "reader_ids": [Command.set(sorted(may["view"]))],
-            "contributor_ids": [Command.set(sorted(may["edit"]))],
-            "reader_group_ids": [Command.set(EVERYONE.ids if every == "view" else [])],
-            "contributor_group_ids": [Command.set(EVERYONE.ids if every == "edit" else [])],
+            "reader_ids": [Command.set(sorted(view & self.internal))],
+            "contributor_ids": [Command.set(sorted(edit & self.internal))],
+            "reader_group_ids": [Command.set(sorted(read))],
+            "contributor_group_ids": [Command.set(sorted(write))],
         }
 
 
@@ -212,14 +382,16 @@ def load_spreadsheets(table, model, rows, vals_of):
     snapshots, made, empty = files(model, "spreadsheet_snapshot"), {}, 0
     content = files(model, "spreadsheet_binary_data")
     companies = kept.alive("res.company", {r.get("company_id") for r in rows})
+    work = []
     for row in rows:
         main = row.get("attachment_id") or content.get(row["id"])
         main = main if main in kept.alive("ir.attachment", [main]) else None
         data = parse(raw(snapshots.get(row["id"]))) or parse(raw(main))
-        if not data:
+        if data:
+            work.append((row, main, data, revisions.after(model, row["id"], data)))
+        else:
             empty += 1
-            continue
-        changes = revisions.after(model, row["id"], data)
+    for (row, main, *_saved), data in zip(work, finished([w[2:] for w in work]), strict=True):
         company = row.get("company_id")
         new = env["spreadsheet.spreadsheet"].create({
             "name": kept.text(row.get("name")) or "Spreadsheet",
@@ -227,7 +399,6 @@ def load_spreadsheets(table, model, rows, vals_of):
             "company_id": company if company in companies else False,
             "spreadsheet_binary_data": encoded(data), **vals_of(row),
         })  # fmt: skip
-        revisions.write(changes, "spreadsheet.spreadsheet", new.id)
         kept.stamp(new, [row])
         made[row["id"]] = new.id
         missing += reads_what_is_gone(data)
@@ -269,9 +440,9 @@ def load_documents():
     ]
     kept.note(f"Spreadsheets of Documents: {len(made)} are in the app Spreadsheets, with their "
               "folder as tag.")  # fmt: skip
-    if access.old:
-        kept.note("Before 18.0 the folder said who could open a spreadsheet. Now only its owner "
-                  "can: share it again under Contributors or Readers.")  # fmt: skip
+    if access.unsure:
+        kept.note(f"Spreadsheets whose folder does not say who could open them: {access.unsure}. "
+                  "Only their owner and who managed Documents can: share them again.")  # fmt: skip
 
 
 def load_templates():
@@ -301,3 +472,6 @@ if missing:
 if revisions.lost:
     kept.note(f"Spreadsheets whose last changes do not fit the saved state: {revisions.lost}. "
               "They are as they were last saved.")  # fmt: skip
+if partly:
+    kept.note(f"Spreadsheets whose last changes could not all be made again: {partly}. They are "
+              "as they were just before the first that could not.")  # fmt: skip
