@@ -17,6 +17,12 @@ RENAMES = json.loads((Path(__file__).parent / "data" / "renames.json").read_text
 
 # Rights a hop gives by itself, as (what the user has, what comes with it).
 GIVEN: dict[str, dict[tuple[str, str], str]] = {
+    "16.0 to 17.0": {
+        (
+            "hr_recruitment.group_hr_recruitment_user",
+            "hr_recruitment.group_hr_recruitment_interviewer",
+        ): ("an officer of recruitment, who sees every application, counts as interviewer"),
+    },
     "18.0 to 19.0": {
         ("base.group_user", "project.group_project_recurring_tasks"): (
             "a setting, not a right: shows recurring tasks, on as soon as one project has them"

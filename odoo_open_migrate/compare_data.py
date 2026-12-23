@@ -117,9 +117,9 @@ HOP_MAKES = {
     "account.payment.method.line": (
         "NOT EXISTS (SELECT 1 FROM account_payment p WHERE p.payment_method_line_id = t.id)"
     ),
-    "restaurant.floor": "EXISTS (SELECT 1 FROM res_company c WHERE c.name = t.name->>'en_US')",
+    "restaurant.floor": "EXISTS (SELECT 1 FROM res_company c WHERE c.name = t.name)",
     "restaurant.table": (
-        "EXISTS (SELECT 1 FROM restaurant_floor f JOIN res_company c ON c.name = f.name->>'en_US' "
+        "EXISTS (SELECT 1 FROM restaurant_floor f JOIN res_company c ON c.name = f.name "
         "WHERE f.id = t.floor_id)"
     ),
     # The administrator joins a channel that a module made.
