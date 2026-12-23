@@ -70,15 +70,14 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         "odoo-open-migrate",
         version=__version__,
         instructions=(
-            "Upgrade an Odoo backup zip one major version at a time. Order: migrate_upload_link "
-            "(the backup is on the person's own computer: they send it themselves) or "
-            "migrate_upload (it is at a public link), "
-            "migrate_set_target, migrate_add_code for each app that needs code, migrate_start, "
-            "then poll migrate_status. After upload the backup is checked in the background "
-            "(status says checking: true); while it is, migrate_start answers checking, so "
-            "poll migrate_status until checking is false and start again. On needs_fix: "
-            "migrate_read_log, migrate_query, "
-            "migrate_propose_fix, and migrate_approve_fix once the person says yes. "
+            "Upgrade an Odoo backup zip one major version at a time. A job goes: "
+            "migrate_upload_link (the backup is on the person's own computer: they send it "
+            "themselves) or migrate_upload (it is at a public link), migrate_set_target, "
+            "migrate_add_code for each app that needs code, migrate_start. migrate_status "
+            "shows where a job stands. After upload the backup is checked in the background "
+            "(status says checking: true); while it is, migrate_start answers checking. "
+            "On needs_fix: migrate_read_log and migrate_query show why, migrate_propose_fix "
+            "offers a fix and migrate_approve_fix runs it once the person says yes. "
             "On failed with retryable true: migrate_retry. On done: migrate_handover gives "
             "the program that builds a new server a link to the upgraded zip."
         ),
@@ -158,8 +157,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         """Start the upgrade once every app has code or is left out.
 
         target: the version you expect (for example 19.0); another is target_changed.
-        While the backup is still checked after upload this answers checking: poll
-        migrate_status until checking is false, then start again.
+        While the backup is still checked after upload this answers checking;
+        migrate_status says when that is over.
         """
         pipeline.start(mine(job), target or None)
         return pipeline.view(job)
