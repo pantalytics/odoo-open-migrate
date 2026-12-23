@@ -70,10 +70,12 @@ HOP_MAKES = {
         "(to_jsonb(t)->>'openupgrade_legacy_19_0_option_id' IS NOT NULL OR "
         "(t.display_type = 'line_section' AND to_jsonb(t)->>'is_optional' = 'true'))"
     ),
-    # stock 18.0 post-migration: quality control, storage and cross dock, per warehouse.
+    # repair 17.0: the operation type of repairs. stock 18.0 post-migration: quality control,
+    # storage and cross dock. All of them per warehouse.
     "stock.picking.type": (
         "EXISTS (SELECT 1 FROM stock_warehouse w WHERE t.id::text IN (to_jsonb(w)->>'qc_type_id', "
-        "to_jsonb(w)->>'store_type_id', to_jsonb(w)->>'xdock_type_id'))"
+        "to_jsonb(w)->>'store_type_id', to_jsonb(w)->>'xdock_type_id', "
+        "to_jsonb(w)->>'repair_type_id'))"
     ),
     # repair 18.0 post-migration: the MTO rule for repair parts, one per warehouse.
     "stock.rule": (
@@ -105,6 +107,21 @@ HOP_MAKES = {
     ),
     # The customer's own screen as it was, switched off, beside the adjusted one (screens/views.py).
     "ir.ui.view": "NOT t.active AND t.name LIKE '%(before the upgrade)'",
+    # Point of Sale 17.0 gives each company with accounts that has no shop, or no bar, one with
+    # its own journal, payment methods and a floor with one table. Nothing was sold in them.
+    "pos.config": "NOT EXISTS (SELECT 1 FROM pos_session s WHERE s.config_id = t.id)",
+    "pos.payment.method": (
+        "NOT EXISTS (SELECT 1 FROM pos_payment p WHERE p.payment_method_id = t.id)"
+    ),
+    "account.journal": "NOT EXISTS (SELECT 1 FROM account_move m WHERE m.journal_id = t.id)",
+    "account.payment.method.line": (
+        "NOT EXISTS (SELECT 1 FROM account_payment p WHERE p.payment_method_line_id = t.id)"
+    ),
+    "restaurant.floor": "EXISTS (SELECT 1 FROM res_company c WHERE c.name = t.name->>'en_US')",
+    "restaurant.table": (
+        "EXISTS (SELECT 1 FROM restaurant_floor f JOIN res_company c ON c.name = f.name->>'en_US' "
+        "WHERE f.id = t.floor_id)"
+    ),
     # The administrator joins a channel that a module made.
     "discuss.channel.member": (
         "EXISTS (SELECT 1 FROM ir_model_data cd JOIN ir_module_module cm ON cm.name = cd.module "
@@ -119,6 +136,8 @@ PARENTS = {
     "ir.actions.server.history": ("ir.actions.server", "action_id"),
     # 19.0 has no route "Dropship Subcontractor on Order" any more.
     "stock.rule": ("stock.route", "route_id"),
+    # 17.0 has no event templates "Sell Online" and "Conference" any more.
+    "event.type.mail": ("event.type", "event_type_id"),
 }
 
 # Lines Odoo makes itself with a record of a module: the versions of the code of a

@@ -139,6 +139,7 @@ def same(old: str, new: str) -> bool:
         if isinstance(a, dict) and isinstance(b, dict):
             return all(
                 b.get(k) == v
+                or (isinstance(v, str) and v and v in b.values())  # under another language
                 or (not v and not b.get(k))
                 or (isinstance(v, str) and isinstance(b.get(k), str) and _same_text(v, b[k]))
                 for k, v in a.items()

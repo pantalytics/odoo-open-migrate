@@ -23,6 +23,7 @@ STRICT = {("ir_rule", "active")}  # a rule of a module that is off lets everybod
 OTHER_IDS = {
     "hr.contract": "openupgrade_legacy_19_0_contract_id",
     "hr.candidate": "candidate_id",
+    "repair.line": "old_repair_line_id",
     "sale.order.template.option": "openupgrade_legacy_19_0_option_id",
     "sale.order.option": "",  # nothing keeps it: check 1 counts them
 }
@@ -115,6 +116,10 @@ class Known:
     sql: dict[tuple[str, str], tuple] = field(default_factory=dict)
     # Links that may be empty on anyone's record when the shipped record they named went.
     went: set[tuple[str, str]] = field(default_factory=set)
+    # Names that Odoo's own update writes again on what came with the chart of accounts: named.
+    chart: set[tuple[str, str]] = field(default_factory=set)
+    # Many2many table to SQL on the target: the links (a, b) that Odoo adds itself, named.
+    made: dict[str, str] = field(default_factory=dict)
     # Rows that became something else (SQL on the source's row `t`), not compared by value.
     leave_out: dict[str, str] = field(default_factory=dict)
     # Columns that are there with another meaning: named as a field that went.
@@ -133,8 +138,81 @@ _MONTHS = {
     )
 }
 
+# The usual tax of a company, on a product that has no other one of that company.
+_DEFAULT_TAX = (
+    "SELECT r.prod_id AS a, r.tax_id AS b FROM {link} r JOIN account_tax x ON x.id = r.tax_id "
+    "JOIN res_company c ON c.id = x.company_id AND c.account_{use}_tax_id = x.id "
+    "WHERE NOT EXISTS (SELECT 1 FROM {link} o JOIN account_tax y ON y.id = o.tax_id "
+    "WHERE o.prod_id = r.prod_id AND y.company_id = x.company_id AND y.id <> x.id)"
+)
+_SOLD_IN = (
+    "CASE WHEN t.active AND EXISTS (SELECT 1 FROM pos_session s WHERE s.config_id = t.id) "
+    "THEN 't' ELSE '' END"
+)
+_NOT_AUTOMATION = (
+    "CASE WHEN t.usage = 'base_automation' THEN '' ELSE "
+    "coalesce(to_jsonb(t.name) ->> 'en_US', to_jsonb(t.name) #>> '{}', '') END"
+)
+
 HOPS: dict[str, Known] = {
-    "16.0 to 17.0": Known(),
+    "16.0 to 17.0": Known(
+        allow={
+            ("account_payment_term_line", "value"): one_of({"balance": "percent"}),
+            ("account_payment_term_line", "value_amount"): was_empty,  # of the balance: the rest
+            ("account_tax_group", "country_id"): was_empty,
+            ("forum_forum", "default_order"): one_of(
+                {"write_date desc": "last_activity_date desc"}
+            ),
+            ("hr_contract", "hr_responsible_id"): was_empty,  # required now
+            ("hr_leave_accrual_level", "added_value_type"): one_of(
+                {"days": "day", "hours": "hour"}
+            ),
+            ("hr_leave_accrual_level", "action_with_unused_accruals"): one_of({"postponed": "all"}),
+            ("ir_attachment", "res_field"): one_of({"data": "spreadsheet_binary_data"}),
+            ("ir_cron", "cron_name"): ANY,  # follows the name of its action
+            ("mail_message", "message_type"): one_of({"email": ("email", "email_outgoing")}),
+            ("mail_tracking_value", "field"): ANY,  # a number of ir.model.fields, given out again
+            ("mail_tracking_value", "old_value_float"): was_empty,  # had a column for money
+            ("mail_tracking_value", "new_value_float"): was_empty,
+            # One field for the planned and the real date.
+            ("mrp_production", "date_start"): was_empty,
+            ("mrp_production", "date_finished"): was_empty,
+            ("product_pricelist", "sequence"): ANY,  # numbered again, in the order they had
+            ("repair_order", "schedule_date"): was_empty,
+            ("res_partner", "company_registry"): was_empty,  # had a field for the Netherlands
+            ("stock_move", "quantity_done"): was_empty,  # what is reserved counts as well now
+            ("stock_picking_type", "code"): one_of({"incoming": ("incoming", "dropship")}),
+        },
+        # 17.0 has no private contacts: their details are hidden, which check 7 says.
+        leave_out={"res_partner": "t.type = 'private'"},
+        chart={("account_fiscal_position", "name")},
+        # What a part of a repair costs is on the sales order of the repair in 17.0.
+        dropped={("repair_line", "price_unit")},
+        made={
+            "product_taxes_rel": _DEFAULT_TAX.format(link="product_taxes_rel", use="sale"),
+            "product_supplier_taxes_rel": _DEFAULT_TAX.format(
+                link="product_supplier_taxes_rel", use="purchase"
+            ),
+        },
+        sql={
+            # Each company has groups of its own now, made from the ones they shared.
+            ("account_tax", "tax_group_id"): (
+                None,
+                "coalesce((SELECT coalesce(to_jsonb(g) ->> 'original_tax_group_id', g.id::text) "
+                "FROM account_tax_group g WHERE g.id = t.tax_group_id), '')",
+            ),
+            # The project's plan has the column it had, every other plan one of its own.
+            ("account_analytic_line", "account_id"): (
+                None,
+                "coalesce(t.account_id::text, (SELECT min(p.value) FROM "
+                "jsonb_each_text(to_jsonb(t)) p WHERE p.key ~ '^x_plan[0-9]+_id$'), '')",
+            ),
+            # A shop where nothing was ever sold is archived when there is a restaurant.
+            ("pos_config", "active"): (_SOLD_IN, _SOLD_IN),
+            # The name an automation had is on the automation itself, which is compared.
+            ("ir_act_server", "name"): (_NOT_AUTOMATION, _NOT_AUTOMATION),
+        },
+    ),
     "17.0 to 18.0": Known(
         allow={
             ("account_analytic_plan", "complete_name"): ANY,  # follows the plan's name
@@ -225,6 +303,12 @@ HOPS: dict[str, Known] = {
         went={("mail_activity", "activity_type_id")},
         # A contract that was not in force has no contract dates: deviations/hr_contract_19.
         sql={
+            # 19.0 finds the invoice of a payment without such a rule, and archives it.
+            ("account_reconcile_model", "active"): (
+                "CASE WHEN t.active AND to_jsonb(t) ->> 'rule_type' <> 'invoice_matching' "
+                "THEN 't' ELSE '' END",
+                None,
+            ),
             ("hr_contract", "date_start"): (
                 None,
                 "coalesce(t.contract_date_start, t.date_version)::text",
@@ -254,6 +338,7 @@ def for_hops(hops: list[str]) -> Known:
             ("ir_attachment", "checksum"): ANY,
             ("ir_attachment", "file_size"): ANY,
             ("ir_attachment", "index_content"): ANY,
+            ("ir_attachment", "mimetype"): ANY,
             ("ir_attachment", "res_field"): image_size,
             # The secret in a link; one that had none gets it.
             ("account_move", "access_token"): was_empty,
@@ -264,6 +349,8 @@ def for_hops(hops: list[str]) -> Known:
         known = HOPS.get(hop, Known())
         out.sql |= known.sql
         out.leave_out |= known.leave_out
+        out.chart |= known.chart
+        out.made |= known.made
         out.went |= known.went
         out.dropped |= known.dropped
         for mine, theirs in ((out.allow, known.allow), (out.shipped, known.shipped)):

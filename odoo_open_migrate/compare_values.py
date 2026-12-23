@@ -74,6 +74,8 @@ class Values(Look):
         self.went: list[tuple[str, str, int]] = []  # model, names, how many: shipped, gone
         self.went_wrong: list[str] = []  # the same, but a person had changed them
         self.went_ids: dict[str, set[int]] = {}  # model to the shipped ids that went
+        self.links_made: dict[str, set[int]] = {}  # many2many table to the ids Odoo added one to
+        self.renamed: dict[tuple[str, str], list] = {}  # names of the chart of accounts
         self.template_of: dict[int, int] = {}  # of the products an app brought
         self._again: dict[str, dict[int, set[str]]] | None = None
         self.links_gone: list[tuple] = []
@@ -211,6 +213,10 @@ class Values(Look):
             if sql := self.known.leave_out.get(t.name):
                 rows = self.cmp.q("ref", f'SELECT t.id FROM "{t.name}" t WHERE {sql}')
                 t.skip |= {r["id"] for r in rows}
+        if seen := self.cmp.seen_before():  # adjusted when the checks ran on this result before
+            views = {v["id"] for v in seen["views"]}
+            for t in tables:
+                t.skip |= views if t.name == "ir_ui_view" else set()
         self._not_on_both(tables)
         for t in tables:
             if went := t.only_ref & self.owned.get(t.model, set()):

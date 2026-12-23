@@ -99,6 +99,18 @@ ALL = (
         upstream="not offered yet",
     ),
     Deviation(
+        name="leave_hours_17",
+        hop="16.0 to 17.0",
+        why="Time off requests from before the upgrade count for 0 hours.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="leave_days_18",
+        hop="17.0 to 18.0",
+        why="A time off request in hours that waits for approval gets another number of days.",
+        upstream="not offered yet",
+    ),
+    Deviation(
         name="pos_tokens_18",
         hop="17.0 to 18.0",
         why="Every point of sale gets another token, and printed QR codes open nothing.",

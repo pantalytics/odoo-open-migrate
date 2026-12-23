@@ -169,10 +169,12 @@ def _gone(cmp) -> list[dict]:
     for model, (table, kind, column) in CONFIG.items():
         if not cmp.both(table):
             continue
+        # Through to_jsonb: an automation of 16.0 has its name on its server action.
+        name = f"to_jsonb(t) -> '{column}'"
         rows = cmp.q(
             "ref",
-            f"SELECT t.id, coalesce(to_jsonb(t.{column}) ->> 'en_US', to_jsonb(t.{column}) #>> "
-            f"'{{}}') AS name FROM {table} t WHERE {_own(table, model)}",
+            f"SELECT t.id, coalesce({name} ->> 'en_US', {name} #>> '{{}}') AS name "
+            f"FROM {table} t WHERE {_own(table, model)}",
         )
         if not rows:
             continue

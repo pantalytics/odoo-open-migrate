@@ -445,7 +445,8 @@ result zip, containers, volumes) at startup and then every hour; a job
 quality test (docs/plan.md section 5), in the order they ran, each with its
 number `n` (1 to 10, 13 and 14); `ok: null` means not run
 (`detail` "not run in v1") or not finished
-(`detail` `check_timeout`, or `check_failed` when its query stopped on an error).
+(`detail` `check_timeout`, `check_failed` when its query stopped on an error, or
+`check_too_big` when so much differs that it cannot be read).
 Checks 9, 13 and 14 also have `attention`, a list of what a person has to look
 at in the new Odoo: `{"what": "Automation rule \"Call back\"", "where":
 "Settings, Technical (with developer mode on), Automation, Automation Rules",

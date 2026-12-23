@@ -145,6 +145,22 @@ check: checks 1 to 6 count records and posted amounts.
 The four steps of 17.0 to 18.0 were measured on a 17.0 database with a case of each
 (`tests/integration/test_steps_18.py`), against what 18.0's own code computes.
 
+### `leave_hours_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** 17.0 keeps the hours of a time off request beside its days. The column stays empty for
+  every request there was, so a leave type in hours shows that nobody took any.
+- **What it does:** days times the hours of a working day of that employee, as 16.0 showed it.
+
+### `leave_days_18`
+
+- **Hop:** 17.0 to 18.0
+- **Upstream:** not offered yet
+- **Why:** a request in hours that waits for approval is worked out again during the update, when
+  its new fields for the hours are not filled. In the filled database three days became one.
+- **What it does:** puts the days and hours back.
+
 ### `pos_tokens_18`
 
 - **Hop:** 17.0 to 18.0

@@ -66,6 +66,12 @@ def links(values) -> tuple[list[str], int]:
     for link, (model, f, new) in todo.items():
         if sums[0][link] != sums[1][link]:
             lost, made = _pairs(values, model, f, new, [s[link][0] for s in sums])
+            if made and link in values.known.made:
+                rows = values.cmp.q("work", values.known.made[link])
+                hop = made & {(r["a"], r["b"]) for r in rows}
+                made -= hop
+                if hop:
+                    values.links_made[link] = {a for a, _ in hop}
             what = [f"{len(x)} {w}" for x, w in ((lost, "gone"), (made, "new")) if x]
             if what:
                 ids = few(sorted({a for a, _ in lost | made}), 5)
@@ -221,7 +227,7 @@ def _company_values(values, f, table, column, low, companies) -> set[int]:
         f'jsonb_each_text(t."{column}") v WHERE t."{column}" IS NOT NULL '
         f"AND t.id BETWEEN {low} AND {low + WINDOW - 1}",
     ):
-        new.setdefault(r["id"], {})[int(r["c"])] = r["v"]
+        new.setdefault(r["id"], {})[int(r["c"])] = r["v"] or ""  # null: empty on purpose
     default = {
         r["c"]: r["v"]
         for r in cmp.q(
@@ -355,6 +361,27 @@ def two_numbers(values) -> list[dict]:
     return items
 
 
+def _by_the_hop(values) -> list[dict]:
+    """What Odoo itself changed on records of the customer's, and a person may want otherwise."""
+    items = []
+    for link, ids in values.links_made.items():
+        which = "customer" if link == "product_taxes_rel" else "vendor"
+        items.append(
+            {"what": f"{len(ids)} products got a {which} tax of another company",
+             "where": "Sales, Products", "stops": False,
+             "detail": "They had a tax in one of your companies and none in the other. Odoo gave "
+             f"them the usual tax of that other company (ids {few(sorted(ids), 5)})."}
+        )  # fmt: skip
+    for (table, _column), names in values.renamed.items():
+        some = [f'"{old}" is "{new}"' for old, new in names]
+        items.append(
+            {"what": f"{len(names)} names from the chart of accounts were changed",
+             "where": f"Accounting, Configuration ({table.replace('_', '.')})", "stops": False,
+             "detail": f"Odoo wrote its own names again: {few(some, 6)}."}
+        )  # fmt: skip
+    return items
+
+
 def attention(values) -> list[dict]:
     """What did not get lost by a mistake, but is not in the new version either."""
     items = two_numbers(values)
@@ -374,6 +401,7 @@ def attention(values) -> list[dict]:
              "where": "nowhere: the new version of Odoo does not have them", "stops": False,
              "detail": f"{'; '.join(said)}."}
         )  # fmt: skip
+    items += _by_the_hop(values)
     if values.went:
         said = [
             f"{n} of {model}{f' ({names})' if names else ''}" for model, names, n in values.went

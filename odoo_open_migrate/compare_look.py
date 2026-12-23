@@ -240,7 +240,21 @@ class Look:
                 for i, v in left.items()
                 if i not in t.untouched or not (column in again.get(i, ()) or (rule and rule(*v)))
             }
+        if (t.name, column) in self.known.chart:
+            from_chart = left.keys() & self._chart(t.model)
+            if from_chart:
+                said = self.renamed.setdefault((t.name, column), [])
+                said += [left[i] for i in sorted(from_chart)]
+            left = {i: v for i, v in left.items() if i not in from_chart}
         return list(left)
+
+    def _chart(self, model: str) -> set[int]:
+        """The records that came with a country's chart of accounts: `<company>_<name>`."""
+        sql = (
+            "SELECT DISTINCT d.res_id AS id FROM ir_model_data d WHERE d.name ~ '^[0-9]+_' "
+            f"AND d.model = '{model}' AND (d.module = 'account' OR d.module LIKE 'l10n%')"
+        )
+        return {r["id"] for r in self.cmp.q("ref", sql)}
 
     def _written_again(self) -> dict[str, dict[int, set[str]]]:
         """Model to id to the fields OpenUpgrade writes again on it, whoever had it."""

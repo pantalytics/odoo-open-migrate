@@ -358,7 +358,7 @@ function screenFix(j) {
 
 // ok null: a check v1 does not run ("not run in v1"), or one that ran and did not finish.
 const NOT_IN_V1 = "not run in v1";
-const CHECK_DETAIL = { check_timeout: "Took too long to finish", check_failed: "Stopped on an error, so this was not compared" };
+const CHECK_DETAIL = { check_timeout: "Took too long to finish", check_failed: "Stopped on an error, so this was not compared", check_too_big: "Too much differs to look at, so this was not compared" };
 const notFinished = (c) => c.ok === null && c.detail !== NOT_IN_V1;
 const checkDetail = (c) => (c.ok === false || notFinished(c)) && c.detail ? CHECK_DETAIL[c.detail] || sentence(c.detail) : null;
 

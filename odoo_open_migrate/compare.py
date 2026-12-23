@@ -41,6 +41,7 @@ of its own. A check that still runs out of time reports `ok=None` with
 an upgrade that worked is not thrown away for a check that could not finish.
 """
 
+import json
 import logging
 import re
 from pathlib import Path
@@ -388,12 +389,27 @@ class Compare:
         return compare_links.every_value(self, Values(self, self.hops))
 
     def seen(self) -> dict:
-        """What the runner saw when it opened everything in the new Odoo; once."""
+        """What the runner saw when it opened everything in the new Odoo; once. It adjusts
+        views, so checks that run again on the same `work` read what it said the first time."""
+        if self._seen is None:
+            self._seen = self.seen_before()
         if self._seen is None:
             self._seen = self.runner.screens(
                 self.job_dir, self.target, self.addons, self.gone_fields
             )
+            text = json.dumps({"work": self._work(), "seen": self._seen})
+            (self.job_dir / SEEN).write_text(text)
         return self._seen
+
+    def _work(self) -> str:
+        """PostgreSQL's number of this `work`; one made again has another."""
+        sql = "SELECT oid::text AS o FROM pg_database WHERE datname = 'work'"
+        return "".join(r["o"] for r in self.q("work", sql))
+
+    def seen_before(self) -> dict | None:
+        path = self.job_dir / SEEN
+        said = json.loads(path.read_text()) if path.is_file() else {}
+        return said["seen"] if said and said["work"] == self._work() else None
 
     def screens(self) -> dict:
         return compare_custom.screens(self.seen())
@@ -402,8 +418,13 @@ class Compare:
         return compare_custom.set_up(self, self.seen())
 
 
+SEEN = "screens.json"  # in the job folder
 # A query's reason to stop, and what the check then says.
-NOT_FINISHED = {"query_timeout": "check_timeout", "query_failed": "check_failed"}
+NOT_FINISHED = {
+    "query_timeout": "check_timeout",
+    "query_failed": "check_failed",
+    "query_too_big": "check_too_big",
+}
 
 
 def quality(
