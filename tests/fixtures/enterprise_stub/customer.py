@@ -1,3 +1,5 @@
+import base64
+
 from odoo import fields
 
 partner = env["res.partner"].create(
@@ -30,6 +32,31 @@ tickets[0].message_post(body="First answer", message_type="comment")
 tickets[0].activity_schedule("mail.mail_activity_data_todo", summary="Call back")
 env["ir.attachment"].create(
     {"name": "photo.txt", "raw": b"photo", "res_model": "helpdesk.ticket", "res_id": tickets[0].id}
+)
+# Files in every place Odoo keeps them: a field, a column, the database, somewhere else.
+PNG = b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+tickets[0].write({"photo": PNG, "signature": base64.b64encode(b"signed by hand")})
+partner.support_badge = base64.b64encode(b"badge 7")
+Files, Param = env["ir.attachment"], env["ir.config_parameter"]
+of_ticket = {"res_model": "helpdesk.ticket", "res_id": tickets[1].id}
+Param.set_param("ir_attachment.location", "db")
+in_db = Files.create({**of_ticket, "name": "in the database.txt", "raw": b"kept in a row"})
+assert in_db.db_datas and not in_db.store_fname
+Param.search([("key", "=", "ir_attachment.location")]).unlink()
+Files.create({**of_ticket, "name": "Manual", "type": "url", "url": "https://example.com/manual"})
+Files.create({**of_ticket, "name": "photo.txt", "raw": b"another photo"})
+env.cr.commit()  # a change of a field is noted at the end of a transaction
+tickets[1].stage_id = done
+env.cr.commit()
+env["rating.rating"].create(
+    {
+        "res_model_id": env["ir.model"]._get_id("helpdesk.ticket"),
+        "res_id": tickets[1].id,
+        "partner_id": partner.id,
+        "rating": 5,
+        "feedback": "Quick help",
+        "consumed": True,
+    }
 )
 project = env["project.project"].create({"name": "Support work"})
 env["project.task"].create(
@@ -115,6 +142,24 @@ env["ir.ui.view"].create(
         "arch": "<data><field name='name' position='after'><field name='x_studio_floor'/></field></data>",
     }
 )
+env["ir.ui.view"].create(
+    {
+        "name": "Studio: a view that fits",
+        "model": "res.partner",
+        "inherit_id": env.ref("base.view_partner_form").id,
+        "arch": "<data><field name='website' position='after'><field name='x_studio_region'/></field></data>",
+    }
+)
+# Odoo's own views, edited by hand in the view editor.
+country = env.ref("base.view_country_form")
+country.arch = country.arch.replace("</form>", "<footer>Ask finance first</footer></form>")
+partners = env.ref("base.view_partner_tree")
+partners.arch = partners.arch.replace(
+    '<field name="email"', '<field name="support_level"/><field name="ref"/><field name="email"', 1
+)
+assert "support_level" in partners.arch and country.arch_updated and partners.arch_updated
+env.ref("project.menu_main_pm").with_user(env.ref("base.user_admin")).sequence = 3
+tickets[0].message_subscribe(partner.ids)
 env["ir.actions.act_window"].create(
     {"name": "My tasks", "res_model": "project.task", "view_mode": "gantt,list,form"}
 )

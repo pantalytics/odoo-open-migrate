@@ -233,18 +233,18 @@ def load_batches():
             "UPDATE account_payment_line SET state = 'uploaded' WHERE order_id = %s", (order.id,)
         )
         kept.stamp(order, [row])
-    kept.chatter("account.batch.payment", "account.payment.order", new)
-    for row in rows:
+    for row in rows:  # the file for the bank: an ordinary attachment of the order from here on
         cr.execute(
             "UPDATE ir_attachment SET res_field = NULL, name = coalesce(%s, name) "
-            "WHERE res_model = 'account.payment.order' AND res_id = %s "
+            "WHERE res_model = 'oom:account.batch.payment' AND res_id = %s "
             "AND res_field = 'export_file' RETURNING id",
-            (row.get("export_filename"), new[row["id"]]),
+            (row.get("export_filename"), row["id"]),
         )
         file = cr.fetchone()
         if file:
             cr.execute("UPDATE account_payment_order SET payment_file_id = %s WHERE id = %s",
                        (file[0], new[row["id"]]))  # fmt: skip
+    kept.chatter("account.batch.payment", "account.payment.order", new)
     env.invalidate_all()
     kept.carried("account_batch_payment", list(new))
     kept.carried("account_payment", [p for b in new for p in payments[b] if p in alive])

@@ -108,8 +108,12 @@ class Kept:
 
         `ids` is {old id: new id}. strip.py parked them under `oom:<old model>`. Anything
         `create` made itself (a "created" note, the followers it subscribed) stays beside them.
+        The file of a field the new model has not got stays parked: there nobody would see it
+        again, and settle.py exports what is parked.
         """
         self.env.flush_all()
+        fields = self.env[new_model]._fields.items()
+        binary = [name for name, field in fields if field.type in ("binary", "image")]
         parked, moved = f"oom:{old_model}", 0
         model_id = self.env["ir.model"]._get_id(new_model)
         for old, new in ids.items():
@@ -131,8 +135,9 @@ class Kept:
             )
             self.cr.execute(
                 "UPDATE ir_attachment SET res_model = %s, res_id = %s "
-                "WHERE res_model = %s AND res_id = %s",
-                (new_model, new, parked, old),
+                "WHERE res_model = %s AND res_id = %s "
+                "AND (res_field IS NULL OR res_field = ANY(%s))",
+                (new_model, new, parked, old, binary),
             )
             if "rating.rating" in self.env:
                 self.cr.execute(

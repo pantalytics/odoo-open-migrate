@@ -40,7 +40,7 @@ class Ticket(models.Model):
     ticket_ref = fields.Char()
     description = fields.Html()
     team_id = fields.Many2one("helpdesk.team")
-    stage_id = fields.Many2one("helpdesk.stage", ondelete="restrict")
+    stage_id = fields.Many2one("helpdesk.stage", ondelete="restrict", tracking=True)
     tag_ids = fields.Many2many("helpdesk.tag")
     partner_id = fields.Many2one("res.partner")
     partner_email = fields.Char()
@@ -49,6 +49,8 @@ class Ticket(models.Model):
     priority = fields.Selection([("0", "Low"), ("1", "Medium"), ("2", "High"), ("3", "Urgent")])
     active = fields.Boolean(default=True)
     close_date = fields.Datetime()
+    photo = fields.Image()  # an attachment with res_field
+    signature = fields.Binary(attachment=False)  # a column of the table itself
 
 
 class Report(models.Model):
@@ -72,6 +74,7 @@ class Partner(models.Model):
     support_level = fields.Selection([("gold", "Gold"), ("basic", "Basic")])
     support_code = fields.Char(company_dependent=True)  # up to 17.0 rows of ir_property
     support_team_id = fields.Many2one("helpdesk.team", company_dependent=True)
+    support_badge = fields.Binary()
     support_model_id = fields.Many2one("ir.model", ondelete="cascade")
 
 
