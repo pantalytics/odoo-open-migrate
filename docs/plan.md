@@ -186,6 +186,10 @@ The chat in screen 5 is an agent inside the factory, not a separate product.
 **Edition.** The upgrade keeps the backup's edition: Community stays
 Community, Enterprise stays Enterprise. Switching (Community to Enterprise or
 back) is only in the menu on the Upgrade button, never asked by default.
+*Direction since 2026-12-23: an Enterprise backup goes to Community, after a
+report of what stays behind. Measured on 19.0
+([spike](spikes/enterprise_to_community.md)), not built: Enterprise is still
+refused.*
 
 **Modules not from Odoo** get their own step, before any hop. The check
 finds them in the backup; for each the tool needs the code of the target
