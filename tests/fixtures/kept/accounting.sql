@@ -43,6 +43,9 @@ SELECT e.id, 1, m.journal_id, m.currency_id, m.currency_id, 'product', e.state, 
   greatest(s.sign, 0) * e.amount, greatest(-s.sign, 0) * e.amount, s.sign * e.amount, s.sign * e.amount, e.id * 10 + (s.sign + 1) / 2
 FROM e JOIN account_move m ON m.id = e.id CROSS JOIN LATERAL (VALUES (e.debit, 1), (e.credit, -1)) s(account, sign);
 
+-- last month is closed: the grinder's entry of that month still waits
+UPDATE res_company SET fiscalyear_lock_date = pg_temp.m(-1) WHERE id = 1;
+
 CREATE TABLE oom_enterprise.test_totals AS
   SELECT account_id, sum(balance) AS balance, count(*) AS items FROM account_move_line WHERE parent_state = 'posted' GROUP BY account_id;
 

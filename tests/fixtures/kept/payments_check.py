@@ -12,7 +12,10 @@ sent = Line.search([])
 assert sorted((x.invoice_id.id, x.level, x.state) for x in sent) == [
     (9001, 1, "sent"),
     (9002, 2, "sent"),
+    (9005, 1, "sent"),
 ]
+due = {x.invoice_id.id: (x.amount_due, x.balance_due) for x in sent}
+assert due == {9001: (100, 100), 9002: (200, 200), 9005: (60, 40)}, due  # in the invoice's currency
 one = env["res.partner"].browse(901)
 assert one.payment_responsible_id.id == 2 and one.payment_next_action_date == today + timedelta(
     days=7
@@ -66,7 +69,12 @@ assert not env["mail.mail"].search_count([]), "no mail"
 run = env["credit.control.run"].create({"date": today})
 run.generate_credit_lines()
 new = {x.invoice_id.id: x.level for x in run.line_ids}
-assert new == {9001: 2, 9002: 3, 9004: 1}, new
+assert new == {9001: 2, 9005: 2}, (new, "902 is reminded by hand")
+env["res.partner"].browse(902).manual_followup = False
+run = env["credit.control.run"].create({"date": today})
+run.generate_credit_lines()
+new = {x.invoice_id.id: x.level for x in run.line_ids}
+assert new == {9001: 2, 9005: 2, 9002: 3, 9004: 1}, new
 env.cr.execute("""SELECT count(*) FROM (SELECT account_id, sum(balance) b FROM account_move_line GROUP BY 1) t
     FULL JOIN oom_enterprise.test_totals o USING (account_id) WHERE t.b IS DISTINCT FROM o.balance""")
 assert env.cr.fetchone()[0] == 0, "no account changed by a cent"

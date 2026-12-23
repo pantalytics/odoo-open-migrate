@@ -21,6 +21,19 @@ FROM i JOIN account_move m ON m.id = i.id CROSS JOIN LATERAL (VALUES
   (1, 1, 'payment_term', (SELECT id FROM account_account WHERE code_store->>'1' = '121000')),
   (2, -1, 'product', (SELECT id FROM account_account WHERE code_store->>'1' = '400000'))) s(n, sign, display, account);
 
+-- 9005 is in a currency of twice the company's: 60 there is 30 here, and 40 of it is left
+INSERT INTO i VALUES (9005, 901, 45, 30, false, 11);
+UPDATE res_currency SET active = true WHERE name = 'CHF';
+INSERT INTO account_move (id, name, journal_id, company_id, currency_id, state, move_type, auto_post, date, invoice_date,
+  invoice_date_due, partner_id, commercial_partner_id, amount_total, amount_residual, payment_state, sequence_prefix, sequence_number)
+SELECT 9005, 'INV/9005', journal_id, 1, (SELECT id FROM res_currency WHERE name = 'CHF'), 'posted', 'out_invoice', 'no', CURRENT_DATE - 45,
+  CURRENT_DATE - 45, CURRENT_DATE - 45, 901, 901, 60, 40, 'partial', 'INV/', 9005 FROM account_move WHERE id = 9001;
+INSERT INTO account_move_line (id, move_id, company_id, journal_id, currency_id, company_currency_id, display_type, parent_state,
+  date, date_maturity, move_name, partner_id, account_id, name, debit, credit, balance, amount_currency, amount_residual, amount_residual_currency, reconciled)
+SELECT 90050 + id % 10, 9005, 1, journal_id, (SELECT id FROM res_currency WHERE name = 'CHF'), company_currency_id, display_type, 'posted',
+  CURRENT_DATE - 45, CURRENT_DATE - 45, 'INV/9005', 901, account_id, 'Work', sign(debit) * 30, sign(credit) * 30, sign(balance) * 30, sign(balance) * 60,
+  CASE WHEN balance > 0 THEN 20 ELSE 0 END, CASE WHEN balance > 0 THEN 40 ELSE 0 END, false FROM account_move_line WHERE move_id = 9001;
+
 CREATE TABLE oom_enterprise.e_account_followup_followup_line AS SELECT * FROM (VALUES
   (12, '{"en_US": "Second Reminder"}'::jsonb, 30, 1, true, true, true, false), (11, '{"en_US": "First Reminder"}'::jsonb, 15, 1, true, false, false, true),
   (13, '{"en_US": "Letter"}'::jsonb, 60, 1, false, true, false, false)) v(id, name, delay, company_id, send_email, send_letter, send_sms, create_activity);

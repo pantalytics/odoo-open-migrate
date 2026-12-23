@@ -126,12 +126,14 @@ def reached(levels):
         for item in items:
             due = item.date_maturity or item.date
             sent = min(due + timedelta(days=level[item.id].delay_days), TODAY)
+            foreign = item.currency_id != item.company_currency_id
+            left = item.amount_residual_currency if foreign else item.amount_residual
             vals.append({
                 "date": sent, "date_due": due, "date_sent": sent, "state": "sent",
                 "channel": level[item.id].channel, "invoice_id": item.move_id.id,
                 "partner_id": item.partner_id.id, "move_line_id": item.id,
                 "amount_due": item.amount_currency or item.balance,
-                "balance_due": item.amount_residual, "policy_level_id": level[item.id].id,
+                "balance_due": left, "policy_level_id": level[item.id].id,
             })  # fmt: skip
         env["credit.control.line"].create(vals)
         kept.carried("account_move_line", items.ids)
@@ -151,6 +153,7 @@ def partners():
         return value
 
     users = kept.alive("res.users", {own(r.get(names[0])) for r in rows})
+    by_hand = 0
     for row in rows:
         if row["id"] not in alive:
             continue
@@ -161,6 +164,10 @@ def partners():
             vals["payment_next_action_date"] = own(row[names[1]])
         if any(vals.values()):
             env["res.partner"].browse(row["id"]).write(vals)
+        by_hand += vals["manual_followup"]
+    if by_hand:
+        kept.note(f"Customers with manual reminders: {by_hand}. A follow-up run passes over them; "
+                  "they are under Follow-up, Manual Follow-ups.")  # fmt: skip
     kept.carried("res_partner", list(alive))
 
 

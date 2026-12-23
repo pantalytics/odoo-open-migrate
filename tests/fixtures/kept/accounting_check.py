@@ -107,7 +107,15 @@ before = {x.id: x.move_id.id for x in Line.search([("move_id", "!=", False)])}
 count = Move.search_count([])
 cron = env.ref("account_asset_management.ir_cron_assets_generator")
 assert cron.active
+lock = env.company.fiscalyear_lock_date
+closed = due.filtered(lambda x: x.line_date <= lock)
+assert closed
 env["account.asset.compute"].create({}).asset_compute()  # what the job runs, without its commit
+assert not closed.move_id, "nothing is posted in a closed month, and nothing moved out of it"
+assert Move.search_count([]) == count + len(due - closed)
+env.company.fiscalyear_lock_date = False
+env["account.asset.compute"].create({}).asset_compute()
+assert set(closed.mapped("move_id.date")) == set(closed.mapped("line_date"))
 assert Move.search_count([]) == count + len(due)
 assert all(Line.browse(i).move_id.id == move for i, move in before.items())
 seen = [

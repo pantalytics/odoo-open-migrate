@@ -238,7 +238,24 @@ def load_assets():
     kept.carried("account_asset", done)
     kept.carried("account_move", [m["id"] for a in new for m in moves[a]])
     compare(rows, new)
+    say_what_is_locked(new)
     env.ref("account_asset_management.ir_cron_assets_generator").sudo().active = True
+
+
+def say_what_is_locked(new):
+    """The nightly job passes over these: a locked period stays as it is."""
+    waiting = env["account.asset.line"].search([
+        ("asset_id", "in", list(new.values())), ("type", "=", "depreciate"),
+        ("init_entry", "=", False), ("move_check", "=", False), ("line_date", "<=", TODAY),
+    ])  # fmt: skip
+    locked = sum(
+        bool(x.company_id._get_violated_lock_dates(
+            x.line_date, False, x.asset_id.profile_id.journal_id))
+        for x in waiting
+    )  # fmt: skip
+    if locked:
+        kept.note(f"Depreciation in a locked period: {locked} lines are not posted. Open the "
+                  "period, or post them from the asset on the first open day.")  # fmt: skip
 
 
 def booked(ids):
