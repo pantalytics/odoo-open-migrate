@@ -120,7 +120,7 @@ async function pickTarget(target, autoStart) {
   try {
     let next = await api("POST", `/jobs/${j.id}/target`, { target });
     // While the backup is checked after upload, no auto-start: Start waits for the check.
-    if (autoStart && next.state === "ready" && !otherApps(next).length && !next.checking) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
+    if (autoStart && next.state === "ready" && !otherApps(next).length && !next.checking && !next.report.community) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
     ui.busy = false; ui.fresh = false; pushNext = true; setJobData(next); render();
   } catch (err) { fail(err); }
 }

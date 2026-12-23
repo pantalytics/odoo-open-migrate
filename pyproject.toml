@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "odoo-open-migrate"
 version = "0.1.0"
-description = "Upgrade an Odoo backup zip to a newer Odoo version, keeping its edition."
+description = "Upgrade an Odoo backup zip to a newer Odoo version, on Odoo Community."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"
@@ -30,7 +30,7 @@ odoo-open-migrate = "odoo_open_migrate.__main__:main"
 include = ["odoo_open_migrate*"]
 
 [tool.setuptools.package-data]
-odoo_open_migrate = ["data/*.json", "deviations/*.sql", "openupgrade_20/scripts/**/*", "server/web/*", "server/web/fonts/*"]
+odoo_open_migrate = ["data/*.json", "community/*.sql", "community/*.json", "deviations/*.sql", "openupgrade_20/scripts/**/*", "server/web/*", "server/web/fonts/*"]
 
 [tool.ruff]
 line-length = 100
@@ -42,3 +42,10 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["docker: runs Odoo in Docker for real (needs OOM_DOCKER=1 and a Docker daemon)"]
+
+[tool.ruff.lint.per-file-ignores]
+# Run in `odoo shell`, which gives them `env`; kept.py in front of them gives `kept`.
+"odoo_open_migrate/community/settle.py" = ["F821"]
+"odoo_open_migrate/community/strip_records.py" = ["F821"]
+"odoo_open_migrate/community/loads/*.py" = ["F821"]
+"tests/fixtures/**.py" = ["F821", "F401", "B018", "E501"]

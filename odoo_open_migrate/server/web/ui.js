@@ -44,7 +44,8 @@ function icon(name, size = 16, cls = "", width = 2) {
 
 const major = (v) => String(v).split(".")[0];
 const odoo = (v) => `Odoo\u00a0${major(v)}`;
-const hopWords = (hop) => { const [a, b] = String(hop).split(" to "); return `Odoo\u00a0${major(a)} to\u00a0${major(b)}`; };
+const STEP = { "Enterprise to Community": "Enterprise to Community", "Community to open apps": "Installing the open apps" };
+const hopWords = (hop) => { if (STEP[hop]) return STEP[hop]; const [a, b] = String(hop).split(" to "); return `Odoo\u00a0${major(a)} to\u00a0${major(b)}`; };
 const edition = (e) => (e === "enterprise" ? "Enterprise" : "Community");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // A sentence starts with a capital, but a file or module name is kept as it is (notes.zip, x_theme).
@@ -61,7 +62,9 @@ function started(iso) {
   if (d.toDateString() === new Date().toDateString()) return `today ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
-const journey = (j) => (j.target ? `${odoo(j.source)} to ${major(j.target)}` : `${odoo(j.source)} ${edition(j.edition)}`);
+// "Odoo 18 to 19"; an Enterprise backup says its edition too: "Odoo 19 Enterprise to 19 Community".
+const route = (j) => (j.edition === "enterprise" ? `${odoo(j.source)} Enterprise to ${major(j.target)} Community` : `${odoo(j.source)} to ${major(j.target)}`);
+const journey = (j) => (j.target ? route(j) : `${odoo(j.source)} ${edition(j.edition)}`);
 
 function size(bytes) {
   const units = [["GB", 1e9], ["MB", 1e6], ["KB", 1e3]];

@@ -48,7 +48,6 @@ def test_upload_refuses_what_is_not_a_backup(make, tmp_path):
 @pytest.mark.parametrize(
     ("manifest", "reason"),
     [
-        ({"version": "18.0+e"}, "enterprise_not_yet"),
         ({"version": "17.2", "major_version": "saas~17.2"}, "saas_series"),
         ({"version": "15.0", "major_version": "15.0"}, "too_old"),
         ({"version": "19.0", "major_version": "19.0"}, "same_version"),
@@ -168,10 +167,10 @@ def test_a_production_run_switches_back_on_what_was_on_before_packing(make):
 
 def test_a_job_refused_at_the_upload_keeps_no_zip(make, tmp_path):
     p = make()
-    job = p.upload("acme.zip", backup_zip(version="18.0+e"))
+    job = p.upload("acme.zip", backup_zip(version="15.0", major_version="15.0"))
     assert job.state == "failed"
     assert not (tmp_path / "jobs" / job.id / "backup.zip").exists()
-    assert p.store.get(job.id).error.reason == "enterprise_not_yet"
+    assert p.store.get(job.id).error.reason == "too_old"
 
 
 def test_the_log_is_read_from_its_end(make, tmp_path):

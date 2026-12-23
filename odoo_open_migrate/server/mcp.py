@@ -213,7 +213,9 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         """A link to a done job's upgraded zip, for the program that fills a new Odoo server.
 
         `url` works for 2 hours, more than once, without signing in. It is a secret: whoever
-        has it can download the whole database. Pass it to that program only.
+        has it can download the whole database. Pass it to that program only. For an
+        Enterprise backup `left_behind.url` is the zip with what is not in the result: give
+        that one to the person.
         """
         return links.handover(_owner(), job)
 
@@ -228,7 +230,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @_guard
     def migrate_report(job: str) -> dict:
         """{job, state, error, report}: per hop its outcome and time, the quality checks
-        once done, the AI's tool calls and who approved which fix."""
+        once done, the AI's tool calls and who approved which fix. For an Enterprise backup
+        `report.community`: which open app takes over what, and what stayed behind."""
         return pipeline.report(mine(job))
 
     app = server.streamable_http_app(

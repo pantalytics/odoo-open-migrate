@@ -80,7 +80,7 @@ A refused zip answers `{"refused": "<reason>", "detail": "<sentence>"}`.
 | `same_version` | Already on the target major. Nothing to upgrade | yes |
 | `openupgrade` | Community 16 to 18; OpenUpgrade covers every installed module on every hop (`Done` or `Nothing to do`) | yes |
 | `not_yet` | Community 16 to 18; at least one module is not covered. `not_covered` names each with its first gap | no |
-| `odoo_upgrade_service` | Enterprise 16 to 18. Odoo's service upgrades Odoo's modules; whether the subscription is valid only Odoo can say. Not in v1: always with the stop `enterprise_not_yet`, as the upload refuses it | no (v1) |
+| `enterprise_to_community` | Enterprise 16 to 19. Enterprise's modules go, open apps take over what they can; every other module is judged as above. `enterprise_apps` lists the apps with a `verdict` | yes |
 | `too_new` | Newer than the target, or a SaaS series above it (`saas~19.2`). Odoo has no downgrade | no |
 | `too_old` | Below 16.0 | no |
 | `saas_series` | An Odoo Online series between two majors (`saas~17.2`) | no |
@@ -88,7 +88,7 @@ A refused zip answers `{"refused": "<reason>", "detail": "<sentence>"}`.
 Per module and hop the status is OpenUpgrade's word (`Done`,
 `Nothing to do`), `not analysed` (the row is there and empty), or `unknown`
 (the module is not on OpenUpgrade's list: the customer's own, a third
-party's, or an Enterprise module). A module OpenUpgrade merged or renamed
+party's). A module OpenUpgrade merged or renamed
 ("Merged into account.") is followed under its new name on the next hop.
 
 ### Refusals and stops
@@ -110,7 +110,6 @@ sentence beside it.
 | `too_many_modules` | The manifest lists more than 5000 modules | refused |
 | `zip_too_large_unpacked` | The zip says it unpacks to more than 100 GiB, or to more than 50 times its own size, or one entry over 1 MiB unpacks to more than 200 times its packed size (a zip bomb). Checked before anything is unpacked | refused |
 | `no_filestore` | No `filestore/` folder: attachments and images would not come | stop (exit 1) |
-| `enterprise_not_yet` | An Enterprise backup; v1 upgrades Community only | stop (exit 1) |
 
 ## The tool, the HTTP API and MCP (built)
 
@@ -300,7 +299,7 @@ the run starts, not when the target is picked) or `code_missing` (an app
 marked found has no code folder on the worker).
 
 Backups v1 does not upgrade end `failed` at upload, with the sentence in
-`error.detail`: `enterprise_not_yet`, `saas_series`, `too_old`, `too_new`,
+`error.detail`: `saas_series`, `too_old`, `too_new`,
 `no_filestore`.
 
 **The check after upload.** Before anything can act on a backup, its
@@ -468,6 +467,25 @@ the tool says so and points to `page_url`, the upload screen, which with a
 bucket sends the file in parts past the proxy. Without a bucket the screen
 meets the same limit.
 
+**Enterprise backups** (docs/enterprise.md). The job's `edition` is what came
+in; the result is always Community. `hops` starts with `Enterprise to
+Community` and ends with `Community to open apps`; the target is 19.0 only.
+`report.enterprise` is `{"modules", "needs"}` (`needs`: other modules that
+depend on Enterprise's). `report.community.apps` is there once the target is
+picked: `[{"app", "verdict", "install", "note"}]`, `verdict` one of
+`replaced` (an open app, with the data), `partly`, `lost` (data exported
+only), `not_needed`. Once done it also has `installed` (`[{"name", "version",
+"repo", "commit"}]`), `python` (pinned packages), `tables` (`{"table",
+"module", "kind", "rows", "carried"}`), `views`, `custom_fields`,
+`selections`, `files`, `messages` and `left_behind` (`{"size"}`).
+`GET /api/jobs/{id}/left-behind` is the zip with what is not in the result
+(`404 no_left_behind` when there is none). Code added for an app that still
+depends on an Enterprise module is refused with `422 needs_enterprise`; a
+target with `"edition": "enterprise"` with `422 edition_change_not_yet`.
+`open_app_fetch_failed`: a repository or package of an open app could not be
+fetched (a retry can help); `open_app_missing`: it has no pin, or the module
+is not in it.
+
 **Handover link**, from `POST /api/jobs/{id}/handover` or
 `migrate_handover`: for the program that fills a new Odoo server with the
 result. It answers:
@@ -482,6 +500,8 @@ result. It answers:
   "edition": "community",
   "apps": [{"module": "x_custom_quote", "kind": "other", "version": "19.0.1.0",
             "source": "https://github.com/o/r@19.0"}],
+  "python": ["pkg==1.2.3"],
+  "left_behind": {"url", "filename", "size"},
   "expires_at": "<iso time>"
 }
 ```
@@ -494,10 +514,15 @@ It dies earlier when the job is removed (`404 no_job`), by hand or at its
 runs is finished. `sha256` is made when the zip is packed (`report.result`,
 `{"size", "sha256"}`); `null` for a job from before that. `apps` are the
 apps not from Odoo that are in the database: the new server needs their
-code. The zip holds the whole database, so the link is a secret: fetch it,
+code. After an Enterprise backup the open apps are among them, `kind` `open`
+and `source` a repository at a commit; `python` is what they need installed;
+`left_behind` (else `null`) is a second link, to the zip with what is not in
+the result, for the person. The zip holds the whole database, so the link is a secret: fetch it,
 do not show or store it.
 
-*Platform change that follows.* The platform (`odoo-mcp-pro-admin`) calls
+*Platform change that follows.* For an Enterprise backup the platform attaches
+the repositories in `apps` at their commit, installs `python`, stops refusing
+the job for its `edition`, and gives the member `left_behind`. It calls
 `migrate_handover` (or the route) with the member's own bearer when the
 member asks for a server from a job, fetches `url` server side, compares
 `size` and `sha256`, and never logs the link. `migrate_upload_link` and

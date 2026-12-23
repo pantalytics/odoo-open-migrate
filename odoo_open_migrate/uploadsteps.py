@@ -7,6 +7,7 @@ with `delete`, which also removes what the runner left for it.
 
 import io
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import BinaryIO
 
@@ -128,20 +129,13 @@ class UploadSteps:
                 self._disk(size * (DISK_FACTOR - 1 + hops_mod.NEWEST - hops_mod.OLDEST))
             try:
                 b = backup_mod.read(zip_path, name or None)
+                job = self._new_job(job_id, name, b, owner)
+                stop = refusal(replace(b, edition=job.edition))
             except backup_mod.Refused as exc:
                 raise PipelineError(exc.reason, exc.detail, 422) from None
         except BaseException:
             self.drop_upload(job_id)
             raise
-        job = Job(
-            id=job_id,
-            filename=name or "backup.zip",
-            source=b.series,
-            edition=b.edition,
-            modules=len(b.modules),
-            owner=owner,
-        )
-        stop = refusal(b)
         if not stop:
             self._queue_check(job)  # dump.sql through the filter, in the background
         if stop:
@@ -154,6 +148,20 @@ class UploadSteps:
             self._uploading.pop(job_id, None)
         if not stop:
             self._spawn_check(job_id)
+        return job
+
+    def _new_job(self, job_id: str, name: str, b: backup_mod.Backup, owner: str) -> Job:
+        """The job of a zip that could be read; an Enterprise one also says what is Enterprise."""
+        job = Job(
+            id=job_id,
+            filename=name or "backup.zip",
+            source=b.series,
+            edition=b.edition,
+            modules=len(b.modules),
+            owner=owner,
+        )
+        if b.edition == backup_mod.ENTERPRISE and not refusal(b):
+            self._read_enterprise(job, self.job_dir(job_id) / "backup.zip")
         return job
 
     # -- remove ------------------------------------------------------------

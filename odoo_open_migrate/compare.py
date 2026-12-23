@@ -41,9 +41,10 @@ import logging
 import re
 from pathlib import Path
 
-from . import compare_stock
+from . import compare_files, compare_stock
 from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
 from .compare_records import explain
+from .compare_sql import check, few, owned, parent_owned
 from .recipe import Recipe
 from .runner import RunError, logtail
 
@@ -53,51 +54,18 @@ __all__ = ["MOVES", "PARTIAL", "TECHNICAL", "Compare", "check", "quality"]
 
 BIG = 1_000_000
 CHUNK = 60
-BUCKET = 5000
-MAX_BUCKETS = 20  # check 5 looks into at most this many buckets that differ
 BIG_TABLE = 1_000_000  # rows (pg_class.reltuples): counted in a statement of its own
 CHECK_TIMEOUT_MS = 30 * 60 * 1000
-SHOW = 8
 
 _MODEL = re.compile(r"^[a-z0-9_.]+$")
-
-
-def _owned(model: str, alias: str = "t") -> str:
-    """SQL: the row `alias` of `model` has an xml id of an installed module."""
-    return (
-        "EXISTS (SELECT 1 FROM ir_model_data d JOIN ir_module_module mm ON mm.name = d.module "
-        f"WHERE d.model = {model} AND d.res_id = {alias}.id)"
-    )
-
-
-def _parent_owned(column: str, alias: str = "t") -> str:
-    """SQL: the record the row `alias` is attached to has an xml id of an installed module."""
-    return (
-        "EXISTS (SELECT 1 FROM ir_model_data p JOIN ir_module_module pm ON pm.name = p.module "
-        f"WHERE p.model = {alias}.{column} AND p.res_id = {alias}.res_id)"
-    )
-
-
-# The customer's files: stored, not a generated asset (those have a url), on no record of a module.
-ATTACHMENTS = (
-    "t.type = 'binary' AND t.url IS NULL AND coalesce(t.res_model, '') <> 'ir.ui.view' "
-    f"AND NOT {_owned(repr('ir.attachment'))} AND NOT {_parent_owned('res_model')}"
-)
-
-
-def check(n: int, name: str, ok: bool | None, detail: str) -> dict:
-    return {"n": n, "name": name, "ok": ok, "detail": detail}
-
-
-def _few(items, show: int = SHOW) -> str:
-    items = list(items)
-    more = f" and {len(items) - show} more" if len(items) > show else ""
-    return ", ".join(str(i) for i in items[:show]) + more
+_NAME = re.compile(r"^[a-z0-9_]+$")
 
 
 class Compare:
-    def __init__(self, runner, job_dir: Path):
+    def __init__(self, runner, job_dir: Path, enterprise: list[str] | None = None):
         self.runner, self.job_dir = runner, Path(job_dir)
+        self.enterprise = set(enterprise or [])  # Enterprise's modules the job took off
+        self._one_side: dict[str, set[str]] = {}
         self._tables: dict[str, set[str]] = {}
         self._attached: dict[str, dict[str, str]] = {}
         self._models: dict[str, set[str]] = {}
@@ -160,13 +128,44 @@ class Compare:
             } - TECHNICAL
         return self._models[db]
 
+    def one_side(self, db: str) -> set[str]:
+        """After Enterprise went: the models only its modules have (`ref`), or only the open
+        apps (`work`). A message or a file on a ticket is then on another model, or in what
+        stayed behind, and not compared by count."""
+        if not self.enterprise:
+            return set()
+        if not self._one_side:
+            opened = {m["name"] for m in self.runner.settled(self.job_dir).get("installed", [])}
+            for d, modules in (("ref", self.enterprise), ("work", opened)):
+                names = ", ".join(repr(m) for m in sorted(modules) if _NAME.match(m)) or "''"
+                rows = self.q(
+                    d,
+                    "SELECT m.model FROM ir_model m JOIN ir_model_data x "
+                    "ON x.model = 'ir.model' AND x.res_id = m.id "
+                    f"GROUP BY m.model HAVING bool_and(x.module IN ({names}))",
+                )
+                self._one_side[d] = {r["model"] for r in rows if _MODEL.match(r["model"])}
+        return self._one_side[db]
+
+    def views_gone(self) -> int:
+        """The customer's own views that stood on Enterprise's: they went with it."""
+        views = self.runner.settled(self.job_dir).get("views", []) if self.enterprise else []
+        return sum(1 for v in views if v["what"] == "went with Enterprise")
+
+    def on_both(self, db: str, column: str) -> str:
+        """SQL: the record the row `t` is attached to is of a model both sides have."""
+        names = ", ".join(repr(m) for m in sorted(self.one_side(db)))
+        return f" AND coalesce(t.{column}, '') NOT IN ({names})" if names else ""
+
     def customers(self, db: str, model: str) -> str:
         """SQL: the row `t` of `model` is the customer's (see the module's docstring)."""
-        where = f"NOT {_owned(repr(model))}"
+        where = f"NOT {owned(repr(model))}"
         if model in ONLY:
             where += f" AND {ONLY[model]}"
         column = self.attached(db).get(model.replace(".", "_"))
-        return where + (f" AND NOT {_parent_owned(column)}" if column else "")
+        if not column:
+            return where
+        return where + f" AND NOT {parent_owned(column)}" + self.on_both(db, column)
 
     def counts(self, db: str, models: list[str]) -> dict[str, int]:
         """The customer's records per model (see the module's docstring)."""
@@ -214,6 +213,8 @@ class Compare:
                 explained.append(f"{line} (from {', '.join(sources)})")
             elif m in ADDED and b[m] > a[m] and self.added(m) == b[m] - a[m]:
                 explained.append(f"{line} (added by OpenUpgrade)")
+            elif m == "ir.ui.view" and 0 < a[m] - b[m] <= self.views_gone():
+                explained.append(f"{line} (built on Enterprise's own, kept in the export)")
             elif why := explain(self, m, a[m], b[m]):
                 explained.append(f"{line} ({why})")
             else:
@@ -227,12 +228,12 @@ class Compare:
             (explained if b.get(dest, 0) >= moved else bad).append(line)
         detail = f"{len(ref & work)} models counted"
         if bad:
-            detail += f"; {len(bad)} differ: {_few(bad)}"
+            detail += f"; {len(bad)} differ: {few(bad)}"
         if explained:
-            detail += f"; moved by the hop: {_few(explained)}"
+            detail += f"; moved by the hop: {few(explained)}"
         with_records = [f"{m} ({n})" for m, n in gone.items() if n]
         if with_records:
-            detail += f"; only in the source, with records: {_few(with_records)}"
+            detail += f"; only in the source, with records: {few(with_records)}"
         if len(gone) > len(with_records):
             detail += f"; only in the source, empty: {len(gone) - len(with_records)}"
         if work - ref:
@@ -253,7 +254,7 @@ class Compare:
         detail = f"{len(a)} {what} compared"
         if diff:
             shown = ["/".join(str(x) for x in k) for k in diff]
-            detail += f"; {len(diff)} differ ({'/'.join(key)}): {_few(shown)}"
+            detail += f"; {len(diff)} differ ({'/'.join(key)}): {few(shown)}"
         return check(n, name, not diff, detail)
 
     def trial_balance(self) -> dict:
@@ -287,54 +288,23 @@ class Compare:
     # -- 5 --------------------------------------------------------------------------
 
     def attachments(self) -> dict:
-        if not self.both("ir_attachment"):
-            return check(5, "Attachments", False, "ir_attachment is missing")
-        buckets = (
-            f"SELECT id / {BUCKET} AS b, count(*) AS n, "
-            "md5(string_agg(id::text || ':' || coalesce(checksum, ''), ',' ORDER BY id)) AS h "
-            f"FROM ir_attachment t WHERE {ATTACHMENTS} GROUP BY 1"
-        )
-        a, b = self.keyed("ref", buckets, ("b",)), self.keyed("work", buckets, ("b",))
-        total = sum(r["n"] for r in a.values())
-        missing, changed = [], []
-        differ = [key for key, row in sorted(a.items()) if b.get(key, {}).get("h") != row["h"]]
-        for key in differ[:MAX_BUCKETS]:
-            low = int(key[0]) * BUCKET  # a range, so the index on id is used
-            rows = (
-                f"SELECT id, coalesce(checksum, '') AS c FROM ir_attachment t "
-                f"WHERE t.id >= {low} AND t.id < {low + BUCKET} AND {ATTACHMENTS}"
-            )
-            old = {r["id"]: r["c"] for r in self.q("ref", rows)}
-            new = {r["id"]: r["c"] for r in self.q("work", rows)}
-            missing += [i for i in old if i not in new]
-            changed += [i for i in old if i in new and new[i] != old[i]]
-        detail = f"{total} of the customer's attachments compared by checksum"
-        if missing:
-            detail += f"; {len(missing)} missing: ids {_few(sorted(missing))}"
-        if changed:
-            detail += f"; {len(changed)} with another checksum: ids {_few(sorted(changed))}"
-        rest = len(differ) - MAX_BUCKETS
-        if rest > 0:
-            detail += f"; {rest} more ranges of {BUCKET} ids differ, not looked into"
-        detail += "; files on disk are not opened in v1"
-        ok = False if missing or changed else (None if rest > 0 else True)
-        return check(5, "Attachments", ok, detail)
+        return compare_files.attachments(self)
 
     # -- 6 --------------------------------------------------------------------------
 
     def users(self) -> dict:
         """Users, their companies and their groups. A user a module owns that was not active
         (the template users, like base.default_user that 19.0 drops) may go; no other."""
-        users = f"SELECT id, login, active, {_owned(repr('res.users'))} AS owned FROM res_users t"
+        users = f"SELECT id, login, active, {owned(repr('res.users'))} AS owned FROM res_users t"
         a, b = self.keyed("ref", users, ("id",)), self.keyed("work", users, ("id",))
         problems = []
         template = {k for k, r in a.items() if k not in b and r["owned"] and not r["active"]}
         gone = sorted(k[0] for k in a if k not in b and k not in template)
         changed = sorted(k[0] for k in a if k in b and a[k] != b[k])
         if gone:
-            problems.append(f"users gone: ids {_few(gone)}")
+            problems.append(f"users gone: ids {few(gone)}")
         if changed:
-            problems.append(f"login or active changed: ids {_few(changed)}")
+            problems.append(f"login or active changed: ids {few(changed)}")
         skip = {k[0] for k in template}
         rel = "SELECT user_id, cid FROM res_company_users_rel"
         ca, cb = (
@@ -343,7 +313,7 @@ class Compare:
         )
         lost_c = sorted({k[0] for k in ca if k not in cb and k[0] not in skip})
         if lost_c:
-            problems.append(f"lost a company: user ids {_few(lost_c)}")
+            problems.append(f"lost a company: user ids {few(lost_c)}")
         # Effective groups (implied ones included), by xml id: 19.0 stores only the explicit ones.
         groups = (
             "WITH RECURSIVE eff(uid, gid) AS (SELECT uid, gid FROM res_groups_users_rel UNION "
@@ -362,15 +332,15 @@ class Compare:
         lost = [k for k in ga if k not in gb and k[1] in exists and k[0] not in skip]
         if lost:
             names = sorted({k[1] for k in lost})
-            problems.append(f"{len(lost)} group memberships lost, of {_few(names, 4)}")
+            problems.append(f"{len(lost)} group memberships lost, of {few(names, 4)}")
         dropped = sorted({k[1] for k in ga if k[1] not in exists})
         detail = f"{len(a)} users, {len(ga)} effective group memberships compared"
         if problems:
             detail += "; " + "; ".join(problems)
         if dropped:
-            detail += f"; {len(dropped)} groups not in the target version: {_few(dropped, 4)}"
+            detail += f"; {len(dropped)} groups not in the target version: {few(dropped, 4)}"
         if template:
-            detail += f"; inactive template users dropped by the hop: ids {_few(sorted(skip))}"
+            detail += f"; inactive template users dropped by the hop: ids {few(sorted(skip))}"
         return check(6, "Users, groups and companies", not problems, detail)
 
     # -- 7, 8 ------------------------------------------------------------------------
@@ -396,7 +366,7 @@ class Compare:
         if kept:
             detail += f"; {kept} obsolete records kept, something still refers to them"
         if missing:
-            detail += f"; no log for {_few(missing)}"
+            detail += f"; no log for {few(missing)}"
         if errors:
             lines = [f"{hop}: {logtail.redact(line)[:200]}" for hop, line in shown[:3]]
             detail += "; first: " + " | ".join(lines)
@@ -425,7 +395,7 @@ class Compare:
             f"{m} ({s})" for m, s in work.items() if s in ("to upgrade", "to install", "to remove")
         )
         lost, gone = [], []
-        for name in sorted(ref - dropped):
+        for name in sorted(ref - dropped - self.enterprise - {"studio_customization"}):
             name = renamed.get(name, name)
             state = work.get(name)
             if state is None:
@@ -435,13 +405,15 @@ class Compare:
         installed = sum(1 for s in work.values() if s == "installed")
         detail = f"{installed} apps installed"
         if pending:
-            detail += f"; pending: {_few(pending)}"
+            detail += f"; pending: {few(pending)}"
         if lost:
-            detail += f"; no longer installed: {_few(lost)}"
+            detail += f"; no longer installed: {few(lost)}"
         if gone:
-            detail += f"; renamed or merged by the hop: {_few(gone)}"
+            detail += f"; renamed or merged by the hop: {few(gone)}"
         if dropped:
-            detail += f"; left out by the recipe: {_few(sorted(dropped))}"
+            detail += f"; left out by the recipe: {few(sorted(dropped))}"
+        if self.enterprise:
+            detail += f"; {len(self.enterprise)} of Enterprise taken off"
         return check(8, "Apps installed", not (pending or lost), detail)
 
 
@@ -449,9 +421,11 @@ class Compare:
 NOT_FINISHED = {"query_timeout": "check_timeout", "query_failed": "check_failed"}
 
 
-def quality(runner, job_dir: Path, hop_logs: list[Path]) -> list[dict]:
+def quality(
+    runner, job_dir: Path, hop_logs: list[Path], enterprise: list[str] | None = None
+) -> list[dict]:
     """Checks 1 to 10 of docs/plan.md section 5, in order."""
-    c = Compare(runner, job_dir)
+    c = Compare(runner, job_dir, enterprise)
     steps = [
         (1, "Records per model", c.records),
         (2, "Trial balance", c.trial_balance),

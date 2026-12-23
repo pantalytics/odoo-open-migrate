@@ -89,6 +89,28 @@ class FakeRunner:
         tail = FAKE_ERROR if fails else ""
         return HopResult(ok=not fails, seconds=time.monotonic() - started, log=log, error_tail=tail)
 
+    def strip(self, job_dir, source, modules, fixes_pre, fixes_post, neutralize) -> HopResult:
+        return self._step(job_dir, "strip", source, "enterprise-community.log")
+
+    def open_apps(
+        self, job_dir, target, install, repos, loads, fixes_pre, fixes_post, addons, neutralize,
+        update,
+    ) -> HopResult:  # fmt: skip
+        with zipfile.ZipFile(Path(job_dir) / "left_behind.zip", "w") as zf:
+            zf.writestr("fields.csv", "model,field,label\n")
+        return self._step(job_dir, "open_apps", target, "open-apps.log")
+
+    def _step(self, job_dir: Path, name: str, series: str, log_name: str) -> HopResult:
+        self.calls.append((name, series))
+        time.sleep(self.delay)
+        log = Path(job_dir) / "logs" / log_name
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(f"INFO odoo: {name} done\n")
+        return HopResult(ok=True, seconds=self.delay, log=log)
+
+    def settled(self, job_dir: Path) -> dict:
+        return {"tables": [], "views": [], "files": 0, "installed": []}
+
     def query(
         self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
     ) -> list[dict]:

@@ -3,7 +3,7 @@
 "use strict";
 
 const otherApps = (j) => j.apps.filter((a) => a.kind !== "oca");
-const UPLOAD_STOPS = new Set(["enterprise_not_yet", "saas_series", "too_old", "same_version", "too_new", "no_filestore"]);
+const UPLOAD_STOPS = new Set(["saas_series", "too_old", "same_version", "too_new", "no_filestore"]);
 
 const AI_REASON = {
   ai_key_refused: "The AI key was refused, so the AI cannot look for a fix.",
@@ -12,9 +12,9 @@ const AI_REASON = {
   ai_rate_limited: "The AI is busy right now, so there is no fix yet.",
 };
 const STOP_TITLE = {
-  enterprise_not_yet: "Enterprise backup", saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
+  saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
   same_version: "Already on the newest Odoo", too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted",
-  oca_fetch_failed: "An OCA app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
+  oca_fetch_failed: "An OCA app could not be fetched", open_app_fetch_failed: "An open app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
   restore_failed: "The backup did not restore", too_big: "Backup too big", empty_file: "Empty file",
 };
 
@@ -136,17 +136,15 @@ function screenUpload() {
 
 function screenUploaded(j) {
   const [first, ...rest] = j.targets;
-  const other = j.edition === "enterprise" ? "Community" : "Enterprise";
+  const to = j.edition === "enterprise" ? " Community" : "";
   return [
     ui.fresh ? alertBox("ok", "Backup uploaded") : null,
     h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
     h("div", { class: "stack" },
       fileRow(j.filename, appsSub(j), changeMenu(j, [])),
       checkingLine(j),
-      h("div", {}, menuButton("target", `Upgrade to ${odoo(first)}`, [
+      h("div", {}, menuButton("target", `Upgrade to ${odoo(first)}${to}`, [
         ...rest.map((t) => ({ label: `Upgrade to ${odoo(t)}`, run: () => pickTarget(t, true) })),
-        ...(rest.length ? ["-"] : []),
-        { label: `Switch to ${other}`, why: "Not yet", disabled: true },
       ], { onMain: () => pickTarget(first, true) }))),
   ];
 }
@@ -210,16 +208,28 @@ function checkingLine(j) {
   return h("p", { class: "muted checking", role: "status" }, "Checking your backup. A large one can take a while.");
 }
 
+// Enterprise's apps, and what becomes of each: before the start only what an app loses is
+// explained, afterwards (in a fold) every one.
+const VERDICT = { replaced: ["ok", "Open app"], partly: ["warn", "Partly"], lost: ["", "Export only"] };
+function communityFold(j, open) {
+  const apps = ((j.report.community || {}).apps || []).filter((a) => VERDICT[a.verdict]);
+  if (!apps.length) return null;
+  const list = h("ul", { class: "rows" }, apps.map((a) => h("li", {},
+    h("span", { class: "what" }, h("b", {}, a.app), a.note && !(open && a.verdict === "replaced") ? h("span", {}, sentence(a.note)) : null), badge(...VERDICT[a.verdict]))));
+  return open ? list : fold("enterprise", plural(apps.length, "Enterprise app", "Enterprise apps"), list);
+}
+
 function screenApps(j) {
   const apps = otherApps(j);
   const left = apps.filter((a) => a.state === "needs_code").length;
   const reset = j.report.code_reset;
   const again = reset && apps.some((a) => a.state === "needs_code" && reset.modules.includes(a.module));
   return [
-    h("h1", { tabindex: "-1" }, left ? `${plural(left, "app needs", "apps need")} new code` : `Ready to upgrade to ${odoo(j.target)}`),
-    fileRow(j.filename, `${odoo(j.source)} to ${major(j.target)}`, changeMenu(j, j.targets)),
+    h("h1", { tabindex: "-1" }, left ? `${plural(left, "app needs", "apps need")} new code` : `Ready to upgrade to ${odoo(j.target)}${j.report.community ? " Community" : ""}`),
+    fileRow(j.filename, route(j), changeMenu(j, j.targets)),
     again ? alertBox("warn", `Your app code was for ${odoo(reset.target)}; add it again for ${odoo(j.target)}.`) : null,
     apps.length ? h("ul", { class: "rows" }, apps.map((a) => appRow(j, a))) : null,
+    left ? null : communityFold(j, true),
     checkingLine(j),
     h("div", { class: "row-actions center" },
       btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || j.checking }),
@@ -339,12 +349,15 @@ function screenDone(j) {
     ...leftOut.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, "Left out of the upgrade")), badge("", "Left out"))),
   ];
   const label = `Download ${odoo(j.target)} backup`;
+  const left = (j.report.community || {}).left_behind;
   return [
     h("div", { class: "done-mark" }, icon("check", 24, "ico-ok", 2.4)),
     h("h1", { tabindex: "-1" }, `Your ${odoo(j.target)} is ready`),
     h("div", { class: "row-actions" },
       btn("download", ui.downloading ? "Preparing download" : label, () => download(j), { disabled: ui.downloading, attrs: { "aria-busy": ui.downloading ? "true" : null } }),
+      left ? h("a", { class: "btn btn-outline", href: `/api/jobs/${j.id}/left-behind`, download: "", "data-focus": "left-behind" }, "Download other data") : null,
       btn("another", "Upgrade another backup", newBackup, { kind: "outline" })),
+    communityFold(j),
     rows.length ? fold("report", checks.length ? checksTitle(checks) : plural(leftOut.length, "app left out", "apps left out"), h("ul", { class: "rows" }, rows)) : null,
     fold("restore", "How to restore it", h("ul", { class: "restore" },
       h("li", {}, h("b", {}, "Odoo database manager: "), "Restore, and pick this zip."),
@@ -366,7 +379,7 @@ function screenEnd(j) {
   const main = retry ? btn("retry", "Try again", () => act("POST", `/jobs/${j.id}/retry`)) : hasLog ? logLink(j) : null;
   return [
     h("h1", { tabindex: "-1" }, atUpload ? "This backup cannot be upgraded yet" : "Upgrade stopped"),
-    fileRow(j.filename, j.target ? `${odoo(j.source)} to ${major(j.target)}` : appsSub(j)),
+    fileRow(j.filename, j.target ? route(j) : appsSub(j)),
     alertBox("bad", title, sentence(err.detail) || null),
     h("div", { class: "row-actions" }, main, helpLink(), btn("another", "Upload another backup", newBackup, { kind: main ? "outline" : "primary" })),
     hasLog ? logFold(j) : tail,
@@ -381,7 +394,7 @@ function screenName(j) {
     case "uploaded": return "uploaded";
     case "needs_code": return "apps";
     // A job with no apps to show starts from the version menu, once its check is done.
-    case "ready": return otherApps(j).length || j.checking ? "apps" : "uploaded";
+    case "ready": return otherApps(j).length || j.checking || j.report.community ? "apps" : "uploaded";
     case "running": return "running";
     case "needs_fix": return "fix";
     case "done": return "done";

@@ -1,0 +1,291 @@
+-- Enterprise's modules off, on the version the backup is on. Runs as the database's owner,
+-- in one transaction, with `oom_enterprise.off` filled first (strip.py). What it does and
+-- why in this order: docs/enterprise.md, "Taking Enterprise off".
+
+CREATE TABLE oom_enterprise.tables (name text PRIMARY KEY, kept text NOT NULL, kind text NOT NULL, model text, module text);
+CREATE TABLE oom_enterprise.fields (model text, name text, ttype text, relation text, label text, state text,
+                                    PRIMARY KEY (model, name));
+CREATE TABLE oom_enterprise.carried (name text, id int, PRIMARY KEY (name, id));
+CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, value text);
+CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
+CREATE TABLE oom_enterprise.notes (what text, n bigint);
+
+CREATE FUNCTION oom_enterprise.kept_name(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN length(t) <= 61 THEN 'e_' || t
+              ELSE 'e_' || left(t, 50) || '_' || left(md5(t), 8) END $$;
+
+CREATE FUNCTION oom_enterprise.is_table(t text) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = 'public' AND c.relname = t AND c.relkind IN ('r', 'p')) $$;
+
+CREATE FUNCTION oom_enterprise.has_column(t text, c text) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = t AND column_name = c) $$;
+
+-- Whether a dotted path of field names ("partner_id.country_id.code") still exists.
+CREATE FUNCTION oom_enterprise.path_ok(start text, path text) RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+DECLARE part text; m text := start; f record;
+BEGIN
+  FOREACH part IN ARRAY string_to_array(trim(path), '.') LOOP
+    IF part = 'id' THEN RETURN true; END IF;
+    SELECT relation INTO f FROM ir_model_fields WHERE model = m AND name = part;
+    IF NOT FOUND THEN RETURN false; END IF;
+    m := f.relation;
+  END LOOP;
+  RETURN true;
+END $$;
+
+-- Who still owns what: an xml id of an installed module that stays. Studio and imports put
+-- xml ids on Odoo's own models and fields too; those do not keep a model alive.
+CREATE TEMP TABLE stays ON COMMIT DROP AS
+  SELECT name FROM ir_module_module
+   WHERE state IN ('installed', 'to upgrade') AND name NOT IN (SELECT name FROM oom_enterprise.off)
+     AND name <> 'studio_customization';
+CREATE TEMP TABLE owned ON COMMIT DROP AS
+  SELECT d.model, d.res_id,
+         bool_or(d.module IN (SELECT name FROM stays)) AS stays,
+         bool_or(d.module IN (SELECT name FROM oom_enterprise.off)) AS off
+    FROM ir_model_data d WHERE d.res_id IS NOT NULL GROUP BY 1, 2;
+CREATE INDEX ON owned (model, res_id);
+
+CREATE TEMP TABLE gone_models ON COMMIT DROP AS
+  SELECT m.id, m.model, m.transient FROM ir_model m JOIN owned o ON o.model = 'ir.model' AND o.res_id = m.id
+   WHERE o.off AND NOT o.stays AND m.state = 'base';
+CREATE TEMP TABLE gone_fields ON COMMIT DROP AS
+  SELECT f.id, f.model, f.name, f.ttype, f.relation, f.relation_table, f.store, f.state
+    FROM ir_model_fields f LEFT JOIN owned o ON o.model = 'ir.model.fields' AND o.res_id = f.id
+   WHERE f.model IN (SELECT model FROM gone_models)
+      OR (coalesce(o.off, false) AND NOT o.stays AND f.state = 'base'
+          AND f.name NOT IN ('id', 'create_date', 'create_uid', 'write_date', 'write_uid', 'display_name'));
+
+-- Custom fields that lean on something that goes: a relation to a model that goes, a related
+-- or depends path through a field that goes. Until nothing new is found.
+DO $$
+DECLARE n int;
+BEGIN
+  LOOP
+    INSERT INTO gone_fields
+    SELECT f.id, f.model, f.name, f.ttype, f.relation, f.relation_table, f.store, f.state
+      FROM ir_model_fields f
+     WHERE f.state = 'manual' AND f.id NOT IN (SELECT id FROM gone_fields)
+       AND (f.relation IN (SELECT model FROM gone_models)
+            OR EXISTS (SELECT 1 FROM gone_fields g WHERE g.model = f.model AND g.name = split_part(f.related, '.', 1))
+            OR (f.related LIKE '%.%' AND EXISTS (
+                 SELECT 1 FROM ir_model_fields a JOIN gone_fields g
+                     ON g.model = a.relation AND g.name = split_part(f.related, '.', 2)
+                  WHERE a.model = f.model AND a.name = split_part(f.related, '.', 1)))
+            OR EXISTS (SELECT 1 FROM unnest(string_to_array(f.depends, ',')) d JOIN gone_fields g
+                        ON g.model = f.model AND g.name = split_part(trim(d), '.', 1))
+            OR (f.ttype = 'one2many' AND EXISTS (SELECT 1 FROM gone_fields g
+                  WHERE g.model = f.relation AND g.name = f.relation_field)));
+    GET DIAGNOSTICS n = ROW_COUNT;
+    EXIT WHEN n = 0;
+  END LOOP;
+END $$;
+
+INSERT INTO oom_enterprise.fields
+  SELECT f.model, f.name, f.ttype, f.relation,
+         CASE jsonb_typeof(to_jsonb(f.field_description)) WHEN 'object'
+              THEN to_jsonb(f.field_description) ->> 'en_US' ELSE f.field_description::text END, f.state
+    FROM ir_model_fields f WHERE f.id IN (SELECT id FROM gone_fields);
+
+-- 1. Values of a Community selection that only Enterprise knows. The value is kept; the
+--    record gets none, or what Community starts with where it must have one.
+CREATE TEMP TABLE gone_values ON COMMIT DROP AS
+  SELECT s.id, f.model, f.name, s.value FROM ir_model_fields_selection s
+    JOIN ir_model_fields f ON f.id = s.field_id
+    JOIN owned o ON o.model = 'ir.model.fields.selection' AND o.res_id = s.id
+   WHERE o.off AND NOT o.stays AND f.state = 'base' AND f.id NOT IN (SELECT id FROM gone_fields);
+DO $$
+DECLARE v record; t text; n bigint; nullable boolean; first text;
+BEGIN
+  FOR v IN SELECT * FROM gone_values WHERE model NOT LIKE 'ir.%' LOOP
+    t := replace(v.model, '.', '_');
+    CONTINUE WHEN NOT oom_enterprise.is_table(t) OR NOT oom_enterprise.has_column(t, v.name);
+    EXECUTE format('INSERT INTO oom_enterprise.selections SELECT %L, %L, id, %I::text FROM %I WHERE %I::text = %L',
+                   v.model, v.name, v.name, t, v.name, v.value);
+    GET DIAGNOSTICS n = ROW_COUNT;
+    CONTINUE WHEN n = 0;
+    SELECT is_nullable = 'YES' INTO nullable FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = t AND column_name = v.name;
+    SELECT s.value INTO first FROM ir_model_fields_selection s JOIN ir_model_fields f ON f.id = s.field_id
+     WHERE f.model = v.model AND f.name = v.name AND s.id NOT IN (SELECT id FROM gone_values)
+     ORDER BY s.sequence, s.id LIMIT 1;
+    EXECUTE format('UPDATE %I SET %I = %L WHERE %I::text = %L', t, v.name,
+                   CASE WHEN v.model = 'account.journal' AND v.name = 'bank_statements_source' THEN 'undefined'
+                        WHEN nullable THEN NULL ELSE first END, v.name, v.value);
+    INSERT INTO oom_enterprise.notes VALUES ('selection:' || v.model || '.' || v.name || '=' || v.value, n);
+  END LOOP;
+END $$;
+
+-- 2. Views: Enterprise's own, the ones built on them, the ones of its models and of its kinds.
+CREATE TEMP TABLE gone_kinds ON COMMIT DROP AS
+  SELECT value FROM gone_values WHERE model = 'ir.ui.view' AND name = 'type';
+CREATE TEMP TABLE gone_views ON COMMIT DROP AS
+  WITH RECURSIVE v AS (
+    SELECT u.id, 0 AS depth FROM ir_ui_view u LEFT JOIN owned o ON o.model = 'ir.ui.view' AND o.res_id = u.id
+     WHERE (o.off AND NOT o.stays) OR u.model IN (SELECT model FROM gone_models)
+        OR u.type IN (SELECT value FROM gone_kinds)
+        OR split_part(u.key, '.', 1) IN (SELECT name FROM oom_enterprise.off)
+    UNION SELECT c.id, v.depth + 1 FROM ir_ui_view c JOIN v ON c.inherit_id = v.id WHERE v.depth < 50)
+  SELECT id, max(depth) AS depth FROM v GROUP BY id;
+INSERT INTO oom_enterprise.views
+  SELECT v.id, v.name, v.model, v.arch_db::text, 'on Enterprise' FROM ir_ui_view v JOIN gone_views g USING (id)
+    LEFT JOIN owned o ON o.model = 'ir.ui.view' AND o.res_id = v.id
+   WHERE NOT coalesce(o.off, false) AND NOT coalesce(o.stays, false);
+DO $$
+DECLARE d int;
+BEGIN
+  FOR d IN SELECT DISTINCT depth FROM gone_views ORDER BY depth DESC LOOP
+    DELETE FROM ir_ui_view WHERE id IN (SELECT id FROM gone_views WHERE depth = d);
+  END LOOP;
+END $$;
+DELETE FROM ir_act_window_view WHERE view_mode IN (SELECT value FROM gone_kinds);
+UPDATE ir_act_window a SET view_mode = coalesce(
+    (SELECT string_agg(trim(p), ',' ORDER BY i) FROM unnest(string_to_array(a.view_mode, ',')) WITH ORDINALITY x(p, i)
+      WHERE trim(p) NOT IN (SELECT value FROM gone_kinds)), 'form')
+ WHERE EXISTS (SELECT 1 FROM unnest(string_to_array(a.view_mode, ',')) p WHERE trim(p) IN (SELECT value FROM gone_kinds));
+
+-- 3. Chatter, files and ratings on records that go: parked under another model name, so
+--    deleting the model leaves them alone and a load script can bring them back.
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT * FROM (VALUES ('mail_message', 'model'), ('mail_followers', 'res_model'),
+                                 ('ir_attachment', 'res_model'), ('rating_rating', 'res_model')) x(name, col) LOOP
+    IF oom_enterprise.is_table(t.name) THEN
+      EXECUTE format('UPDATE %I SET %I = ''oom:'' || %I WHERE %I IN (SELECT model FROM gone_models)',
+                     t.name, t.col, t.col, t.col);
+    END IF;
+  END LOOP;
+  IF oom_enterprise.is_table('mail_activity') THEN
+    CREATE TABLE oom_enterprise.e_mail_activity AS
+      SELECT * FROM mail_activity WHERE res_model IN (SELECT model FROM gone_models);
+    INSERT INTO oom_enterprise.tables VALUES ('mail_activity', 'e_mail_activity', 'rows', 'mail.activity');
+    DELETE FROM mail_activity WHERE res_model IN (SELECT model FROM gone_models);
+  END IF;
+  -- Up to 17.0 a value per company is a row here, not a column of its table.
+  IF oom_enterprise.is_table('ir_property') THEN
+    CREATE TABLE oom_enterprise.e_ir_property AS
+      SELECT p.*, g.model AS field_model, g.name AS field_name FROM ir_property p JOIN gone_fields g ON g.id = p.fields_id;
+    INSERT INTO oom_enterprise.tables VALUES ('ir_property', 'e_ir_property', 'rows', 'ir.property');
+    DELETE FROM ir_property WHERE fields_id IN (SELECT id FROM gone_fields);
+  END IF;
+END $$;
+
+-- 4. The tables: SQL views dropped, Enterprise's columns copied and dropped, its tables moved.
+DO $$
+DECLARE t text; r record; cols text; filled text;
+BEGIN
+  FOR r IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind IN ('v', 'm')
+              AND c.relname IN (SELECT replace(model, '.', '_') FROM gone_models) LOOP
+    EXECUTE format('DROP VIEW IF EXISTS %I CASCADE', r.relname);
+  END LOOP;
+  -- Constraints and indexes only Enterprise declared, on tables that stay.
+  FOR r IN SELECT DISTINCT c.name, replace(m.model, '.', '_') AS tab
+             FROM ir_model_constraint c JOIN ir_module_module mm ON mm.id = c.module JOIN ir_model m ON m.id = c.model
+            WHERE mm.name IN (SELECT name FROM oom_enterprise.off)
+              AND NOT EXISTS (SELECT 1 FROM ir_model_constraint c2 JOIN ir_module_module m2 ON m2.id = c2.module
+                               WHERE c2.name = c.name AND m2.name IN (SELECT name FROM stays)) LOOP
+    IF oom_enterprise.is_table(r.tab) THEN
+      EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I', r.tab, r.name);
+    END IF;
+  END LOOP;
+  FOR r IN SELECT model, array_agg(name ORDER BY name) AS names FROM gone_fields g
+            WHERE model NOT IN (SELECT model FROM gone_models) AND store AND ttype NOT IN ('one2many', 'many2many')
+            GROUP BY model LOOP
+    t := replace(r.model, '.', '_');
+    CONTINUE WHEN NOT oom_enterprise.is_table(t);
+    SELECT string_agg(quote_ident(column_name), ', '), string_agg(quote_ident(column_name) || ' IS NOT NULL', ' OR ')
+      INTO cols, filled FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = t AND column_name = ANY (r.names);
+    CONTINUE WHEN cols IS NULL;
+    EXECUTE format('CREATE TABLE oom_enterprise.%I AS SELECT id, %s FROM %I WHERE %s',
+                   oom_enterprise.kept_name(t), cols, t, filled);
+    INSERT INTO oom_enterprise.tables VALUES (t, oom_enterprise.kept_name(t), 'columns', r.model);
+    EXECUTE format('ALTER TABLE %I %s', t, (SELECT string_agg(format('DROP COLUMN %I CASCADE', column_name), ', ')
+      FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = t AND column_name = ANY (r.names)));
+  END LOOP;
+  -- What a wizard remembers for an hour is nobody's data.
+  FOR r IN SELECT replace(model, '.', '_') AS name FROM gone_models WHERE transient LOOP
+    IF oom_enterprise.is_table(r.name) THEN EXECUTE format('DROP TABLE %I CASCADE', r.name); END IF;
+  END LOOP;
+  FOR r IN SELECT replace(model, '.', '_') AS name, 'table' AS kind, model FROM gone_models
+           UNION
+           SELECT DISTINCT g.relation_table, 'pairs', min(g.model) OVER (PARTITION BY g.relation_table)
+             FROM gone_fields g WHERE g.ttype = 'many2many' AND g.relation_table IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM ir_model_fields f WHERE f.relation_table = g.relation_table
+                               AND f.id NOT IN (SELECT id FROM gone_fields)) LOOP
+    CONTINUE WHEN NOT oom_enterprise.is_table(r.name);
+    INSERT INTO oom_enterprise.tables VALUES (r.name, oom_enterprise.kept_name(r.name), r.kind, r.model)
+      ON CONFLICT DO NOTHING;
+    CONTINUE WHEN NOT FOUND;
+    EXECUTE format('ALTER TABLE public.%I SET SCHEMA oom_enterprise', r.name);
+    EXECUTE format('ALTER TABLE oom_enterprise.%I RENAME TO %I', r.name, oom_enterprise.kept_name(r.name));
+  END LOOP;
+  -- No foreign key may cross the border: it would block or cascade a delete on either side.
+  FOR r IN SELECT c.conname, c.conrelid::regclass AS tab FROM pg_constraint c
+             JOIN pg_class a ON a.oid = c.conrelid JOIN pg_class b ON b.oid = c.confrelid
+            WHERE c.contype = 'f' AND 'oom_enterprise'::regnamespace IN (a.relnamespace, b.relnamespace) LOOP
+    EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.tab, r.conname);
+  END LOOP;
+END $$;
+
+-- Which module each came from, for the report.
+UPDATE oom_enterprise.tables t SET module = (
+  SELECT d.module FROM ir_model_data d WHERE d.module IN (SELECT name FROM oom_enterprise.off)
+     AND (d.model = 'ir.model' AND d.res_id = (SELECT id FROM gone_models WHERE model = t.model)
+          OR t.kind = 'columns' AND d.model = 'ir.model.fields'
+             AND d.res_id IN (SELECT id FROM gone_fields WHERE model = t.model))
+   ORDER BY d.id LIMIT 1);
+
+-- 5. Odoo's own books about them. A row of someone else's that points to a model or field that
+--    goes is not deleted with it: the pointer is emptied, except on what is only about that model.
+DELETE FROM ir_model_constraint WHERE module IN (SELECT id FROM ir_module_module WHERE name IN (SELECT name FROM oom_enterprise.off));
+DELETE FROM ir_model_relation WHERE module IN (SELECT id FROM ir_module_module WHERE name IN (SELECT name FROM oom_enterprise.off));
+DO $$
+DECLARE r record; n bigint; about text[] := ARRAY['mail_template', 'mail_alias', 'mail_activity', 'mail_activity_type',
+  'sms_template', 'base_automation', 'mail_compose_message', 'mail_activity_plan', 'mail_activity_schedule'];
+BEGIN
+  DELETE FROM ir_filters WHERE model_id::text IN (SELECT model FROM gone_models);
+  DELETE FROM ir_cron WHERE ir_actions_server_id IN
+    (SELECT id FROM ir_act_server WHERE model_id IN (SELECT id FROM gone_models));
+  FOR r IN SELECT a.relname AS tab, att.attname AS col, NOT att.attnotnull AS nullable,
+                  b.relname AS target, c.confdeltype AS how
+             FROM pg_constraint c JOIN pg_class a ON a.oid = c.conrelid JOIN pg_class b ON b.oid = c.confrelid
+             JOIN pg_attribute att ON att.attrelid = c.conrelid AND att.attnum = c.conkey[1]
+            WHERE c.contype = 'f' AND b.relnamespace = 'public'::regnamespace
+              AND b.relname IN ('ir_model', 'ir_model_fields') LOOP
+    CONTINUE WHEN r.how = 'c' AND (r.tab LIKE 'ir\_%' OR r.tab = ANY (about)) OR r.how = 'n';
+    IF r.nullable THEN
+      EXECUTE format('UPDATE %I SET %I = NULL WHERE %I IN (SELECT id FROM %s)', r.tab, r.col, r.col,
+                     CASE r.target WHEN 'ir_model' THEN 'gone_models' ELSE 'gone_fields' END);
+    ELSE
+      EXECUTE format('DELETE FROM %I WHERE %I IN (SELECT id FROM %s)', r.tab, r.col,
+                     CASE r.target WHEN 'ir_model' THEN 'gone_models' ELSE 'gone_fields' END);
+      GET DIAGNOSTICS n = ROW_COUNT;
+      IF n > 0 THEN INSERT INTO oom_enterprise.notes VALUES ('rows:' || r.tab, n); END IF;
+    END IF;
+  END LOOP;
+END $$;
+INSERT INTO oom_enterprise.notes SELECT 'server_actions', count(*) FROM ir_act_server WHERE model_id IN (SELECT id FROM gone_models)
+  AND id NOT IN (SELECT res_id FROM owned WHERE model IN ('ir.actions.server', 'ir.cron') AND (off OR stays));
+DELETE FROM ir_model_fields WHERE id IN (SELECT id FROM gone_fields);
+DELETE FROM ir_model WHERE id IN (SELECT id FROM gone_models);
+DELETE FROM ir_model_fields_selection WHERE id IN (SELECT id FROM gone_values);
+DELETE FROM ir_act_window WHERE res_model IN (SELECT model FROM gone_models);
+DELETE FROM ir_model_data d USING gone_models g WHERE d.model = 'ir.model' AND d.res_id = g.id;
+DELETE FROM ir_model_data d USING gone_fields g WHERE d.model = 'ir.model.fields' AND d.res_id = g.id;
+DELETE FROM ir_model_data d USING gone_values g WHERE d.model = 'ir.model.fields.selection' AND d.res_id = g.id;
+DELETE FROM ir_model_data d USING gone_views g WHERE d.model = 'ir.ui.view' AND d.res_id = g.id;
+DELETE FROM ir_model_data d WHERE d.module IN (SELECT name FROM oom_enterprise.off)
+  AND d.model IN ('ir.model.constraint', 'ir.model.relation', 'ir.model.inherit');
+DELETE FROM ir_model_data WHERE model IN (SELECT model FROM gone_models);
+DELETE FROM ir_config_parameter WHERE key LIKE 'database.%' AND key NOT IN
+  ('database.uuid', 'database.secret', 'database.create_date', 'database.is_neutralized');
+
+-- 6. The modules. Studio's own "module" only holds the customer's changes: they stay, it goes.
+UPDATE ir_module_module SET state = 'uninstalled', latest_version = NULL, auto_install = false
+ WHERE name IN (SELECT name FROM oom_enterprise.off) OR name = 'studio_customization';

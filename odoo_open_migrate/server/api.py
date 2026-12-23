@@ -254,6 +254,12 @@ def create_app(
         path = pipeline.result(job_id)
         return FileResponse(path, media_type="application/zip", filename=job.result_name)
 
+    @app.get("/api/jobs/{job_id}/left-behind")
+    def left_behind(job_id: str, request: Request):
+        job = pipeline.mine(job_id, gate.who(request).sub)
+        path = pipeline.left_behind(job_id)
+        return FileResponse(path, media_type="application/zip", filename=job.left_behind_name)
+
     links.install(app, pipeline, signed)
     bucket_upload.install(app, pipeline, bucket, signin)
     app.router.routes.extend(mcp_app.routes)

@@ -9,7 +9,7 @@ The run itself (restore, then per hop a snapshot and the hop with the
 recipe's approved fixes) happens in a background thread (`runsteps.py`).
 One run at a time per worker; every change to a job happens under that
 job's lock. The agent's steps are in `agentsteps.py`, the upload's in
-`uploadsteps.py`.
+`uploadsteps.py`, an Enterprise backup's in `enterprisesteps.py`.
 """
 
 import re
@@ -26,6 +26,7 @@ from . import sources as sources_mod
 from .agent import MAX_ROWS, capped
 from .agentsteps import AgentSteps, ai_working
 from .checksteps import MAX_CHECKS, CheckSteps, checking
+from .enterprisesteps import RESULT_IS_COMMUNITY, EnterpriseSteps
 from .expiry import ExpirySteps, delete_at
 from .job import Error, Job, JobStore, NoJob, PipelineError, now
 from .recipe import BadFix, Fix
@@ -51,7 +52,11 @@ def _series(target: str) -> str:
         return str(target)
 
 
-class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
+def _targets(job: Job, major: int) -> list[int]:
+    return hops_mod.targets(major, job.edition == backup_mod.ENTERPRISE)
+
+
+class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, EnterpriseSteps):
     def __init__(self, store: JobStore, runner: Runner, agent=None, *, clock=wall_clock):
         self.store = store
         self.runner = runner
@@ -137,7 +142,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
         data["ai"] = self.agent is not None
         major = re.search(r"(\d+)\.", job.source)
         open_ = job.state in ("uploaded", "needs_code", "ready") and major
-        data["targets"] = [f"{t}.0" for t in hops_mod.targets(int(major[1]))] if open_ else []
+        data["targets"] = [f"{t}.0" for t in _targets(job, int(major[1]))] if open_ else []
         reason = job.error.reason if job.error else ""
         data["retryable"] = job.state == "failed" and reason in RETRYABLE
         data["checking"] = checking(job)
@@ -160,7 +165,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
         with self.lock(job_id):
             job = self._job(job_id, "uploaded", "needs_code", "ready")
             major = int(job.source.split(".")[0])
-            allowed = hops_mod.targets(major)
+            allowed = _targets(job, major)
             try:
                 want = int(str(target).split(".")[0])
             except ValueError:
@@ -170,17 +175,15 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
                 raise PipelineError(
                     "target_unsupported", f"{odoo(job.source)} can go to {names}.", 422
                 )
-            if edition and edition != job.edition:
-                raise PipelineError(
-                    "edition_change_not_yet",
-                    "Switching between Community and Enterprise is not available yet.",
-                    422,
-                )
+            if edition and edition != backup_mod.COMMUNITY:
+                raise PipelineError(*RESULT_IS_COMMUNITY, 422)
             if job.target == f"{want}.0" and job.state in ("needs_code", "ready"):
                 return job
             try:
-                hops = [hops_mod.label(h) for h in hops_mod.plan(major, want)]
+                ways = hops_mod.plan(major, want) if major != want else []
+                hops = [hops_mod.label(h) for h in ways]
                 modules = backup_mod.read(self.job_dir(job_id) / "backup.zip").modules
+                modules = self._community_modules(job, modules)
                 apps = modules_mod.sort_apps(modules, job.source, f"{want}.0")
                 not_analysed = modules_mod.odoo_modules_not_analysed(
                     modules, job.source, f"{want}.0"
@@ -201,6 +204,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
                     job.report["code_reset"] = {"target": job.target, "modules": reset}
             job.target, job.hops, job.apps = f"{want}.0", hops, apps
             job.report["not_analysed"] = not_analysed
+            self._to_community(job, job.target)
             self._leave_out_fixes(job)
             self._code_state(job)
             return self.store.save(job)
@@ -243,6 +247,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
                     app = sources_mod.from_github(self.job_dir(job_id), app, github, job.target)
                 else:
                     app = sources_mod.from_zip(self.job_dir(job_id), app, zip_data, job.target)
+                self._without_enterprise(job, app)
             except sources_mod.CodeRefused as exc:
                 job.apps[index].detail = exc.detail
                 self.store.save(job)

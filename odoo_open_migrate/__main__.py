@@ -15,17 +15,26 @@ import os
 import sys
 from pathlib import Path
 
-from .backup import Refused, read
+from .backup import ENTERPRISE, Refused, read
+from .backup_dump import enterprise
 from .check import TARGET, as_dict, check
+from .community.plan import as_dicts
 
 SENTENCES = {
     "same_version": "Already on {target}. Nothing to upgrade.",
     "openupgrade": "Community {source} to {target} with OpenUpgrade: every module is covered.",
-    "not_yet": "Community {source} to {target}: not yet. OpenUpgrade does not cover {n} module(s).",
-    "odoo_upgrade_service": "Enterprise {source} to {target} through Odoo's upgrade service.",
+    "not_yet": "{source} to {target}: not yet. OpenUpgrade does not cover {n} module(s).",
+    "enterprise_to_community": "Enterprise {source} to Community {target}: Enterprise's apps "
+    "are taken off, open apps take over what they can.",
     "too_new": "{source} is newer than {target}. Odoo has no downgrade.",
     "too_old": "{source} is older than this engine upgrades from (16.0).",
     "saas_series": "{source} is an Odoo Online series between two versions; not supported yet.",
+}
+
+VERDICTS = {
+    "replaced": "an open app takes over, with the data",
+    "partly": "an open app takes over part of it",
+    "lost": "no open app, the data is exported",
 }
 
 
@@ -41,20 +50,27 @@ def render(result: dict) -> str:
     for gap in result["not_covered"]:
         note = f", {gap['note']}" if gap["note"] else ""
         lines.append(f"  {gap['module']}: {gap['status']} on {gap['hop']}{note}")
+    for app in result.get("enterprise_apps", []):
+        if app["verdict"] != "not_needed":
+            lines.append(f"  {app['app']}: {VERDICTS[app['verdict']]}. {app['note']}".rstrip())
     lines.append("Ready." if result["ready"] else "Not ready.")
     return "\n".join(lines)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
     try:
-        backup = read(Path(args.zip), Path(args.zip).name)
+        backup, theirs = read(Path(args.zip), Path(args.zip).name), []
+        if backup.edition == ENTERPRISE:
+            theirs = enterprise(Path(args.zip)).modules
     except Refused as exc:
         if args.json:
             print(json.dumps({"refused": exc.reason, "detail": exc.detail}))
         else:
             print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
         return 2
-    result = as_dict(check(backup, target=TARGET))
+    result = as_dict(check(backup, TARGET, theirs))
+    if theirs:
+        result["enterprise_apps"] = as_dicts(theirs)
     print(json.dumps(result, indent=1) if args.json else render(result))
     return 0 if result["ready"] else 1
 

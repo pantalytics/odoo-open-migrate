@@ -4,7 +4,7 @@
 
 **odoo-open-migrate** -- the migration engine: an Odoo backup zip in (Odoo's
 own format: `dump.sql`, `filestore/`, `manifest.json`), the same database out,
-upgraded to the target Odoo major (19.0 today), in the edition it had.
+upgraded to the target Odoo major (19.0 today), on Odoo Community.
 
 - **One version at a time.** 16 to 19 is 16 to 17, 17 to 18, 18 to 19, each
   with OCA OpenUpgrade, the job's recipe (approved fixes) and a snapshot.
@@ -12,9 +12,11 @@ upgraded to the target Odoo major (19.0 today), in the edition it had.
   code for the target version. OCA's comes from PyPI; for the rest the
   customer points to a zip or a GitHub repository and we check it. We do
   not port code we do not own.
-- **The edition is kept.** v1 runs Community. Enterprise is detected and
-  refused with `enterprise_not_yet` until we may use Odoo's upgrade service
-  with the customer's contract (docs/plan.md, section 6).
+- **The result is always Community.** An Enterprise backup comes in too
+  (16 to 19): its modules are taken off with Community's own code, open apps
+  take over what they can, the rest is a separate download
+  (docs/enterprise.md). Odoo Enterprise's source is never here: not used,
+  not copied, not quoted.
 - **When a hop fails** the AI proposes a fix for the recipe; it runs only
   after a person says yes, on the next run, on a copy.
 
@@ -46,7 +48,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/backup.py` | Reads a backup zip's `manifest.json`: version, edition, installed modules; refuses a zip that is not Odoo's with a fixed reason |
 | `odoo_open_migrate/backup_dump.py` | No manifest.json (Cloudpepper's download): the installed modules streamed out of `dump.sql`'s `ir_module_module` COPY block |
 | `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and its renames to modules that are not Odoo's, and loads the shipped tables |
-| `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `odoo_upgrade_service`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
+| `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `enterprise_to_community`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
 | `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other; an app a hop renames goes under its new name |
 | `odoo_open_migrate/oca.py` | An OCA app's release from PyPI when the run starts: the wheel for the exact version, SHA-256 checked, only `odoo/addons/<module>/` unpacked and verified; `oca_fetch_failed` otherwise |
 | `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
@@ -57,7 +59,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/precheck.py` | The check after upload: dump.sql through the restore's filter as a dry run (no psql, no container); `report.check`, `check_not_passed` |
 | `odoo_open_migrate/checksteps.py` | The check after upload in the background: at most 2 at a time, `report.check` busy then ok or the job failed; started on start for a job from before it, again at startup and on retry of `check_timed_out` |
 | `odoo_open_migrate/expiry.py` | Every job goes `KEEP_DAYS` (7) after it was last touched, as `delete` removes it; not while running or checked. At startup (`_sweep`) and hourly on one thread (`start_expiry`); the job's `delete_at` |
-| `odoo_open_migrate/stops.py` | Why a readable backup still stops (`enterprise_not_yet`, ...) and the error in a few words |
+| `odoo_open_migrate/stops.py` | Why a readable backup still stops (`saas_series`, ...) and the error in a few words |
 | `odoo_open_migrate/runner/fake.py` | `FakeRunner` and `FakeAgent`, for tests and `serve --fake` |
 | `odoo_open_migrate/serveconf.py` | `serve`'s settings besides who may in: cache folder, image prefix, AI cap, trusted proxies, the image's commit, the source link; a named reason for a value that does not fit |
 | `Dockerfile`, `docs/deploy.md`, `.github/workflows/image.yml` | The server as a container on the host's Docker (same-path mounts, socket group), its run line, the image built on main and tags |
@@ -77,8 +79,12 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
 | `odoo_open_migrate/compare.py`, `compare_records.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; check 1's look at the records themselves when a count differs; the per-hop rename and merge tables |
-| `odoo_open_migrate/compare_stock.py` | Quality check 4: stock quantities, the value of the moves and the cost prices |
+| `odoo_open_migrate/compare_stock.py`, `compare_files.py`, `compare_sql.py` | Quality check 4: stock quantities, the value of the moves and the cost prices; check 5: attachments; the SQL they share |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
+| `odoo_open_migrate/enterprisesteps.py` | The pipeline's part for an Enterprise backup: what is Enterprise, the two extra steps, `left_behind.zip` |
+| `odoo_open_migrate/community/` | Those steps: `strip.sql` and `strip_records.py` take Enterprise off, `coverage.py` with `data/enterprise.json` says which open app takes over, `plan.py` and `code.py` what is installed from which pinned commit (`repos.json`), `kept.py` and `loads/` put the data in, `settle.py` exports the rest |
+| `odoo_open_migrate/runner/community.py` | The same steps in Docker |
+| `scripts/try_enterprise.py`, `scripts/try_load.py` | Enterprise to Community start to end on stand-in modules; one load script on hand-written rows |
 | `odoo_open_migrate/server/upload.py` | Streams a multipart upload, or a PUT's body, into the job folder with the cap enforced |
 | `odoo_open_migrate/openupgrade_20/scripts/` | Our migration scripts for 19.0 to 20.0, in OpenUpgrade's layout and style, to be offered to OCA |
 | `odoo_open_migrate/runner/ownscripts.py` | Lays those over a copy of OpenUpgrade's folder in the job; `own_scripts_overlap` when OpenUpgrade has the same one |

@@ -8,11 +8,9 @@ installed module per hop:
   module on every hop (status `Done` or `Nothing to do`).
 - `not_yet`: Community, 16 to 18, and at least one module is not covered.
   The modules are named; nothing is upgraded.
-- `odoo_upgrade_service`: Enterprise, 16 to 18. Odoo's own service upgrades
-  Odoo's modules; it needs the database's subscription code, which the zip
-  does not show, so the service is what says yes or no. Not in v1: this
-  path always carries the stop `enterprise_not_yet`, so it is not ready
-  (the same refusal the upload gives, stops.py).
+- `enterprise_to_community`: Enterprise, 16 to 19. Enterprise's modules are taken
+  off, OpenUpgrade does the versions in between, open apps take over what they
+  can. Every module that is not Enterprise's is still judged per hop.
 - `too_new`: newer than the target, or a SaaS series (`saas~19.1`) above it.
   Odoo has no downgrade.
 - `too_old`: below the first version we upgrade from.
@@ -23,24 +21,25 @@ A zip without a filestore stops the move whatever the path: attachments,
 images and reports would not come along.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from .backup import ENTERPRISE, Backup
 from .coverage import Hop, load_hop
 from .hops import NEWEST, OLDEST
-from .stops import ENTERPRISE_NOT_YET, NO_FILESTORE
+from .stops import NO_FILESTORE
 
 TARGET = NEWEST
 
 SAME_VERSION = "same_version"
 OPENUPGRADE = "openupgrade"
 NOT_YET = "not_yet"
-ODOO_SERVICE = "odoo_upgrade_service"
+TO_COMMUNITY = "enterprise_to_community"
 TOO_NEW = "too_new"
 TOO_OLD = "too_old"
 SAAS_SERIES = "saas_series"
 
-READY_PATHS = (SAME_VERSION, OPENUPGRADE, ODOO_SERVICE)
+READY_PATHS = (SAME_VERSION, OPENUPGRADE, TO_COMMUNITY)
 
 
 @dataclass(frozen=True)
@@ -98,7 +97,8 @@ def trace(module: str, hops: list[Hop]) -> ModuleVerdict:
     return ModuleVerdict(module, all(s.covered for s in steps), steps)
 
 
-def check(backup: Backup, target: int = TARGET) -> Check:
+def check(backup: Backup, target: int = TARGET, enterprise: Collection[str] = ()) -> Check:
+    """`enterprise`: the installed modules that are Enterprise's (backup_dump.enterprise)."""
     result = Check(
         source=backup.series,
         target=f"{target}.0",
@@ -110,7 +110,7 @@ def check(backup: Backup, target: int = TARGET) -> Check:
     if backup.major > target or (backup.major == target and backup.saas):
         result.path = TOO_NEW
         return result
-    if backup.major == target:
+    if backup.major == target and backup.edition != ENTERPRISE:
         result.path = SAME_VERSION
         return result
     if backup.major < OLDEST:
@@ -120,17 +120,14 @@ def check(backup: Backup, target: int = TARGET) -> Check:
         # branch, and this first slice does not send it to Odoo's service.
         result.path = SAAS_SERIES
         return result
-    if backup.edition == ENTERPRISE:
-        result.path = ODOO_SERVICE
-        result.stops.append(ENTERPRISE_NOT_YET)  # v1 runs Community only
-        return result
     hops = [load_hop(v) for v in range(backup.major, target)]
     result.tables = [
         {"hop": h.name, "source_url": h.source_url, "commit": h.commit, "fetched": h.fetched}
         for h in hops
     ]
-    result.modules = [trace(m, hops) for m in sorted(backup.modules)]
-    result.path = OPENUPGRADE if not result.gaps else NOT_YET
+    result.modules = [trace(m, hops) for m in sorted(set(backup.modules) - set(enterprise))]
+    covered = TO_COMMUNITY if backup.edition == ENTERPRISE else OPENUPGRADE
+    result.path = covered if not result.gaps else NOT_YET
     return result
 
 

@@ -42,17 +42,18 @@ def test_a_merged_module_is_followed_under_its_new_name(make_zip, manifest):
     assert verdict.covered
 
 
-def test_enterprise_goes_through_odoo_but_is_not_ready_in_v1(make_zip, capsys):
-    result = run(make_zip, "enterprise_18.json")
-    assert result.path == "odoo_upgrade_service"
-    assert not result.ready
-    assert [r for r, _ in result.stops] == ["enterprise_not_yet"]
-    assert result.modules == []
-    # the command line and the upload say the same
-    assert main(["check", str(make_zip("enterprise_18.json"))]) == 1
-    out = capsys.readouterr().out
-    assert "(enterprise_not_yet)" in out and "Not ready." in out
-    assert "Community.." not in out
+def test_enterprise_goes_to_community_without_its_own_modules(make_zip):
+    path = make_zip("enterprise_18.json")
+    result = check(read(path), enterprise=["helpdesk", "web_enterprise"])
+    assert result.path == "enterprise_to_community"
+    assert result.ready
+    assert [m.module for m in result.modules] == ["account", "base"]
+
+
+def test_enterprise_on_the_target_already_still_has_work(make_zip, manifest):
+    body = manifest("enterprise_18.json") | {"version": "19.0+e", "major_version": "19.0"}
+    result = check(read(make_zip(raw=json.dumps(body))), enterprise=["helpdesk", "web_enterprise"])
+    assert result.path == "enterprise_to_community" and result.ready
 
 
 def test_saas_above_the_target_is_too_new(make_zip):

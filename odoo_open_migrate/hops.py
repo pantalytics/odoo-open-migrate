@@ -49,6 +49,12 @@ def label(hop: tuple[str, str]) -> str:
     return f"{hop[0]} to {hop[1]}"
 
 
-def targets(source: int) -> list[int]:
-    """The targets a backup on `source` can go to, newest first (the default first)."""
+def targets(source: int, enterprise: bool = False) -> list[int]:
+    """The targets a backup on `source` can go to, newest first (the default first).
+
+    An Enterprise backup comes out as Community on `NEWEST` only: that is the version the
+    open apps are for. It can be on that version already.
+    """
+    if enterprise:
+        return [NEWEST] if OLDEST <= source <= NEWEST else []
     return list(range(NEWEST, max(source, OLDEST - 1), -1)) if source >= OLDEST else []

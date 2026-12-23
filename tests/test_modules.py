@@ -83,8 +83,15 @@ def test_an_app_oca_renamed_is_looked_up_under_its_new_name():
 
 def test_no_way_is_named():
     with pytest.raises(NoWay) as exc:
-        sort_apps({"base": "19.0"}, "19.0", "19.0", pypi=lambda n: [])
-    assert exc.value.reason == "same_version"
+        sort_apps({"base": "20.0"}, "20.0", "19.0", pypi=lambda n: [])
+    assert exc.value.reason == "too_new"
+
+
+def test_on_the_target_already_an_enterprise_backup_still_sorts_its_apps():
+    """No version hop, only Enterprise off (enterprisesteps.py)."""
+    apps = sort_apps({"base": "19.0", "x_own": "19.0"}, "19.0", "19.0", pypi=lambda n: [])
+    assert [(a.module, a.kind) for a in apps] == [("x_own", "other")]
+    assert odoo_modules_not_analysed({"base": "19.0"}, "19.0", "19.0") == []
 
 
 def test_oca_release_takes_newest_final_of_the_series():

@@ -45,6 +45,35 @@ class Runner(Protocol):
     ) -> HopResult:
         """Run one hop on `work`: pre fixes, OpenUpgrade, post fixes."""
 
+    def strip(
+        self,
+        job_dir: Path,
+        source: str,
+        modules: list[str],
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        neutralize: bool,
+    ) -> HopResult:
+        """Take Enterprise's `modules` off `work`, on the series the backup is on."""
+
+    def open_apps(
+        self,
+        job_dir: Path,
+        target: str,
+        install: list[str],
+        repos: list[str],
+        loads: list[str],
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        addons: list[Path],
+        neutralize: bool,
+        update: bool,
+    ) -> HopResult:
+        """Install the open apps on `work` and put Enterprise's data in them."""
+
+    def settled(self, job_dir: Path) -> dict:
+        """What the open apps step installed and what did not come along."""
+
     def query(
         self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
     ) -> list[dict]:

@@ -183,9 +183,9 @@ The chat in screen 5 is an agent inside the factory, not a separate product.
 
 ### 3.6 Edition and modules not from Odoo
 
-**Edition.** The upgrade keeps the backup's edition: Community stays
-Community, Enterprise stays Enterprise. Switching (Community to Enterprise or
-back) is only in the menu on the Upgrade button, never asked by default.
+**Edition.** The result is always Community (decided 2026-12-23). An
+Enterprise backup comes in too, 16 to 19, and open apps take over what they
+can: [enterprise.md](enterprise.md).
 
 **Modules not from Odoo** get their own step, before any hop. The check
 finds them in the backup; for each the tool needs the code of the target
@@ -210,7 +210,7 @@ The tool screen for this step only appears when there are such modules.
 |---|---|---|
 | Versions in | 16.0, 17.0, 18.0 | OpenUpgrade covers core in these hops |
 | Version out | 19.0 | what our hosting runs; 20 waits for OpenUpgrade |
-| Edition | the backup's own, Community first | Enterprise needs Odoo's private scripts and the customer's contract, see section 6 |
+| Edition | Community out, both in | decided 2026-12-23, see enterprise.md |
 | Size | zip up to 10 GiB (lowered from 20 GiB on 2026-12-22, owner) | the hosting agent's import limit |
 | Time per job | 8 hours wall clock | one working day; a freeze must fit in an evening |
 | Tries | 5 fixes per hop | then a person |
@@ -220,7 +220,7 @@ The tool screen for this step only appears when there are such modules.
 | What the agent may change | only the job's recipe | never OpenUpgrade, Odoo or the source zip |
 | Data | stays in the job; only ids, model names and counts in logs and analytics | customer data never leaves the job |
 | Mail | test runs neutralized, always | a copy of a live Odoo must not send |
-| Not in v1 | Enterprise, 20, Apps store fetching, copy-across route | later, on demand |
+| Not in v1 | 20, Apps store fetching, copy-across route | later, on demand |
 
 ## 5. Quality test: when is a zip good
 
@@ -268,9 +268,8 @@ A job passes only if all of these hold. The report shows each line.
 5. **Own code nobody can port?** Default: the tool says so and the app can
    be left out; a Pantalytics consultant can port it as paid work, outside
    the tool.
-6. **Enterprise in v1?** Default: no. Detect it and keep it Enterprise, but
-   run it only once we may use Odoo's upgrade service as a partner with the
-   customer's contract (research.md). v1 runs Community.
+6. **Enterprise?** Decided 2026-12-23: Enterprise in, Community out. No
+   Enterprise code and no upgrade service of Odoo's is used (enterprise.md).
 
 ## 7. v1 build: goal and done
 

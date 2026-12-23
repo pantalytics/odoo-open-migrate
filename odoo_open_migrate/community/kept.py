@@ -1,0 +1,203 @@
+"""What an Enterprise backup had that Community has no place for: read, carried, counted.
+
+This file is not imported by the worker: its text goes in front of every load script
+(`loads/<name>.py`) and both run in `odoo shell` on the target version, with the
+replacement apps installed. `env` is there, and `kept`, one instance of `Kept`.
+
+Before Enterprise's modules are taken off (strip.py), every table only they had is copied
+to the schema `oom_enterprise`, and so is every column they added to a table of Community's
+(with the row's `id`). The copies have other names, so nothing in Odoo or OpenUpgrade
+mistakes them for its own; `kept` finds them by the name they had. Ids are the old ones.
+Community's own rows (partners, projects, sales orders, users) kept theirs, so a many2one
+to one of them is still right, unless the row is gone: `alive` says which are.
+"""
+
+import json as _json
+
+
+class Kept:
+    SCHEMA = "oom_enterprise"
+
+    def __init__(self, env):
+        self.env, self.cr = env, env.cr
+        self.counts, self.notes = {}, []
+        self.cr.execute(f"SELECT name, kept, kind FROM {self.SCHEMA}.tables")
+        self._tables = {name: (kept, kind) for name, kept, kind in self.cr.fetchall()}
+
+    def has(self, table):
+        """Whether the backup had this Enterprise table, or Enterprise columns on this one."""
+        return table in self._tables
+
+    def _from(self, table):
+        kept = self._tables[table][0]
+        assert kept.replace("_", "").isalnum(), kept
+        return f'{self.SCHEMA}."{kept}"'
+
+    def columns(self, table):
+        if not self.has(table):
+            return set()
+        self.cr.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = %s AND table_name = %s",
+            (self.SCHEMA, self._tables[table][0]),
+        )
+        return {name for (name,) in self.cr.fetchall()}
+
+    def rows(self, table, order="id"):
+        """Every kept row as a dict, [] when the backup had none. A column the backup
+        did not have is not in the dict: read an optional one with `.get`."""
+        if not self.has(table):
+            return []
+        by = ", ".join(f'"{c.strip()}"' for c in order.split(",")) if order else "1"
+        self.cr.execute(f"SELECT * FROM {self._from(table)} ORDER BY {by}")
+        names = [c.name for c in self.cr.description]
+        return [dict(zip(names, row, strict=True)) for row in self.cr.fetchall()]
+
+    def pairs(self, table, left, right):
+        """A many2many table as {left id: [right ids]}."""
+        out = {}
+        for row in self.rows(table, order=f"{left}, {right}"):
+            out.setdefault(row[left], []).append(row[right])
+        return out
+
+    def alive(self, model, ids):
+        """The ids of `model` that exist now, as a set."""
+        ids = {i for i in ids if i}
+        return set(self.env[model].sudo().browse(ids).exists().ids) if ids else set()
+
+    def text(self, value, lang="en_US"):
+        """A translated column (jsonb since 16.0) as one string."""
+        if isinstance(value, str) and value.startswith("{"):
+            value = _json.loads(value)
+        if isinstance(value, dict):
+            return value.get(lang) or next(iter(value.values()), "")
+        return value or ""
+
+    def translate(self, record, field, value):
+        """Write every language of a translated column that is active here."""
+        if isinstance(value, str) and value.startswith("{"):
+            value = _json.loads(value)
+        if isinstance(value, dict):
+            for lang, _name in self.env["res.lang"].get_installed():
+                if value.get(lang):
+                    record.with_context(lang=lang)[field] = value[lang]
+
+    def stamp(self, records, rows):
+        """Give created records the dates and authors they had. `rows` in the same order."""
+        self.env.flush_all()
+        users = self.alive(
+            "res.users", {r.get(c) for r in rows for c in ("create_uid", "write_uid")}
+        )
+        for record, row in zip(records, rows, strict=True):
+            self.cr.execute(
+                f'UPDATE "{record._table}" SET create_date = coalesce(%s, create_date), '
+                "write_date = coalesce(%s, write_date), create_uid = coalesce(%s, create_uid), "
+                "write_uid = coalesce(%s, write_uid) WHERE id = %s",
+                (
+                    row.get("create_date"),
+                    row.get("write_date"),
+                    row.get("create_uid") if row.get("create_uid") in users else None,
+                    row.get("write_uid") if row.get("write_uid") in users else None,
+                    record.id,
+                ),
+            )
+        records.invalidate_recordset()
+
+    def chatter(self, old_model, new_model, ids):
+        """Messages, followers, activities and files of the old records go to the new ones.
+
+        `ids` is {old id: new id}. strip.py parked them under `oom:<old model>`. Anything
+        `create` made itself (a "created" note, the followers it subscribed) stays beside them.
+        """
+        self.env.flush_all()
+        parked, moved = f"oom:{old_model}", 0
+        model_id = self.env["ir.model"]._get_id(new_model)
+        for old, new in ids.items():
+            self.cr.execute(
+                "UPDATE mail_message SET model = %s, res_id = %s WHERE model = %s AND res_id = %s",
+                (new_model, new, parked, old),
+            )
+            moved += self.cr.rowcount
+            self.cr.execute(
+                "DELETE FROM mail_followers f WHERE f.res_model = %s AND f.res_id = %s AND EXISTS "
+                "(SELECT 1 FROM mail_followers g WHERE g.res_model = %s AND g.res_id = %s "
+                "AND g.partner_id = f.partner_id)",
+                (parked, old, new_model, new),
+            )
+            self.cr.execute(
+                "UPDATE mail_followers SET res_model = %s, res_id = %s "
+                "WHERE res_model = %s AND res_id = %s",
+                (new_model, new, parked, old),
+            )
+            self.cr.execute(
+                "UPDATE ir_attachment SET res_model = %s, res_id = %s "
+                "WHERE res_model = %s AND res_id = %s",
+                (new_model, new, parked, old),
+            )
+            if "rating.rating" in self.env:
+                self.cr.execute(
+                    "UPDATE rating_rating SET res_model = %s, res_model_id = %s, res_id = %s "
+                    "WHERE res_model = %s AND res_id = %s",
+                    (new_model, model_id, new, parked, old),
+                )
+        self._activities(old_model, new_model, model_id, ids)
+        self.env.invalidate_all()
+        return moved
+
+    def _activities(self, old_model, new_model, model_id, ids):
+        """Activities were set aside whole: deleting a model deletes its activities."""
+        rows = [r for r in self.rows("mail_activity") if r["res_model"] == old_model]
+        self.cr.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = 'mail_activity'"
+        )
+        now = {name for (name,) in self.cr.fetchall()}
+        types = self.alive("mail.activity.type", {r["activity_type_id"] for r in rows})
+        users = self.alive("res.users", {r["user_id"] for r in rows})
+        for row in rows:
+            if row["res_id"] not in ids:
+                continue
+            new = {k: v for k, v in row.items() if k in now}
+            new |= {"res_model": new_model, "res_model_id": model_id, "res_id": ids[row["res_id"]]}
+            if row["activity_type_id"] not in types:
+                new["activity_type_id"] = None
+            new["user_id"] = row["user_id"] if row["user_id"] in users else self.env.uid
+            for gone in (
+                "calendar_event_id",
+                "request_partner_id",
+                "recommended_activity_type_id",
+                "previous_activity_type_id",
+            ):
+                new.pop(gone, None)
+            cols = ", ".join(f'"{c}"' for c in new)
+            self.cr.execute(
+                f"INSERT INTO mail_activity ({cols}) VALUES ({', '.join(['%s'] * len(new))}) "
+                "ON CONFLICT (id) DO NOTHING",
+                list(new.values()),
+            )
+        self.carried("mail_activity", [r["id"] for r in rows if r["res_id"] in ids])
+
+    def carried(self, table, ids):
+        """These rows have a place now: the export of what did not come along skips them."""
+        ids = [i for i in ids if i]
+        if ids:
+            self.cr.execute(
+                f"INSERT INTO {self.SCHEMA}.carried (name, id) "
+                "SELECT %s, unnest(%s::int[]) ON CONFLICT DO NOTHING",
+                (table, ids),
+            )
+        self.counts[table] = self.counts.get(table, 0) + len(ids)
+
+    def note(self, text):
+        """One plain sentence for the report: what did not come along, and why. Never a
+        customer's value: names of fields and counts only."""
+        if text not in self.notes:
+            self.notes.append(text)
+
+    def done(self):
+        self.env.flush_all()
+        self.cr.commit()
+        print("OOM load " + _json.dumps({"carried": self.counts, "notes": self.notes}))
+
+
+kept = Kept(env)  # noqa: F821  (odoo shell's env)

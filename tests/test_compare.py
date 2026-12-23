@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from odoo_open_migrate import compare
+from odoo_open_migrate import compare, compare_files
 from odoo_open_migrate.compare import MOVES, TECHNICAL, Compare, quality
 from odoo_open_migrate.recipe import Fix, Recipe
 from odoo_open_migrate.runner import RunError
@@ -342,7 +342,7 @@ def test_other_runner_errors_still_raise(tmp_path):
 
 
 def test_check5_drills_down_by_range_and_caps_it(tmp_path):
-    n = compare.MAX_BUCKETS + 3
+    n = compare_files.MAX_BUCKETS + 3
     extra = {
         ("ref", ("md5(string_agg",)): [{"b": i, "n": 1, "h": "x"} for i in range(n)],
         ("work", ("md5(string_agg",)): [{"b": i, "n": 1, "h": "y"} for i in range(n)],
@@ -352,8 +352,8 @@ def test_check5_drills_down_by_range_and_caps_it(tmp_path):
     r = FakeRunner(extra)
     result = Compare(r, tmp_path).attachments()
     drills = [s for db, s in r.seen if db == "ref" and "AS c FROM ir_attachment" in s]
-    assert len(drills) == compare.MAX_BUCKETS
-    assert f"t.id >= {compare.BUCKET} AND t.id < {2 * compare.BUCKET}" in drills[1]
+    assert len(drills) == compare_files.MAX_BUCKETS
+    assert f"t.id >= {compare_files.BUCKET} AND t.id < {2 * compare_files.BUCKET}" in drills[1]
     assert "id / " not in drills[1]
     assert result["ok"] is None and "3 more ranges" in result["detail"]
 

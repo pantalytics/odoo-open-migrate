@@ -15,6 +15,8 @@ its own.
 
 import re
 import time
+import zipfile
+from dataclasses import dataclass
 
 from .backup import _MODULE, _ZIP_ERRORS, MAX_MODULES, Refused
 
@@ -169,6 +171,75 @@ def _block(lines, columns: list[str], called: str) -> dict[str, str | None]:
         if len(modules) > MAX_MODULES:
             raise Refused("too_many_modules", f"dump.sql lists more than {MAX_MODULES} modules")
     raise Refused("dump_unreadable", f"{called} has a dump.sql that ends inside the module table")
+
+
+@dataclass(frozen=True)
+class Enterprise:
+    """Odoo's Enterprise modules a backup has installed, and who else leans on them."""
+
+    modules: list[str]
+    needs: dict[str, list[str]]  # {another installed module: the Enterprise ones it depends on}
+
+
+def _table(lines, name: str, needed: tuple[str, ...]):
+    """The rows of `COPY public.<name>`, as tuples of the `needed` columns, from here on."""
+    head = re.compile(rb"^COPY public\." + name.encode() + rb" \((.*)\) FROM stdin;$")
+    deadline, at = time.monotonic() + MAX_SCAN_SECONDS, None
+    for n, line in enumerate(lines):
+        if n % 4096 == 0 and time.monotonic() > deadline:
+            break
+        if at is None:
+            if line is not None and (match := head.match(line)):
+                columns = _columns(match.group(1))
+                if missing := [c for c in needed if c not in columns]:
+                    raise Refused(
+                        "dump_unreadable", f"{name} in dump.sql has no column {', '.join(missing)}"
+                    )
+                at = [columns.index(c) for c in needed]
+            continue
+        if line == _END:
+            return
+        fields = line.split(b"\t") if line is not None else []
+        if len(fields) != len(columns):
+            raise Refused("dump_unreadable", f"a row of {name} does not fit its header")
+        try:
+            yield tuple(unescape(fields[i]) for i in at)
+        except UnicodeDecodeError:
+            raise Refused("dump_unreadable", f"{name} in dump.sql is not UTF-8") from None
+    raise Refused("dump_unreadable", f"dump.sql has no complete table {name}")
+
+
+def enterprise(path) -> Enterprise:
+    """Which installed modules are Odoo Enterprise's, by what the database itself says: the
+    license OEEL-1 and Odoo as author. A vendor's
+    module that calls itself OEEL-1 is an app like any other.
+
+    pg_dump writes the tables in name order, so one pass reads both.
+    """
+    try:
+        with zipfile.ZipFile(path) as zf, zf.open("dump.sql") as stream:
+            lines = _lines(stream)
+            columns = ("id", "name", "state", "license", "author")
+            rows = [r for r in _table(lines, "ir_module_module", columns) if r[2] == "installed"]
+            depends = list(_table(lines, "ir_module_module_dependency", ("module_id", "name")))
+    except _ZIP_ERRORS as exc:
+        raise Refused("dump_unreadable", f"dump.sql cannot be read from the zip ({exc})") from None
+    names = {r[0]: r[1] for r in rows}
+    if any(not name or not _MODULE.match(name) for name in names.values()):
+        raise Refused(
+            "bad_module_name", "dump.sql lists a module name that is not an Odoo module name"
+        )
+    ours = {name for _, name, _, license_, author in rows if _enterprise(license_, author)}
+    needs: dict[str, set[str]] = {}
+    for module_id, needed in depends:
+        module = names.get(module_id)
+        if module and module not in ours and needed in ours:
+            needs.setdefault(module, set()).add(needed)
+    return Enterprise(sorted(ours), {m: sorted(n) for m, n in sorted(needs.items())})
+
+
+def _enterprise(license_: str | None, author: str | None) -> bool:
+    return license_ == "OEEL-1" and bool(re.match(r"\s*odoo\b", author or "", re.I))
 
 
 class _Prefixed:

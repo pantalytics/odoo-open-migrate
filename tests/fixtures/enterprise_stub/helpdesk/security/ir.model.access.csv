@@ -1,0 +1,6 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+a1,a1,model_helpdesk_team,base.group_user,1,1,1,1
+a2,a2,model_helpdesk_stage,base.group_user,1,1,1,1
+a3,a3,model_helpdesk_tag,base.group_user,1,1,1,1
+a4,a4,model_helpdesk_ticket,base.group_user,1,1,1,1
+a5,a5,model_helpdesk_ticket_report,base.group_user,1,0,0,0

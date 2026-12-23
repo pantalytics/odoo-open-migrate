@@ -3,7 +3,7 @@
 Moves an Odoo database to a newer Odoo version, from the backup zip Odoo itself makes.
 You drop the zip; it checks what can come along, asks for the new code of apps that are not Odoo's, upgrades one version at a time with OCA OpenUpgrade, and hands back a zip for the new version with a report that compares old and new.
 When a step fails, an AI proposes a fix; it runs only after you say yes.
-The database keeps its edition. This first version upgrades Community 16, 17 and 18 to 19.
+The result is always Odoo Community 19. The backup can be Community 16, 17 or 18, or Enterprise 16 to 19: open apps take over what they can of the Enterprise apps, and the rest of their data comes as a separate download ([docs/enterprise.md](docs/enterprise.md)).
 It runs on a throwaway server per job. Licence: AGPL-3.0.
 Sign-in is any OpenID Connect provider (`OOM_OIDC_*`, see [API.md](API.md)) or one shared password (`OOM_PASSWORD`); without either it serves localhost only.
 

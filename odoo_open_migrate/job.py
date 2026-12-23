@@ -95,6 +95,10 @@ class Job:
         """What the upgraded zip is called when it leaves: `acme-odoo19.zip`."""
         return f"{Path(self.filename).stem}-odoo{self.target.split('.')[0]}.zip"
 
+    @property
+    def left_behind_name(self) -> str:
+        return f"{Path(self.filename).stem}-not-in-odoo{self.target.split('.')[0]}.zip"
+
     def to_dict(self) -> dict:
         data = asdict(self)
         data["step"] = list(self.step)

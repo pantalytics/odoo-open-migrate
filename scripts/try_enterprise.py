@@ -1,0 +1,100 @@
+"""An Enterprise backup to Community, start to end, on made-up data.
+
+    python scripts/try_enterprise.py 19.0 [--open-apps] [--work <folder>]
+
+Makes a database on the stand-in Enterprise modules (tests/fixtures/enterprise_stub: their
+shapes, none of Odoo's code), backs it up, runs the pipeline on it in Docker as the server
+would, and says what the report says. `--open-apps` also installs the real open apps for it;
+without, the data of the stand-ins goes to the zip of what stayed behind. The folder is kept.
+"""
+
+import argparse
+import json
+import re
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from odoo_open_migrate.community import plan as plan_mod  # noqa: E402
+from odoo_open_migrate.job import JobStore  # noqa: E402
+from odoo_open_migrate.pipeline import Pipeline  # noqa: E402
+from odoo_open_migrate.runner.community import script  # noqa: E402
+from odoo_open_migrate.runner.docker import DockerRunner  # noqa: E402
+
+STUB = ROOT / "tests" / "fixtures" / "enterprise_stub"
+
+
+def make(runner: DockerRunner, folder: Path, series: str) -> Path:
+    """A backup zip of a database with the stand-ins on it and a customer's records."""
+    folder.mkdir(parents=True, exist_ok=True)
+    runner.make_demo(folder, series, ["contacts", "account", "project"])
+    image = runner.image(f"odoo:{series}")
+    addons = folder / "stub"
+    if not addons.exists():
+        for path in STUB.rglob("*"):
+            if path.is_file():
+                text = path.read_text()
+                if int(series.split(".")[0]) < 18:  # 18.0 renamed both
+                    text = text.replace("list,form", "tree,form")
+                    text = text.replace(
+                        "<chatter/>",
+                        '<div class="oe_chatter"><field name="message_ids"/></div>',
+                    )
+                target = addons / path.relative_to(STUB)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text)
+    base = [*runner.db_args(folder), "--no-http"]
+    base += ["--addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/addons/0"]
+    with (folder / "make.log").open("w") as fh:
+        for args, text in (
+            ([*base, "--stop-after-init", "-i", "x_ticket_quote"], ""),
+            (["shell", *base], script((addons / "customer.py").read_text())),
+        ):
+            if runner.odoo(folder, image, args, fh, addons=(addons,), input=text) != 0:
+                raise SystemExit(f"making the backup failed, see {folder}/make.log")
+    if "CUSTOMER ok" not in (folder / "make.log").read_text():
+        raise SystemExit(f"the customer's records failed, see {folder}/make.log")
+    out = folder / f"enterprise-{series}.zip"
+    runner.pack(folder, out, series)
+    runner.cleanup(folder)
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("series")
+    ap.add_argument("--open-apps", action="store_true")
+    ap.add_argument("--work", type=Path, default=None)
+    ap.add_argument("--zip", type=Path, default=None, help="use this backup, make none")
+    a = ap.parse_args()
+    work = a.work or Path(tempfile.mkdtemp(prefix="oom-enterprise-"))
+    runner = DockerRunner()
+    if not a.open_apps:
+        plan_mod.plan = lambda modules: plan_mod.Plan([], [], [])
+    backup = a.zip or make(runner, work / f"make{re.sub(r'[^0-9]', '', a.series)}", a.series)
+    started = time.monotonic()
+    pipeline = Pipeline(JobStore(work / "jobs"), runner)
+    with backup.open("rb") as fh:
+        job = pipeline.upload(backup.name, fh)
+    print(f"job {job.id} in {work}: {job.edition} {job.source} {job.state} {job.error or ''}")
+    if job.state == "failed":
+        return 1
+    job = pipeline.set_target(job.id, "19.0")
+    print("steps:", job.hops, "apps:", [(x.module, x.state, x.detail) for x in job.apps])
+    for app in job.apps:  # the customer's own app leans on Enterprise: left out
+        job = pipeline.add_code(job.id, app.module, leave_out=True)
+    while pipeline.view(job.id)["checking"]:
+        time.sleep(1)
+    pipeline.start(job.id)
+    job = pipeline.wait(job.id, 3600)
+    print(f"{job.state} in {time.monotonic() - started:.0f} s", job.error or "")
+    print(json.dumps({k: v for k, v in job.report.items() if k != "enterprise"}, indent=1))
+    return 0 if job.state == "done" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

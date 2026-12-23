@@ -1,0 +1,240 @@
+"""The two steps that take an Enterprise backup to Community (community/steps.py).
+
+Enterprise's code is never here: the strip is our SQL and Community's own `odoo shell`,
+on the series the backup is on. The open apps come from their repositories at a pinned
+commit (community/repos.json).
+"""
+
+import hashlib
+import json
+import re
+import shutil
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from .. import community
+from ..community import code as code_mod
+from ..recipe import Fix, module_name
+from . import HopResult, RunError, fixes, logtail
+from .dockerbase import CORE_ADDONS, DATA
+
+HERE = Path(community.__file__).parent
+LEFT_BEHIND = "left_behind.zip"  # in the job folder: what did not come along
+IN_VOLUME = "oom_left_behind.zip"  # the same, where settle.py writes it
+SETTLED = "settled.json"
+FETCH_FAILED = "open_app_fetch_failed"  # GitHub or PyPI did not answer: a retry can help
+PIP_TIMEOUT = 900
+_SETTLE = re.compile(r"^OOM settle (\{.*\})$", re.M)
+
+
+def script(*parts: str) -> str:
+    """Shell input that runs `parts` as one script, not as lines typed at a prompt."""
+    return f"exec(compile({chr(10).join(parts)!r}, 'oom', 'exec'), globals())\n"
+
+
+def strip_sql(modules: list[str]) -> str:
+    names = ", ".join(f"('{module_name(m)}')" for m in modules)
+    return (
+        "DROP SCHEMA IF EXISTS oom_enterprise CASCADE; CREATE SCHEMA oom_enterprise;\n"
+        "CREATE TABLE oom_enterprise.off (name text PRIMARY KEY);\n"
+        f"INSERT INTO oom_enterprise.off VALUES {names};\n" + (HERE / "strip.sql").read_text()
+    )
+
+
+class CommunitySteps:
+    """Mixed into `DockerRunner`."""
+
+    def run_steps(self, job_dir: Path, log: Path, todo: list[tuple[str, Callable]]) -> HopResult:
+        """The steps in order, all in one log; the first that fails ends it."""
+        started = time.monotonic()
+        with log.open("w") as fh:
+            for name, step in todo:
+                fh.write(f"=== oom: {name}\n")
+                fh.flush()
+                offset = fh.tell()
+                if not step(fh):
+                    fh.write(f"=== oom: {name} failed\n")
+                    fh.flush()
+                    tail = logtail.error_tail_file(log, offset)
+                    return HopResult(False, time.monotonic() - started, log, tail)
+            fh.write("=== oom: hop done\n")
+        return HopResult(True, time.monotonic() - started, log)
+
+    def strip(
+        self,
+        job_dir: Path,
+        source: str,
+        modules: list[str],
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        neutralize: bool,
+    ) -> HopResult:
+        """Take Enterprise's `modules` off `work`, on `source`, the series it is on."""
+        job_dir, image = Path(job_dir), self.image(f"odoo:{source}")
+        self.start(job_dir)
+        self.changed(job_dir)
+        todo = self._fixes(job_dir, fixes_pre, image, [], "pre")
+        todo += [
+            ("Enterprise off", self._own(job_dir, strip_sql(modules))),
+            ("Enterprise's screens and rights", self._shell(job_dir, image, [], "strip_records")),
+        ]
+        todo += self._fixes(job_dir, fixes_post, image, [], "post")
+        return self._wrapped(job_dir, "enterprise-community.log", todo, neutralize)
+
+    def open_apps(
+        self,
+        job_dir: Path,
+        target: str,
+        install: list[str],
+        repos: list[str],
+        loads: list[str],
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        addons: list[Path],
+        neutralize: bool,
+        update: bool,
+    ) -> HopResult:
+        """Install the open apps on `work` and put Enterprise's data in them.
+
+        `update`: also update every module, for a backup that was on the target already
+        (OpenUpgrade's last hop did so for the others). What was installed from where and
+        what did not come along is in `settled(job_dir)` afterwards.
+        """
+        job_dir, image = Path(job_dir), self.image(f"odoo:{target}")
+        folder = job_dir / "open" / "addons"
+        pinned = code_mod.pins()["repos"]
+        found = {}
+        for url in repos:
+            if url not in pinned:
+                raise RunError(code_mod.REASON, f"{url} has no pinned commit")
+            name = "-".join(url.rstrip("/").split("/")[-2:])
+            try:
+                found[url] = (pinned[url], self.checkout(url, name, pinned[url]))
+            except RunError as exc:
+                raise RunError(FETCH_FAILED, exc.detail) from None
+        modules, packages = code_mod.gather(install, found, self.core_modules(image), folder)
+        mounts = self._packages(image, packages)
+        self.start(job_dir)
+        self.changed(job_dir)
+        (job_dir / SETTLED).unlink(missing_ok=True)
+        (job_dir / LEFT_BEHIND).unlink(missing_ok=True)
+        paths = [*addons, *([folder] if modules else [])]
+        given = [module_name(p.name) for p in addons]
+        # --init on a module that is there already would write its data over the customer's.
+        new = [m for m in install if self._state(job_dir, m) != "installed"]
+        todo = self._fixes(job_dir, fixes_pre, image, paths, "pre")
+        args = [*self.db_args(job_dir), "--stop-after-init", "--no-http"]
+        args += [f"--addons-path={_paths(paths)}", "--log-level=info"]
+        args += [f"--init={','.join(new)}"] if new else []
+        args += ["--update=all"] if update else []
+        args += fixes.NEUTRALIZE_ARGS
+        if new or update:
+            todo.append(("install the open apps", self._odoo(job_dir, image, args, mounts, paths)))
+            todo.append(("every app is installed", self._all_in(job_dir, [*install, *given])))
+        for name in loads:
+            text = (HERE / "loads" / f"{module_name(name)}.py").read_text() + "\nkept.done()\n"
+            todo.append((f"load {name}", self._shell(job_dir, image, paths, text=text, m=mounts)))
+        todo.append(("settle", self._shell(job_dir, image, paths, "settle", m=mounts)))
+        todo += self._fixes(job_dir, fixes_post, image, paths, "post")
+        result = self._wrapped(job_dir, "open-apps.log", todo, neutralize)
+        if result.ok:
+            self._keep_settled(job_dir, result.log, modules, packages)
+        return result
+
+    def settled(self, job_dir: Path) -> dict:
+        path = Path(job_dir) / SETTLED
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    # -- parts -------------------------------------------------------------------
+
+    def _wrapped(self, job_dir, name, todo, neutralize) -> HopResult:
+        off = ("neutralize", self._own(job_dir, fixes.NEUTRALIZE_SQL))
+        folder = Path(job_dir) / "logs"
+        folder.mkdir(parents=True, exist_ok=True)
+        return self.run_steps(job_dir, folder / name, [off, *todo, off] if neutralize else [*todo])
+
+    def _fixes(self, job_dir, todo, image, addons, when) -> list[tuple[str, Callable]]:
+        return [
+            (f"{when} fix {f.id} ({f.kind})", self._fix(job_dir, f, image, addons)) for f in todo
+        ]
+
+    def _odoo(self, job_dir, image, args, mounts, addons):
+        return lambda fh: (
+            self.odoo(job_dir, image, args, fh, mounts=mounts, addons=tuple(addons)) == 0
+        )
+
+    def _shell(self, job_dir, image, addons, name="", text="", m=()):
+        """One of our scripts in `odoo shell`; it says `OOM ` when it came to its end."""
+        text = text or (HERE / f"{name}.py").read_text()
+        parts = [text] if name == "strip_records" else [(HERE / "kept.py").read_text(), text]
+        args = ["shell", *self.db_args(job_dir), "--no-http", f"--addons-path={_paths(addons)}"]
+        args += ["--log-level=warn", *fixes.NEUTRALIZE_ARGS]
+
+        def run(fh) -> bool:
+            start = fh.tell()
+            rc = self.odoo(
+                job_dir, image, args, fh, mounts=m, addons=tuple(addons), input=script(*parts)
+            )
+            with open(fh.name, errors="replace") as log:
+                log.seek(start)
+                ended = any(line.startswith("OOM ") for line in log)
+            fh.seek(0, 2)
+            if rc == 0 and ended:
+                return True
+            fh.write(f"ERROR oom: the script did not come to its end (exit {rc})\n")
+            return False
+
+        return run
+
+    def _all_in(self, job_dir, names):
+        def run(fh) -> bool:
+            wrong = [n for n in names if self._state(job_dir, n) != "installed"]
+            if wrong:
+                fh.write(f"ERROR oom: not installed: {', '.join(wrong)}\n")
+            return not wrong
+
+        return run
+
+    def core_modules(self, image: str) -> set[str]:
+        cmd = ["run", "--rm", "--network", "none", *self.isolated(), "--entrypoint", "ls", image]
+        return set(self.docker(*cmd, CORE_ADDONS, reason="docker_failed").stdout.split())
+
+    def _packages(self, image: str, packages: list[str]) -> tuple[str, ...]:
+        """The pinned Python packages in a folder of the cache, as mount arguments."""
+        if not packages:
+            return ()
+        key = hashlib.sha256("\n".join([image, *packages]).encode()).hexdigest()[:16]
+        dest = self.cache / f"python-{key}"
+        if not dest.is_dir():
+            tmp = self.cache / f".python-{key}.tmp"
+            shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir(parents=True)
+            tmp.chmod(0o777)  # the image's own user writes here, once
+            self.docker(
+                *("run", "--rm", *self.isolated(), "-e", "HOME=/tmp", "-v", f"{tmp}:/out"),
+                *("--entrypoint", "python3", image, "-m", "pip", "install", "--no-cache-dir"),
+                *("--no-deps", "--only-binary=:all:", "--target", "/out", *packages),
+                reason=FETCH_FAILED,
+                timeout=PIP_TIMEOUT,
+            )
+            tmp.rename(dest)
+        return ("-v", f"{dest}:/python:ro", "-e", "PYTHONPATH=/python")
+
+    def _keep_settled(self, job_dir, log, modules, packages) -> None:
+        said = _SETTLE.findall(log.read_text(errors="replace"))
+        if not said:
+            raise RunError("docker_failed", "the open apps step left no report")
+        n = self.names(job_dir)
+        tmp, inside = job_dir / f"{LEFT_BEHIND}.tmp", f"{DATA}/{IN_VOLUME}"
+        self.docker("cp", f"{n['db']}:{inside}", str(tmp), reason="docker_failed")
+        self.exec(job_dir, "rm", "-f", inside, user="root", check=False)
+        tmp.replace(job_dir / LEFT_BEHIND)
+        data = json.loads(said[-1])
+        data["installed"] = code_mod.as_dicts(modules)
+        data["python"] = packages
+        (job_dir / SETTLED).write_text(json.dumps(data, indent=1))
+
+
+def _paths(addons: list[Path]) -> str:
+    return ",".join([CORE_ADDONS, *(f"/mnt/addons/{i}" for i in range(len(addons)))])

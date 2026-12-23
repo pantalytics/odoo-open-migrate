@@ -31,8 +31,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 
+from ..backup import COMMUNITY
 from ..expiry import delete_at
-from ..job import Job
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from . import gate
 from .identity import Signer
@@ -40,6 +40,7 @@ from .upload import content_length, receive_body
 
 UPLOAD_SECONDS = 15 * 60
 RESULT_SECONDS = 2 * 60 * 60
+LEFT_BEHIND = "left_behind"  # what an Enterprise backup's result does not have
 MAX_NAME = 200  # characters of a file name kept in a link
 TOKEN = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -120,18 +121,39 @@ class Links:
         path = self.pipeline.result(job_id)
         until = _iso(time.time() + RESULT_SECONDS)
         token = self.results.dumps({"sub": owner, "job": job.id}, RESULT_SECONDS)
+        community = job.report.get("community", {})
+        left = community.get("left_behind")
+        if left:
+            data = {"sub": owner, "job": job.id, "file": LEFT_BEHIND}
+            left = {
+                "url": f"{gate.base.get()}{gate.LINKS}result/"
+                f"{self.results.dumps(data, RESULT_SECONDS)}",
+                "filename": job.left_behind_name,
+                "size": left["size"],
+            }
         return {
             "url": f"{gate.base.get()}{gate.LINKS}result/{token}",
             "filename": job.result_name,
             "size": path.stat().st_size,
             "sha256": job.report.get("result", {}).get("sha256"),
             "version": job.target,
-            "edition": job.edition,
+            "edition": COMMUNITY,
             "apps": [
                 {"module": a.module, "kind": a.kind, "version": a.version, "source": a.source}
                 for a in job.apps
                 if a.state == "found"
+            ]
+            + [
+                {
+                    "module": m["name"],
+                    "kind": "open",
+                    "version": m["version"],
+                    "source": f"{m['repo']}@{m['commit']}",
+                }
+                for m in community.get("installed", [])
             ],
+            "python": community.get("python", []),
+            "left_behind": left,
             "expires_at": min(until, delete_at(job), key=datetime.fromisoformat),
         }
 
@@ -144,10 +166,13 @@ class Links:
             raise PipelineError("bad_link", BAD_LINK, 403)
         return data
 
-    def open_result(self, token: str) -> tuple[Job, Path]:
+    def open_result(self, token: str) -> tuple[str, Path]:
+        """(the name the file leaves with, the file)."""
         data = self._read(self.results, token)
         job = self.pipeline.mine(data["job"], data["sub"])
-        return job, self.pipeline.result(job.id)
+        if data.get("file") == LEFT_BEHIND:
+            return job.left_behind_name, self.pipeline.left_behind(job.id)
+        return job.result_name, self.pipeline.result(job.id)
 
     def begin(self, token: str, size: int | None) -> tuple[str, Path, dict]:
         """Use an upload link: a new job's folder. Refused here, the link stays usable."""
@@ -216,8 +241,8 @@ def install(app: FastAPI, pipeline: Pipeline, links: Links) -> None:
 
     @app.get(gate.LINKS + "result/{token}")
     def result(token: str):
-        job, path = links.open_result(token)
-        return FileResponse(path, media_type="application/zip", filename=job.result_name)
+        name, path = links.open_result(token)
+        return FileResponse(path, media_type="application/zip", filename=name)
 
     @app.api_route(gate.LINKS + "{rest:path}", methods=METHODS, include_in_schema=False)
     def other(rest: str):

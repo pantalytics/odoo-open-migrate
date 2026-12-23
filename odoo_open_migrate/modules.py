@@ -64,6 +64,10 @@ def _major(series: str) -> int:
 
 
 def _hops(source: str, target: str) -> list[Hop]:
+    if source == target:
+        # An Enterprise backup on the target already. No hop, but OpenUpgrade's last
+        # table lists the target's own modules too, which is what tells an app apart.
+        return [load_hop(_major(target) - 1)]
     return [load_hop(int(a.split(".")[0])) for a, _ in plan(_major(source), _major(target))]
 
 
@@ -165,7 +169,7 @@ def odoo_modules_not_analysed(modules: dict[str, str], source: str, target: str)
     They do not block the upgrade; the tool shows them as watched by the AI.
     One entry per module, for its first such hop.
     """
-    hops = _hops(source, target)
+    hops = _hops(source, target) if source != target else []
     found = []
     for module in sorted(modules):
         if app_name(module, hops):

@@ -31,6 +31,7 @@ from . import compare as compare_mod
 from . import deviations
 from . import oca as oca_mod
 from .agentsteps import ai_working
+from .community import steps
 from .job import MAX_FIXES_PER_HOP, Error, Job, PipelineError
 from .runner import RunError
 from .stops import hop_words, summary
@@ -41,6 +42,7 @@ RETRYABLE = frozenset(
     {
         "oca_fetch_failed",
         "openupgrade_fetch_failed",
+        "open_app_fetch_failed",
         "image_pull_failed",
         "docker_failed",
         "worker_restarted",
@@ -248,14 +250,17 @@ class RunSteps:
                 self.runner.snapshot(job_dir, n)
             at["step"] = "hop"
             recipe, addons = self.store.recipe(job_id), self._addons(job)
-            result = self.runner.hop(
-                job_dir,
-                tuple(label.split(" to ")),
-                recipe.for_hop(label, "pre"),
-                recipe.for_hop(label, "post"),
-                addons if label == job.hops[-1] else [],
-                job.mode == "test",
-            )
+            if label in steps.ALL:
+                result = self._community_step(job, label, recipe, addons)
+            else:
+                result = self.runner.hop(
+                    job_dir,
+                    tuple(label.split(" to ")),
+                    recipe.for_hop(label, "pre"),
+                    recipe.for_hop(label, "post"),
+                    addons if label == steps.versions(job.hops)[-1] else [],
+                    job.mode == "test",
+                )
             with self.lock(job_id):
                 job = self.store.get(job_id)
                 runs = job.report.setdefault("hops", [])
@@ -308,7 +313,7 @@ class RunSteps:
         job = self._set(job_id, hop="")
         job_dir = self.job_dir(job_id)
         logs = [Path(h["log"]) for h in job.report.get("hops", []) if h["ok"]]
-        checks = compare_mod.quality(self.runner, job_dir, logs)
+        checks = compare_mod.quality(self.runner, job_dir, logs, self.enterprise_modules(job))
         # Crons and mail servers were off for the whole run; a production result gets back
         # what was on in the backup, a test result stays neutralized.
         test = job.mode == "test"
@@ -329,6 +334,7 @@ class RunSteps:
                 "in_result": "off" if test else "as_in_backup",
                 "switched_back_on": back_on,
             }
+            self._community_done(job)
             job.state = "done"
             self.store.save(job)
         self._cleanup(job_id)

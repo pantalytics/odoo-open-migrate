@@ -52,6 +52,7 @@ from pathlib import Path
 from .. import backup, deviations, hops
 from ..recipe import Fix
 from . import HopResult, RunError, dumpguard, fixes, logtail, ownscripts, readonly, streams
+from .community import CommunitySteps
 from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
 
 QUERY_TIMEOUT_MS = 60_000  # the agent's and the MCP's queries
@@ -62,7 +63,7 @@ WORK_IS_REF = ".oom-work-is-ref"  # in the job folder: `work` is a plain copy of
 ACTIVE_BEFORE = "active_before.json"  # in the job folder: what was on in the backup
 
 
-class DockerRunner(DockerBase):
+class DockerRunner(CommunitySteps, DockerBase):
     def restore(self, job_dir: Path, backup_zip: Path) -> None:
         job_dir = Path(job_dir)
         try:
@@ -177,7 +178,6 @@ class DockerRunner(DockerBase):
         self.start(job_dir)
         _work_is_ref(job_dir, False)
         log = _log(job_dir, f"{source}-{target}.log")
-        started = time.monotonic()
         steps = []
         if neutralize:
             steps.append(("neutralize", lambda fh: self._sql(job_dir, fixes.NEUTRALIZE_SQL, fh)))
@@ -203,18 +203,11 @@ class DockerRunner(DockerBase):
             steps.append(
                 ("neutralize again", lambda fh: self._sql(job_dir, fixes.NEUTRALIZE_SQL, fh))
             )
-        with log.open("w") as fh:
-            for name, step in steps:
-                fh.write(f"=== oom: {name}\n")
-                fh.flush()
-                offset = fh.tell()
-                if not step(fh):
-                    fh.write(f"=== oom: {name} failed\n")
-                    fh.flush()
-                    tail = logtail.error_tail_file(log, offset)
-                    return HopResult(False, time.monotonic() - started, log, tail)
-            fh.write("=== oom: hop done\n")
-        return HopResult(True, time.monotonic() - started, log)
+        return self.run_steps(job_dir, log, steps)
+
+    def changed(self, job_dir: Path) -> None:
+        """`work` is about to differ from the backup."""
+        _work_is_ref(job_dir, False)
 
     def query(
         self,
