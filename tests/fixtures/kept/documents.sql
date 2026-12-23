@@ -66,7 +66,12 @@ FROM (VALUES
  (28, 'Budget', 'binary', 1, true, 9002, NULL, NULL, 7028, NULL, NULL, NULL, 'edit', 'none', NULL, NULL, 'spreadsheet', NULL),
  (29, 'invoice.txt', 'binary', 1, true, 9001, NULL, NULL, NULL, NULL, NULL, NULL, 'edit', 'none', NULL, 20, NULL, NULL),
  (30, 'two.txt', 'binary', 1, true, NULL, NULL, 9020, 7030, NULL, NULL, NULL, 'edit', 'none', NULL, NULL, NULL, NULL),
- (31, 'same.txt', 'binary', 1, true, 7777, 7777, NULL, 7024, 'gone.model', 5, NULL, 'edit', 'none', NULL, NULL, NULL, NULL)
+ (31, 'same.txt', 'binary', 1, true, 7777, 7777, NULL, 7024, 'gone.model', 5, NULL, 'edit', 'none', NULL, NULL, NULL, NULL),
+ -- a file that is the attachment of a record of another Enterprise app
+ (32, 'payslip.txt', 'binary', 3, true, 9002, NULL, NULL, 7050, 'hr.payslip', 5, NULL, 'none', 'none', NULL, NULL, NULL, NULL),
+ -- someone's folder, with a colleague's file they may only read
+ (33, 'Shared desk', 'folder', NULL, true, 9001, NULL, NULL, NULL, NULL, NULL, NULL, 'none', 'none', NULL, NULL, NULL, NULL),
+ (34, 'read-only.txt', 'binary', 33, true, 9002, NULL, NULL, 7051, NULL, NULL, NULL, 'none', 'none', NULL, NULL, NULL, NULL)
 ) AS v(id, name, type, folder_id, active, owner_id, partner_id, company_id, attachment_id, res_model, res_id, url,
        access_internal, access_via_link, lock_uid, shortcut_document_id, handler, alias_id);
 
@@ -80,7 +85,8 @@ CREATE TABLE oom_enterprise.e_documents_access (id int, document_id int, partner
   expiration_date timestamp, last_access_date timestamp);
 INSERT INTO oom_enterprise.e_documents_access VALUES
  (1, 3, 9002, 'edit', NULL, NULL), (2, 3, 9001, 'view', '2020-01-01', NULL), (3, 4, 9003, 'view', NULL, NULL),
- (4, 1, 9001, NULL, NULL, '2024-01-01'), (5, 3, 9010, 'view', NULL, NULL), (6, 4, 9002, 'view', '2090-01-01', NULL);
+ (4, 1, 9001, NULL, NULL, '2024-01-01'), (5, 3, 9010, 'view', NULL, NULL), (6, 4, 9002, 'view', '2090-01-01', NULL),
+ (7, 33, 9002, 'edit', NULL, NULL), (8, 34, 9001, 'view', NULL, NULL);
 SELECT oom_enterprise.keep('documents_access');
 
 INSERT INTO ir_attachment (id, name, type, mimetype, file_size, checksum, db_datas, res_model, res_id, res_field, public)
@@ -93,6 +99,8 @@ SELECT i, n, 'binary', m, length(c), encode(sha1, 'hex'), c, md, r, f, p FROM (V
  (7026, 'contract.txt', 'text/plain', 'contract', '\x06', 'oom:documents.document', 26, NULL, false),
  (7028, 'budget.json', 'application/o-spreadsheet', '{}', '\x07', 'oom:documents.document', 28, NULL, false),
  (7030, 'two.txt', 'text/plain', 'two', '\x08', 'oom:documents.document', 30, NULL, false),
+ (7050, 'payslip.txt', 'text/plain', 'payslip', '\x0b', 'oom:hr.payslip', 5, NULL, false),
+ (7051, 'read-only.txt', 'text/plain', 'look', '\x0c', NULL, NULL, NULL, false),
  (7040, 'invoice.txt', 'text/plain', 'bill one, first version', '\x09', 'oom:documents.document', 20, NULL, false),
  (7041, 'thumbnail', 'image/png', '\x89504e470d0a1a0a', '\x0a', 'oom:documents.document', 20, 'thumbnail', false)
 ) AS v(i, n, m, c, sha1, md, r, f, p);

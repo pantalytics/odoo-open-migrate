@@ -5,18 +5,15 @@ Where it goes:
   `dms.directory`: the tree, owner, tags, stars, mail address, dates. Top folders become top
   folders of the storage "Company"; a folder of one company goes to a storage of that company.
   Someone's My Drive becomes a folder "My Drive (name)" only they can open.
-- files and links to `dms.file`, with their chatter. The content is not copied: an attachment
-  that belonged to the document itself becomes the file's content, one that belongs to a record
-  (a bill's PDF) stays on the record and the file points at it.
-- tags to `dms.tag`, in a category (the facet before 18.0, "Tags" since);
-- access to `dms.access.group`. dms decides per folder; where a file was open to fewer people
-  than its folder it gets "Only for" (`pan_access_group_ids`). Nobody sees more than before:
-  what cannot be told, or cannot be said in dms, is left closed, with a note. Who had the app
-  has it here; who managed it is a manager here.
+- files and links to `dms.file`, with their chatter. The content is not copied: the document's
+  own attachment becomes the file's content, one of a record (a bill's PDF) stays there and the
+  file points at it; tags to `dms.tag`, in a category (the facet before 18.0, "Tags" since);
+- access to `dms.access.group`, per folder; a file open to fewer people than its folder gets
+  "Only for" (`pan_access_group_ids`). Nobody sees more than before: what cannot be told is
+  left closed, with a note. Who had the app has it here; who managed it is a manager here.
 
-Not carried, each with a note: share links, shortcuts, requests for a file that never came,
-spreadsheets, access that ends on a date, stars on files. A folder in the trash is not made
-again; its files go to the first folder above it that is still there, archived.
+Not carried, each with a note: see NOTES. A folder in the trash is not made again; its files
+go to the first folder above it that is still there, archived.
 """
 # fmt: off
 
@@ -27,11 +24,17 @@ from odoo.fields import Datetime
 
 BATCH = 1000
 PARKED = ("documents.document", "oom:documents.document")
+NEEDS = {
+    "pan.documents.setup": "_pan_clean_name _pan_ensure", "dms.access.group": "pan_role",
+    "dms.directory": "pan_role pan_owner_id _pan_adopt_address",
+    "dms.file": "pan_url pan_owner_id pan_partner_id pan_record_ref pan_access_group_ids "
+                "_pan_adopt_attachment _pan_adopt_preview"}
 LEVEL = {None: 0, "none": 0, "view": 1, "edit": 2}
 # internal: what every colleague may do; view, edit: user ids; r*: res.groups ids (before 18.0)
 Spec = namedtuple("Spec", "internal view edit owner rview redit")
 NOBODY = Spec("none", frozenset(), frozenset(), None, frozenset(), frozenset())
 
+kept.needs("pan_documents", NEEDS)
 env = env(context=dict(
     env.context, lang="en_US", active_test=False, tracking_disable=True, mail_notrack=True,
     mail_create_nolog=True, mail_create_nosubscribe=True, mail_auto_subscribe_no_notify=True,
@@ -94,8 +97,8 @@ class People:
         redit = spec.redit - {rights.manager}
         edit, own = spec.edit - {spec.owner}, frozenset([spec.owner]) - {None}
         view = spec.view - edit - own
-        titles = {ids: ", ".join(env["res.groups"].browse(sorted(ids)).mapped("name"))[:80]
-                  for ids in (spec.rview, redit)}
+        titles = {i: ", ".join(env["res.groups"].browse(sorted(i)).mapped("name"))[:80]
+                  for i in (spec.rview, redit)}
         out = [self.group(*args) for wanted, *args in (
             (LEVEL[spec.internal] == 1, "Internal users: view", (), everyone),
             (LEVEL[spec.internal] == 2, "Internal users: edit", (), everyone, True),
@@ -122,11 +125,11 @@ class People:
                         for uid in other.view | other.edit | ({other.owner} - {None})))
 
     def covers(self, file, folder):
-        """Whether everyone who can open (or change) the folder may do so with the file."""
+        """Whether who opens or changes the folder (its owner does) may do so with the file."""
         if LEVEL[file.internal] < LEVEL[folder.internal] or not self.all_read(file, folder):
             return False
         inside = self.all - self.share if file.internal == "edit" else set()
-        return folder.edit <= file.edit | {file.owner} | inside
+        return folder.edit | {folder.owner} <= file.edit | {file.owner, None} | inside
 
 
 class Rights:
@@ -173,8 +176,7 @@ def spec_of(row, shared):
                            owner=people.owner(row.get("owner_id")))
 
 
-def old_folders():
-    """`documents_folder`, the table of 17.0 and before, in the shape of the new one."""
+def old_folders():  # `documents_folder` of 17.0 and before, in the shape of the new one
     write, read = (  # columns: documents_folder_id, res_groups_id
         kept.pairs(table, *sorted(kept.columns(table))[:2]) if kept.has(table) else None
         for table in ("documents_folder_res_groups_rel", "documents_folder_read_groups"))
@@ -345,8 +347,7 @@ class Tree:
         return (self.top("Company", spec, company), spec) if company else (self.root.id, spec)
 
 
-def load_addresses(tree):
-    """Mail to a folder's address keeps landing in that folder."""
+def load_addresses(tree):  # mail to a folder's address keeps landing in that folder
     of = {r["alias_id"]: r["id"] for r in tree.rows.values() if r.get("alias_id")}
     columns = ("id", "alias_name", "alias_contact", "alias_domain_id")
     cr.execute(f"SELECT {', '.join(columns)} FROM mail_alias "
@@ -391,8 +392,7 @@ def load_files(rows, tree, tagged, shared, old):
             if not people.covers(spec, folder_spec):
                 only_for = people.groups(spec)
                 seen["narrow"] += 1
-            if not people.covers(folder_spec, spec):
-                seen["wider"] += 1
+            seen["wider"] += not people.all_read(folder_spec, spec)
         else:
             folder = tree.alive_above(row.get("folder_id")) or {}
             only_for = own_only(folder, folder_spec, people.owner(row.get("owner_id")))

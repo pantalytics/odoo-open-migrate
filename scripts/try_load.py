@@ -5,7 +5,8 @@
 Makes a fresh database, installs the modules, runs `tests/fixtures/kept/<name>.sql`
 (it fills `oom_enterprise`, see `KEEP` below), then the load script twice (the second run
 must change nothing), then `tests/fixtures/kept/<name>_check.py` in the same shell: plain
-asserts on `env`. Everything it starts has its own name and is removed. Needs Docker.
+asserts on `env`. With a `<name>_settled.py` settle.py runs too, and then that. Everything it
+starts has its own name and is removed. Needs Docker.
 --fixture takes other rows for the same script, such as the tables of an older version.
 --keep-db leaves the database for a look in the browser and prints how to start Odoo on it.
 """
@@ -28,8 +29,14 @@ CORE = "/usr/lib/python3/dist-packages/odoo/addons"
 # SELECT oom_enterprise.keep('<table>');  ('<table>', 'columns') for added columns.
 KEEP = """
 CREATE SCHEMA oom_enterprise;
-CREATE TABLE oom_enterprise.tables (name text PRIMARY KEY, kept text, kind text, model text);
+CREATE TABLE oom_enterprise.tables (name text PRIMARY KEY, kept text, kind text, model text,
+                                    module text);
 CREATE TABLE oom_enterprise.carried (name text, id int, PRIMARY KEY (name, id));
+CREATE TABLE oom_enterprise.fields (model text, name text, ttype text, relation text, label text,
+                                    state text);
+CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, value text);
+CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
+CREATE TABLE oom_enterprise.notes (what text, n bigint);
 CREATE FUNCTION oom_enterprise.keep(t text, k text DEFAULT 'table') RETURNS void LANGUAGE sql AS
   $$ INSERT INTO oom_enterprise.tables VALUES (t, 'e_' || t, k, replace(t, '_', '.')) $$;
 """
@@ -49,7 +56,7 @@ def main() -> int:
     db = f"{net}-db"
 
     def run(*cmd, **kw):
-        return subprocess.run(cmd, check=True, text=True, **kw)
+        return subprocess.run(cmd, text=True, **{"check": True, **kw})
 
     def psql(sql):
         run(
@@ -125,9 +132,13 @@ def main() -> int:
         prelude = (LOADS / "kept.py").read_text()
         load = (LOADS / "loads" / f"{a.name}.py").read_text()
         check = (FIXTURES / f"{fixture}_check.py").read_text()
-        for text in (prelude + load + "\nkept.done()\n",) * 2 + (
-            prelude + check + f"\nprint('OOM check {fixture} ok')\n",
-        ):
+        todo = [prelude + load + "\nkept.done()\n"] * 2
+        todo.append(prelude + check + f"\nprint('OOM check {fixture} ok')\n")
+        settled = FIXTURES / f"{fixture}_settled.py"
+        if settled.exists():  # what has to be true after settle.py too
+            todo.append(prelude + (LOADS / "settle.py").read_text())
+            todo.append(settled.read_text() + f"\nprint('OOM settled {fixture} ok')\n")
+        for text in todo:
             # exec: a script, not lines typed at a prompt, so blocks and errors behave
             wrapped = f"exec(compile({text!r}, '{a.name}', 'exec'), globals())\n"
             out = run(
@@ -135,9 +146,10 @@ def main() -> int:
                 f"{pip}odoo shell {base} --log-level=warn",
                 input=wrapped,
                 capture_output=True,
+                check=False,  # its own words come out below
             )
             print("\n".join(ln for ln in out.stdout.splitlines() if ln.startswith("OOM")))
-            if not any(ln.startswith("OOM") for ln in out.stdout.splitlines()):
+            if out.returncode or not any(ln.startswith("OOM") for ln in out.stdout.splitlines()):
                 print(out.stdout[-3000:], out.stderr[-6000:])
                 return 1
         if a.keep_db:

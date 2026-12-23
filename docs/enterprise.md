@@ -30,8 +30,8 @@ an Enterprise module it needs code that does not, or is left out.
 3. **Views** of Enterprise, on Enterprise's views, of its models, and of its kinds (gantt, map, ...).
    The customer's own among them are kept for the export.
 4. **Chatter, files, ratings** on records that go get the model name `oom:<old>`, so deleting the
-   model leaves them alone. Activities, email aliases, mail templates and who had which of
-   Enterprise's rights are set aside whole.
+   model leaves them alone. Activities, email aliases, mail templates with the
+   list of their files, and who had which of Enterprise's rights are set aside whole.
 5. **Tables** move to the schema `oom_enterprise` as `e_<table>`; columns on Community's tables are
    copied there and dropped. No foreign key crosses.
 6. **Odoo's own books**: models, fields, constraints, xml ids, the module's state.
@@ -45,13 +45,16 @@ those modules, through Odoo's own `unlink`. A record of any other kind stays and
 `lost` (exported only) or `not_needed`. `community/repos.json` pins every repository and Python
 package. Only the modules needed are put on the addons path. Each script in `community/loads/` reads
 the rows set aside (`kept.py`) and makes the open app's records, with their dates, numbers, chatter
-and files. Running one twice changes nothing.
+and files. Running one twice changes nothing. A script that needs methods or fields of an open app
+says so at its start and stops there when the pinned commit has not got them
+(`open_app_does_not_fit` in the log), before anything is written: pin a commit that has them.
 
 ## What stays behind
 
 `community/settle.py` writes one zip, a separate download: a CSV per table with the names of what a
 row points to, the files, the messages, and the customer's own views that no longer fit. A view that
-fits for the most part is kept without the parts that do not. Then the schema is dropped: nothing of
+fits for the most part is kept without the parts that do not. A file that Documents shows stays, also
+when the record it was attached to does not come along: it becomes the file's own content. Then the schema is dropped: nothing of
 this is in the result.
 
 ## Checked

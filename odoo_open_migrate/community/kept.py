@@ -188,6 +188,37 @@ class Kept:
             )
         self.counts[table] = self.counts.get(table, 0) + len(ids)
 
+    def needs(self, app, wanted):
+        """Stop before anything is written when the open app is not the one this script was
+        written for. `wanted`: {model: the methods and fields it uses}."""
+        gone = [
+            f"{model}.{name}"
+            for model, names in wanted.items()
+            for name in names.split()
+            if model not in self.env or not hasattr(self.env[model], name)
+        ]
+        if gone:
+            raise RuntimeError(
+                f"open_app_does_not_fit: {app} at the pinned commit has no {', '.join(gone)}. "
+                "Pin a commit that has it (community/repos.json)."
+            )
+
+    def adopt_files(self):
+        """Attachments of records that go, which a loaded file in Documents points to: they
+        become the file's own content, or they would be deleted with the rest. Only after
+        every load script: until then one of those may give the attachment its record."""
+        if "dms.file" not in self.env:
+            return
+        self.env.flush_all()
+        self.cr.execute(
+            "SELECT f.id, a.id, a.res_model FROM dms_file f JOIN ir_attachment a "
+            "ON a.id = f.attachment_id WHERE a.res_model LIKE 'oom:%' ORDER BY f.id"
+        )
+        for file, attachment, model in self.cr.fetchall():
+            self.env["dms.file"].browse(file)._pan_adopt_attachment(
+                attachment, from_models=(model,)
+            )
+
     def note(self, text):
         """One plain sentence for the report: what did not come along, and why. Never a
         customer's value: names of fields and counts only."""

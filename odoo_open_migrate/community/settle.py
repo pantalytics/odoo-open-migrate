@@ -5,6 +5,7 @@
 #    per table with the names of what a row points to, the files, the views. Rows an open app
 #    has now are in it too and say so: a column of theirs may have had no place there.
 # 3. Chatter and files of records that did not come along are deleted, and so is the schema.
+#    A file that Documents shows stays: it is the file's own content from the start of this.
 import csv
 import io
 import json
@@ -16,6 +17,7 @@ from lxml import etree
 env, cr = kept.env, kept.cr
 OUT = "/var/lib/odoo/oom_left_behind.zip"
 report = {"views": [], "tables": [], "files": 0, "selections": [], "notes": []}
+kept.adopt_files()
 
 # -- 1. views ------------------------------------------------------------------------------
 

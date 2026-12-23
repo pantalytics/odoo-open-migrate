@@ -72,7 +72,7 @@ assert (
 )
 two = File.search([("name", "=", "two.txt")])
 assert two.storage_id.company_id.id == 9020 and two.directory_id.name == "Finance"
-assert File.search_count([]) == 9, File.search([]).mapped("name")
+assert File.search_count([]) == 11, File.search([]).mapped("name")
 
 # who sees what: never more than before
 folders = finance | bills | hr | folder("Holiday") | folder("Locked room") | folder("Second")
@@ -88,9 +88,13 @@ assert sees(rowan, files) == {
     "private.txt",
     "same.txt",
     "gone.txt",
+    "read-only.txt",
 }, sees(rowan, files)
 assert "salary.txt" not in sees(sky, files) and "private.txt" not in sees(sky, files)
 assert "contract.txt" in sees(sky, files) and "contract.txt" not in sees(robin, files)
+look = File.search([("name", "=", "read-only.txt")])  # in Rowan's folder, but only to read
+assert not look.with_user(rowan).has_access("write")
+assert not look.with_user(rowan).has_access("unlink") and look.with_user(sky).has_access("write")
 assert not bills.with_user(robin).has_access("write") and bills.with_user(sky).has_access("write")
 
 # an administrator is an internal user too, and the manager opens nothing by that
@@ -115,7 +119,8 @@ new = File.with_user(rowan).create(
     {"name": "new.txt", "directory_id": finance.id, "content": base64.b64encode(b"x")}
 )
 assert new.pan_owner_id == rowan and "new.txt" in sees(robin, new.sudo())
-first.with_user(sky).write({"locked_by": False})
-first.with_user(sky).write({"name": "invoice-paid.txt"})
+new.with_user(sky).write({"name": "newer.txt"})
+# Sky's folder, Rowan's file, and only Rowan could change it
+assert first.with_user(sky).has_access("read") and not first.with_user(sky).has_access("write")
 assert not env["mail.mail"].search([("model", "in", ("dms.file", "dms.directory"))])
 env.cr.rollback()
