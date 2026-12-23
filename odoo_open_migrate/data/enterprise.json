@@ -39,12 +39,12 @@
       "https://github.com/OCA/stock-logistics-warehouse": "5a0ab87dd167",
       "https://github.com/OCA/timesheet": "24ded29877fa",
       "https://github.com/OCA/web": "c8be5df706f9",
-      "https://github.com/pantalytics/odoo-open-accounting": "3f6e9deb3ba3",
-      "https://github.com/pantalytics/odoo-open-dashboards": "52e19fa6657f",
-      "https://github.com/pantalytics/odoo-open-documents": "dce4f4eedd64",
-      "https://github.com/pantalytics/odoo-open-field-service": "6da04b1f0cf7",
-      "https://github.com/pantalytics/odoo-open-helpdesk": "08696b11e0db",
-      "https://github.com/pantalytics/odoo-open-sign": "e4c75ae97b04"
+      "https://github.com/pantalytics/odoo-open-accounting": "1f7674f1e541",
+      "https://github.com/pantalytics/odoo-open-dashboards": "42be88bfbe7d",
+      "https://github.com/pantalytics/odoo-open-documents": "a60d2f4eb9af",
+      "https://github.com/pantalytics/odoo-open-field-service": "049790a40927",
+      "https://github.com/pantalytics/odoo-open-helpdesk": "42a16b409853",
+      "https://github.com/pantalytics/odoo-open-sign": "2df303a7b5a6"
     }
   },
   "apps": {
