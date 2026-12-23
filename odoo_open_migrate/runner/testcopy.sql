@@ -28,8 +28,8 @@ BEGIN
   -- make a new one, switched on.
   IF to_regclass('ir_cron') IS NOT NULL THEN
     UPDATE ir_act_server a SET code = '# test copy'
-      FROM ir_cron c JOIN ir_model_data d ON d.model = 'ir.cron' AND d.res_id = c.id
-     WHERE a.id = c.ir_actions_server_id
+      FROM ir_cron j JOIN ir_model_data d ON d.model = 'ir.cron' AND d.res_id = j.id
+     WHERE a.id = j.ir_actions_server_id
        AND d.module = 'mail' AND d.name = 'ir_cron_module_update_notification';
   END IF;
 END $oom$;
