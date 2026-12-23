@@ -54,7 +54,9 @@ before the script writes anything: pin a commit that has them.
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
 as the place of a menu, and only an update puts those back. Updating only some modules could not be
-shown to be enough: which records Enterprise touches is in code we do not have.
+shown to be enough: which records Enterprise touches is in code we do not have. Measured on the
+stand-ins, whose helpdesk moves Project's menu under its own: without the update the menu ends
+without a parent, with it the menu is back in its place (`tests/integration/test_docker_enterprise.py`).
 
 ## What stays behind
 

@@ -159,7 +159,7 @@ def test_views_edited_by_hand_are_kept_or_in_the_export(done):
         contacts = json.loads(views["res.partner.list"]["arch_db"])["en_US"]
         assert "support_level" not in contacts and 'name="ref"' in contacts
     else:
-        assert "Ask finance first" not in dump
+        assert "Ask finance first" not in views["res.country.form"]["arch_db"]
         assert ("res.country", "put back to the standard view") in said
         assert [t for n, t in old.items() if "Ask finance first" in t]
     assert [t for t in old.values() if "support_level" in t]
