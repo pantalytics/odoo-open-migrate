@@ -407,6 +407,9 @@ def texts(arch):
     return {lang: text for lang, text in found.items() if not lang.startswith("_")}
 
 
+report["expected"] = kept.expected()
+
+
 # A field change whose message has a record here came along with it.
 if kept.has("mail_tracking_value"):
     cr.execute(
@@ -464,12 +467,7 @@ if cr.rowcount:
 cr.execute("DELETE FROM mail_message WHERE model LIKE 'oom:%'")
 if "rating.rating" in env:
     cr.execute("DELETE FROM rating_rating WHERE res_model LIKE 'oom:%'")
-# OCA's hr_timesheet_time_control takes a line without hours but with a start for a timer that
-# runs, and its installation gives every line a start: nobody could start work with two of them.
-if "account.analytic.line" in env and "date_time" in env["account.analytic.line"]._fields:
-    cr.execute(
-        "UPDATE account_analytic_line SET date_time = NULL WHERE coalesce(unit_amount, 0) = 0"
-    )
+kept.stop_timers()
 cr.execute("DROP SCHEMA oom_enterprise CASCADE")
 cr.commit()
 print("OOM settle " + json.dumps(report))

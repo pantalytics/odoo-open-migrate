@@ -17,6 +17,7 @@ TECHNICAL = {
     "ir.model.fields.selection",
     "ir.model.relation",
     "ir.module.module.dependency",
+    "ir.module.module.exclusion",  # from the manifests, like the dependencies
     "ir.profile",
     "bus.bus",
     "bus.presence",

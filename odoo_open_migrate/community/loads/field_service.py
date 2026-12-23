@@ -269,6 +269,20 @@ def stage_of(task, extra, workers):
     return ref("fieldservice.fsm_stage_new").id
 
 
+def planned_from(tasks, extra):
+    """{task: the ticket it was planned from}, for OCA helpdesk_mgmt_fieldservice (helpdesk_fsm).
+    That column has its place then, so it goes from `extra`, whose rest the report names."""
+    asked = {
+        t["id"]: ("helpdesk.ticket", extra.get(t["id"], {}).get("helpdesk_ticket_id"))
+        for t in tasks
+    }
+    tickets = kept.now(asked.values())
+    found = {task: tickets[ref][1] for task, ref in asked.items() if ref in tickets}
+    for task in found:
+        extra[task] = {k: v for k, v in extra[task].items() if k != "helpdesk_ticket_id"}
+    return found
+
+
 def make_orders(tasks, extra, teams):
     locations, workers, tags = make_locations(tasks), make_workers(tasks), make_tags(tasks)
     sheets, signed = worksheets(tasks, extra), signatures(tasks, extra)
@@ -279,17 +293,7 @@ def make_orders(tasks, extra, teams):
         kept.note("With OCA fieldservice_project every internal user can read the work orders of "
                   "their company. A technician sees their own only.")  # fmt: skip
     company, out = env.company.id, {}
-    # OCA helpdesk_mgmt_fieldservice, for who planned jobs from a ticket (helpdesk_fsm).
-    on_ticket = {}
-    if "ticket_id" in Order._fields:
-        asked = {
-            t["id"]: ("helpdesk.ticket", extra.get(t["id"], {}).get("helpdesk_ticket_id"))
-            for t in tasks
-        }
-        tickets = kept.now(asked.values())
-        on_ticket = {task: tickets[ref][1] for task, ref in asked.items() if ref in tickets}
-        for task in on_ticket:  # it has its place, so nothing is said about it below
-            extra[task] = {k: v for k, v in extra[task].items() if k != "helpdesk_ticket_id"}
+    on_ticket = planned_from(tasks, extra) if "ticket_id" in Order._fields else {}
 
     def order(task):
         more, people = extra.get(task["id"], {}), workers.get(task["id"], [])

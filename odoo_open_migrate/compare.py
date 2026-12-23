@@ -25,9 +25,11 @@ lines of each hop, plus the merges its scripts do); then the target must
 hold at least the records of both. A model new in the target that
 records move into must hold at least the records moved there. A count that
 differs while the records themselves are all there (compare_records.py) is
-listed too. Every other difference fails the check. A move that carries only some rows (`PARTIAL`)
-is listed and not counted. `TECHNICAL`, `MOVES` and `PARTIAL` are in compare_data.py.
-Check 4 is in compare_stock.py.
+listed too, and one an open app is meant to make is listed as expected, with
+the reason and the count, when it adds up record by record
+(compare_expected.py). Every other difference fails the check. A move that
+carries only some rows (`PARTIAL`) is listed and not counted. `TECHNICAL`,
+`MOVES` and `PARTIAL` are in compare_data.py. Check 4 is in compare_stock.py.
 
 **Time.** The checks read every row of big tables, so they run with their
 own statement timeout (`CHECK_TIMEOUT_MS`), not the 60 s of the agent's
@@ -44,6 +46,7 @@ from pathlib import Path
 from . import compare_files, compare_stock
 from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
 from .compare_enterprise import one_sided
+from .compare_expected import Expected
 from .compare_records import explain
 from .compare_sql import check, few, owned, parent_owned
 from .recipe import Recipe
@@ -195,7 +198,7 @@ class Compare:
                     dest = MOVES[dest]
             if count and dest:
                 into.setdefault(dest, []).append(m)
-        bad, explained = [], []
+        bad, explained, expected = [], [], []
         for m in sorted(ref & work):
             if a[m] == b[m]:
                 continue
@@ -208,7 +211,7 @@ class Compare:
             elif m == "ir.ui.view" and 0 < a[m] - b[m] <= self.views_gone():
                 explained.append(f"{line} (built on Enterprise's own, kept in the export)")
             elif why := explain(self, m, a[m], b[m]):
-                explained.append(f"{line} ({why})")
+                (expected if isinstance(why, Expected) else explained).append(f"{line} ({why})")
             else:
                 bad.append(line)
         # A destination new in the target: it holds at least what was moved into it.
@@ -221,6 +224,8 @@ class Compare:
         detail = f"{len(ref & work)} models counted"
         if bad:
             detail += f"; {len(bad)} differ: {few(bad)}"
+        if expected:
+            detail += f"; expected: {few(expected, 10)}"
         if explained:
             detail += f"; moved by the hop: {few(explained)}"
         with_records = [f"{m} ({n})" for m, n in gone.items() if n]

@@ -170,6 +170,7 @@ def load_models(rows, profiles):
     if len(done) < len(rows):
         kept.note(f"Asset models without any account: {len(rows) - len(done)} not carried.")
     kept.carried("account_asset", done)
+    kept.moved("account.asset", "account.asset.profile", {i: models[i][1] for i in done})
     automatic = {}
     for account, row in options.items():
         first = next((m for m in chosen.get(account, [row.get("asset_model")]) if m in models), 0)
@@ -228,7 +229,7 @@ def load_assets():
             drop += some_drop
     if len(done) < len(rows):
         kept.note(f"Assets without any account: {len(rows) - len(done)} not carried.")
-    insert_lines(lines)
+    kept.moved("account.move", "account.asset.line", insert_lines(lines))
     link_items(new, moves)
     set_defaults(automatic, profiles)
     for some in batches(drop):
@@ -295,7 +296,8 @@ def asset_vals(row, profile, groups, names, moves):
 
 
 def depreciation(row, asset, vals, moves, book):
-    """The asset's lines, as rows for `insert_lines`, and the draft entries they replace."""
+    """The asset's lines, as rows for `insert_lines` with {row: the draft entry it replaces},
+    and the draft entries that go."""
     money = asset.company_id.currency_id.round
     base = money(vals["purchase_value"] - vals["salvage_value"])
     key = asset.profile_id.account_depreciation_id.id
@@ -321,6 +323,8 @@ def depreciation(row, asset, vals, moves, book):
     left = money(base - before - sum(p[0] for p in posted))
     if row["state"] in ("paused", "close", "cancelled"):
         planned = []  # nothing is booked on a paused or closed asset
+    first = len(out) + len(posted)
+    became = {first + n: move for n, (_line, move) in enumerate(zip(planned, drop, strict=False))}
     rows = [(*line, "depreciate") for line in out]
     rows += [(*line, False, "depreciate") for line in posted + planned]
     if row["state"] == "close" and (left or removal):
@@ -334,20 +338,24 @@ def depreciation(row, asset, vals, moves, book):
         kept.note("Paused assets are running without planned depreciation: press Compute on "
                   "the asset to go on.")  # fmt: skip
     cr.execute("UPDATE account_asset SET state = %s WHERE id = %s", (state, asset.id))
-    return [(asset, base, rows)], drop
+    return [(asset, base, rows, became)], drop
 
 
 def insert_lines(assets):
-    """With SQL: OCA works an asset's lines out again for each line that is created."""
-    count = sum(len(rows) for _asset, _base, rows in assets)
+    """With SQL: OCA works an asset's lines out again for each line that is created.
+    {draft entry: the line it became}."""
+    count = sum(len(rows) for _asset, _base, rows, _became in assets)
+    drafts = {}
     if not count:
-        return
+        return drafts
     cr.execute("SELECT nextval('account_asset_line_id_seq') FROM generate_series(1, %s)", (count,))
     ids, values = iter([i for (i,) in cr.fetchall()]), []
-    for asset, base, rows in assets:
+    for asset, base, rows, became in assets:
         gone, previous = 0.0, None
         for number, (amount, date, move, days, init, kind) in enumerate(rows, 1):
             line = next(ids)
+            if number - 1 in became:
+                drafts[became[number - 1]] = line
             depreciates = kind == "depreciate"
             left = base - gone - amount if depreciates else 0.0
             values.append((
@@ -365,10 +373,11 @@ def insert_lines(assets):
         page_size=1000,
     )
     env.invalidate_all()
-    assets = env["account.asset"].browse([asset.id for asset, _base, _rows in assets])
+    assets = env["account.asset"].browse([asset.id for asset, *_rest in assets])
     for name in ("value_residual", "value_depreciated"):
         env.add_to_compute(assets._fields[name], assets)
     env.flush_all()
+    return drafts
 
 
 def link_items(new, moves):

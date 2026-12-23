@@ -1,0 +1,132 @@
+"""Check 1 after the open apps took over: "expected" only when it adds up, record by record.
+
+Two small SQLite databases stand in for `ref` and `work`: a backup with one asset model, two
+assets, three entries (two of them drafts with two items each), and what became of them.
+"""
+
+import sqlite3
+
+import pytest
+
+from odoo_open_migrate.compare import Compare
+
+BOOKS = """
+CREATE TABLE ir_module_module (id int, name text, state text);
+CREATE TABLE ir_module_module_dependency (name text, module_id int);
+CREATE TABLE ir_model (id int, model text, transient int);
+CREATE TABLE ir_model_data (module text, model text, res_id int);
+CREATE TABLE account_asset (id int);
+CREATE TABLE account_move (id int);
+CREATE TABLE account_move_line (id int, move_id int);
+CREATE TABLE ir_rule (id int);
+INSERT INTO ir_module_module VALUES (1, 'base', 'installed'), (2, 'account_asset', 'installed');
+INSERT INTO ir_model (id, model) VALUES (1, 'account.asset'), (2, 'account.move'),
+  (3, 'account.move.line'), (4, 'ir.rule');
+INSERT INTO ir_rule VALUES (1);
+"""
+REF = """
+INSERT INTO account_asset VALUES (1), (2), (3);
+INSERT INTO account_move VALUES (10), (11), (12);
+INSERT INTO account_move_line VALUES (100, 10), (110, 11), (111, 11), (120, 12), (121, 12);
+"""
+WORK = """
+CREATE TABLE account_asset_line (id int);
+CREATE TABLE account_asset_profile (id int);
+INSERT INTO account_asset VALUES (1), (2);
+INSERT INTO account_move VALUES (10);
+INSERT INTO account_move_line VALUES (100, 10);
+INSERT INTO account_asset_line VALUES (50), (51);
+INSERT INTO account_asset_profile VALUES (7);
+INSERT INTO ir_rule VALUES (2);
+"""
+
+
+class Runner:
+    def __init__(self):
+        self.dbs = {}
+        for name, rows in (("ref", REF), ("work", WORK)):
+            self.dbs[name] = db = sqlite3.connect(":memory:")
+            db.row_factory = sqlite3.Row
+            db.executescript(BOOKS + rows)
+        self.said = {
+            "moved": {
+                "account.asset": [
+                    [1, "account.asset.profile", 7],
+                    [2, "account.asset", 1],
+                    [3, "account.asset", 2],
+                ],
+                "account.move": [[11, "account.asset.line", 50], [12, "account.asset.line", 51]],
+            },
+            "made": {"ir.rule": [["access of portal users in an open app", [2]]]},
+        }
+
+    def query(self, job_dir, db, sql, limit=0, timeout_ms=0):
+        if "pg_class" in sql:
+            sql = "SELECT name AS t, 1 AS r FROM sqlite_master WHERE type = 'table'"
+        elif "information_schema" in sql:
+            return []
+        return [dict(r) for r in self.dbs[db].execute(sql)]
+
+    def settled(self, job_dir):
+        return {"expected": self.said}
+
+
+@pytest.fixture
+def runner():
+    return Runner()
+
+
+def records(runner, tmp_path):
+    return Compare(runner, tmp_path, ["account_asset"]).records()
+
+
+def test_what_the_open_apps_made_of_it_is_expected_with_the_reason_and_the_count(runner, tmp_path):
+    result = records(runner, tmp_path)
+    assert result["ok"] is True, result["detail"]
+    said = result["detail"].split("; expected: ")[1]
+    assert "account.asset 3 to 2 (1 became account.asset.profile)" in said
+    assert "account.move 3 to 1 (2 became account.asset.line)" in said
+    assert "account.move.line 5 to 1 (4 of 2 account.move that became something else)" in said
+    assert "ir.rule 1 to 2 (1 made for access of portal users in an open app)" in said
+
+
+BROKEN = {
+    "an entry more is gone": ("ref", "INSERT INTO account_move VALUES (13)", "account.move 4"),
+    "a line it became is not there": (
+        "work",
+        "DELETE FROM account_asset_line WHERE id = 51",
+        "account.move 3",
+    ),
+    "an item of an entry that stayed is gone": (
+        "ref",
+        "INSERT INTO account_move_line VALUES (101, 10)",
+        "account.move.line 6",
+    ),
+    "an asset nobody named is gone": (
+        "ref",
+        "INSERT INTO account_asset VALUES (4)",
+        "account.asset 4",
+    ),
+    "a profile is not there": ("work", "DELETE FROM account_asset_profile", "account.asset 3"),
+    "a rule nobody named came": ("work", "INSERT INTO ir_rule VALUES (3)", "ir.rule 1 to 3"),
+}
+
+
+@pytest.mark.parametrize("why", BROKEN)
+def test_anything_that_does_not_add_up_still_differs(runner, tmp_path, why):
+    db, sql, said = BROKEN[why]
+    runner.dbs[db].execute(sql)
+    result = records(runner, tmp_path)
+    assert result["ok"] is False
+    differs = result["detail"].split("differ: ")[1].split("; expected")[0]
+    assert said in differs
+
+
+def test_two_entries_that_became_one_line_do_not_add_up(runner, tmp_path):
+    runner.said["moved"]["account.move"][1][2] = 50
+    assert "account.move 3 to 1" in records(runner, tmp_path)["detail"].split("; expected")[0]
+
+
+def test_without_enterprise_nothing_is_expected(runner, tmp_path):
+    result = Compare(runner, tmp_path).records()
+    assert result["ok"] is False and "expected" not in result["detail"]

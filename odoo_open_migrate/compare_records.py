@@ -7,6 +7,7 @@ upgrade keeps a record's id, so the ids tell which records really went and
 which are new.
 """
 
+from . import compare_expected
 from .compare_data import HOP_MAKES, KEPT_ASIDE, MADE_OF, MADE_WITH_PARENT, PARENTS
 from .compare_enterprise import came_along, went_along
 
@@ -15,15 +16,22 @@ MOST = 5000  # ids in one statement; a model with more of them stays a differenc
 
 
 def explain(cmp, model: str, before: int, after: int) -> str | None:
-    """Why `before` to `after` is no loss, in a few words, or None when it is one."""
+    """Why `before` to `after` is no loss, in a few words, or None when it is one. `Expected`
+    when an open app is meant to make the difference (compare_expected.py)."""
     if max(before, after) > MOST:
         return None
     ref, work = _customer_ids(cmp, "ref", model), _customer_ids(cmp, "work", model)
     if len(ref) != before or len(work) != after:
         return None
+    if compare_expected.renumbered(cmp, model):
+        words = compare_expected.rewritten(cmp, model, ref, work, _present)
+        return compare_expected.Expected(words) if words else None
     gone = (ref - work) - _present(cmp, "work", model, ref - work)
     made = (work - ref) - _present(cmp, "ref", model, work - ref)
-    why = []
+    became, why = compare_expected.turned(cmp, model, gone, _present)
+    own, words = compare_expected.added(cmp, model, made)
+    gone, made, why = gone - became, made - own, why + words
+    kind = compare_expected.Expected if why else str
     if gone:
         aside = _kept_aside(cmp, model, gone)
         with_parent = _went_with_parent(cmp, model, gone - aside)
@@ -47,7 +55,7 @@ def explain(cmp, model: str, before: int, after: int) -> str | None:
             why.append(f"{len(made)} made for a record in an open app")
         else:
             return None
-    return ", ".join(why) or "the same records, a module's xml id came or went"
+    return kind(", ".join(why) or "the same records, a module's xml id came or went")
 
 
 def _table(model: str) -> str:

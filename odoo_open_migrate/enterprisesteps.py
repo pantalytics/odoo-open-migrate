@@ -102,6 +102,7 @@ class EnterpriseSteps:
         if steps.OPEN_APPS not in job.done_hops:
             return
         said = self.runner.settled(self.job_dir(job.id))
+        said = {k: v for k, v in said.items() if k != "expected"}  # ids, for quality check 1
         path = self.job_dir(job.id) / "left_behind.zip"
         job.report["community"] |= said | {
             "left_behind": {"size": path.stat().st_size} if is_file(path) else None
