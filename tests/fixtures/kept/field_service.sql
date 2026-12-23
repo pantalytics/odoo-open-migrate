@@ -59,6 +59,8 @@ VALUES (9401, 'Boiler makes noise', '<p>In the cellar.</p>', 9201, 9111, 1, true
        (9403, 'Called off', NULL, 9201, NULL, 1, true, '1_canceled', '0', 0, NULL, NULL, 0, 2, '2024-03-05 08:00:00', '2024-03-05 08:00:00'),
        (9404, 'Not planned yet', NULL, 9201, 9110, 1, true, '01_in_progress', '0', 0, '2031-01-01 11:00:00', NULL, 0, 2, '2024-06-01 08:00:00', '2024-06-01 08:00:00'),
        (9406, 'New roof', NULL, 9203, NULL, 9002, true, '01_in_progress', '0', 0, '2031-03-07 16:00:00', NULL, 0, 2, '2024-06-02 08:00:00', '2024-06-02 08:00:00'),
+       (9407, 'Forgotten', NULL, 9201, 9110, 1, false, '01_in_progress', '0', 0, NULL, NULL, 2, 2, '2019-06-01 08:00:00', '2019-06-01 08:00:00'),
+       (9408, 'Old and done', NULL, 9201, 9110, 1, false, '1_done', '0', 0, NULL, '2019-07-01 08:00:00', 0, 2, '2019-06-02 08:00:00', '2019-07-01 08:00:00'),
        (9405, 'Write the newsletter', NULL, 9202, NULL, 1, true, '01_in_progress', '0', 0, NULL, NULL, 0, 2, '2024-06-01 08:00:00', '2024-06-01 08:00:00');
 INSERT INTO project_task_user_rel (task_id, user_id) VALUES (9401, 9101), (9401, 9102), (9402, 9102);
 INSERT INTO project_tags_project_task_rel (project_task_id, project_tags_id) VALUES (9401, 9301);

@@ -23,10 +23,13 @@ changed: the past stays on it, and the next visit is a work order.
 Install OCA `fieldservice_project` too: the order then has a link to its project and task, and
 time booked on an order goes to that project. Without it the source is only stored.
 
+An archived task that was never finished is Cancelled: nobody saw it as work any more.
+
 Not carried: hours are not put in Time worked, because Create invoice bills that field and the
-sales order of the task may have billed them already. Messages and files are not copied, they are
-on the task. Products that make a task when sold still make a task. Worksheet designs, routes and
-the timer that runs at the time of the backup have no place here; the report counts those timers.
+sales order of the task may have billed them already; the report says so. Messages and files are
+not copied, they are on the task. Products that make a task when sold still make a task.
+Worksheet designs, routes and the timer that runs at the time of the backup have no place here;
+the report counts those timers.
 
 Where the names come from: the planned dates are in every Enterprise database with Project. The
 names of industry_fsm's own fields (is_fsm, fsm_done, worksheet_*) and the worksheet models
@@ -69,6 +72,9 @@ def fsm_tasks():
     )
     names = [c.name for c in cr.description]
     tasks = [dict(zip(names, row, strict=True)) for row in cr.fetchall()]
+    hidden = set(projects.filtered(lambda p: not p.active).ids)
+    for task in tasks:
+        task["archived"] = not task["active"] or task["project_id"] in hidden
     cr.execute("SELECT pan_source_id FROM fsm_order WHERE pan_source_model = 'project.task'")
     done = {i for (i,) in cr.fetchall()}
     return projects, [t for t in tasks if t["id"] not in done]
@@ -254,6 +260,8 @@ def stage_of(task, extra, workers):
         return ref("fieldservice.fsm_stage_cancelled").id
     if state.endswith("done") or extra.get("fsm_done"):
         return ref("fieldservice.fsm_stage_completed").id
+    if task["archived"]:
+        return ref("fieldservice.fsm_stage_cancelled").id
     if (task.get("effective_hours") or 0) > 0:
         return ref("pan_field_service.fsm_stage_in_progress").id
     if workers and extra.get("planned_date_begin"):
@@ -267,6 +275,9 @@ def make_orders(tasks, extra, teams):
     link = {"project_id", "project_task_id"} <= set(Order._fields)
     if not link:
         kept.note("Install OCA fieldservice_project to go from a work order to its task.")
+    else:
+        kept.note("With OCA fieldservice_project every internal user can read the work orders of "
+                  "their company. A technician sees their own only.")  # fmt: skip
     company, out = env.company.id, {}
 
     def order(task):
@@ -320,6 +331,15 @@ def make_orders(tasks, extra, teams):
         out.update(zip([t["id"] for t in some], made.ids, strict=True))
         env.invalidate_all()
     strict.fsm_order_allow_schedule_on_leave = False
+    cancelled = env.ref("fieldservice.fsm_stage_cancelled").id
+    n = sum(
+        t["archived"]
+        and not (t.get("state") or "").endswith("canceled")
+        and stage_of(t, extra.get(t["id"], {}), []) == cancelled
+        for t in tasks
+    )
+    if n:
+        kept.note(f"{n} archived tasks were never finished: their work orders are Cancelled.")
     return out
 
 
@@ -331,6 +351,12 @@ def link_hours(orders):
             list(orders.items()),
         )
         env.invalidate_all()
+        if n := env["account.analytic.line"].search_count(
+            [("pan_fsm_order_id", "in", [*orders.values()])]
+        ):
+            kept.note(f"{n} timesheet lines from before are linked to their work order, but not in "
+                      "its Time worked: Create invoice does not offer them. What is still to "
+                      "bill of them goes by the sales order of the task.")  # fmt: skip
 
 
 def running_timers(orders):

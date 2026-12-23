@@ -10,11 +10,27 @@ for login in ("sam", "lou"):
     assert not users[login].has_group("fieldservice.group_fsm_dispatcher"), login
 assert not users["robin"].has_group("fieldservice.group_fsm_user_own")
 
+# and reads no journal item that is not of a work order
+journal = env["account.journal"].create({"name": "Pay", "code": "PAY", "type": "general"})
+account = env["account.account"].create(
+    {"name": "Wages", "code": "940000", "account_type": "expense"}
+)
+wages = env["account.move"].create({
+    "journal_id": journal.id,
+    "line_ids": [(0, 0, {"name": "Salary", "account_id": account.id, side: 10})
+                 for side in ("debit", "credit")],
+}).line_ids  # fmt: skip
+assert len(wages) == 2
+for login in ("sam", "kim"):
+    assert not env["account.move.line"].with_user(users[login]).search([("id", "in", wages.ids)])
+
 
 def jobs():
     orders = {o.pan_source_id: o for o in Order.search([])}
-    assert sorted(orders) == [9401, 9402, 9403, 9404, 9406], sorted(orders)  # not the office's task
-    noise, service, off, later, roof = (orders[i] for i in sorted(orders))
+    assert sorted(orders) == [9401, 9402, 9403, 9404, 9406, 9407, 9408], sorted(
+        orders
+    )  # not the office's task
+    noise, service, off, later, roof, _forgotten, _old = (orders[i] for i in sorted(orders))
 
     # the job
     assert noise.pan_title == "Boiler makes noise" and "cellar" in noise.description
@@ -23,7 +39,7 @@ def jobs():
     assert noise.tag_ids.mapped("name") == ["Heating"]
     assert noise.create_date == datetime(2024, 5, 2, 8) and noise.create_uid.login == "robin"
     numbers = [o.name for o in sorted(orders.values(), key=lambda o: o.create_date)]
-    assert numbers == sorted(numbers) and len(set(numbers)) == 5, numbers
+    assert numbers == sorted(numbers) and len(set(numbers)) == 7, numbers
 
     # where it stands
     stage = {
@@ -35,6 +51,8 @@ def jobs():
         9403: "fsm_stage_cancelled",
         9404: "fsm_stage_new",
         9406: "fsm_stage_new",
+        9407: "fsm_stage_cancelled",  # archived, never finished
+        9408: "fsm_stage_completed",
     }, stage
 
     # when
@@ -80,6 +98,8 @@ def jobs():
     line = env["account.analytic.line"].browse(9501)
     assert line.pan_fsm_order_id == service and line.task_id.id == 9402
     assert not service.pan_duration, "nothing to bill twice"
+    assert not service.pan_to_invoice, "and Create invoice is not offered"
+    assert not line.pan_from_clock
 
     # the task is left alone
     task = env["project.task"].browse(9402)
