@@ -849,7 +849,8 @@ def loyalty():
 def fleet():
     br = env["fleet.vehicle.model.brand"].create({"name": "Brand"})
     mo = env["fleet.vehicle.model"].create({"name": "Van", "brand_id": br.id})
-    env["fleet.vehicle"].create({"model_id": mo.id, "license_plate": "AB-123-C"})
+    v = env["fleet.vehicle"].create({"model_id": mo.id, "license_plate": "AB-123-C"})
+    env["fleet.vehicle.log.contract"].create({"vehicle_id": v.id, "name": "Lease 17"})
     env["maintenance.request"].create({"name": "Change the oil"})
 
 

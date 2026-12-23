@@ -117,7 +117,7 @@ DAMAGES: dict[str, tuple[int, str]] = {
         "WHERE (p.id, o.id) IN ((two.a, two.b), (two.b, two.a))"),
     "own field emptied": (13, "UPDATE res_partner SET x_customer_code = NULL"),
     "own table": (13, "UPDATE x_machine SET x_hours = x_hours + 1"),
-    "links of an own table": (13, "DELETE FROM x_machine_res_partner_category_rel"),
+    "links of an own table": (13, "DELETE FROM x_res_partner_category_x_machine_rel"),
     "payment term per company": (13, "UPDATE res_partner SET property_payment_term_id = NULL"),
     # -- talk and files ----------------------------------------------------------------------
     "chatter on another record": (
@@ -130,14 +130,14 @@ DAMAGES: dict[str, tuple[int, str]] = {
         "WHERE id = (SELECT max(id) FROM mail_followers WHERE res_model = 'project.task')"),
     "a follower gone": (1, "DELETE FROM mail_followers WHERE res_model = 'project.task'"),
     "file contents": (5, "UPDATE ir_attachment SET checksum = 'x' WHERE name LIKE 'file-%'"),
-    "pictures": (13, "UPDATE ir_attachment SET checksum = 'x' WHERE res_field = 'image_1920' "
+    "pictures": (5, "UPDATE ir_attachment SET checksum = 'x' WHERE res_field = 'image_1920' "
         "AND res_model = 'res.partner'"),
     # -- set-up ------------------------------------------------------------------------------
     "translations": (13, "UPDATE product_template SET name = name - 'nl_NL'"),
     "number series": (13, "UPDATE ir_sequence SET prefix = 'Z' || coalesce(prefix, '')"),
     "next number": (
         13, "SELECT setval('ir_sequence_' || lpad(id::text, 3, '0'), 1, false) FROM ir_sequence "
-        "WHERE code = 'x.machine'"),
+        "WHERE code = 'sale.order'"),
     "website pages offline": (13, "UPDATE website_page SET is_published = false"),
     "website page text": (
         13, "UPDATE ir_ui_view SET arch_db = jsonb_build_object('en_US', '<div>x</div>') "
