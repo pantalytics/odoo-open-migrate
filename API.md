@@ -578,7 +578,8 @@ person chooses at the end, as often as wanted, without another run:
   installed module, the open apps' and the customer's included), then ours for
   what that leaves (`runner/testcopy.sql`): mail servers, incoming mail,
   scheduled actions, payment providers (also off the website) and webhooks are
-  off, the passwords and keys of those are out, and Odoo shows its own banner,
+  off, the passwords and keys of those are out, the scheduled action that reports the
+  database to Odoo S.A. does nothing, and Odoo shows its own banner,
   on the login page too. A copy on which something is still on is never handed
   out: the run ends `failed` with `test_copy_failed`.
 - `live`, to go live with: as it was in the backup. What starts again in it is

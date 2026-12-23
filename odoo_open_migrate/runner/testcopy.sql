@@ -23,4 +23,13 @@ BEGIN
   IF to_regclass('mail_gateway') IS NOT NULL THEN
     UPDATE mail_gateway SET token = 'test copy ' || id, webhook_key = NULL, webhook_secret = NULL;
   END IF;
+  -- The scheduled action that tells Odoo S.A. about the database (its uuid, users, company). It is
+  -- off by now; run by hand it would call out. Emptied, not deleted: an update of `mail` would
+  -- make a new one, switched on.
+  IF to_regclass('ir_cron') IS NOT NULL THEN
+    UPDATE ir_act_server a SET code = '# test copy'
+      FROM ir_cron c JOIN ir_model_data d ON d.model = 'ir.cron' AND d.res_id = c.id
+     WHERE a.id = c.ir_actions_server_id
+       AND d.module = 'mail' AND d.name = 'ir_cron_module_update_notification';
+  END IF;
 END $oom$;
