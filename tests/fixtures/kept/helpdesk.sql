@@ -71,7 +71,12 @@ INSERT INTO oom_enterprise.e_mail_template VALUES
  (902, '{"en_US": "To the shop"}', '{"en_US": "Shop"}', '{"en_US": "<p>Have a look.</p>"}', NULL, NULL, NULL, true, 'shop@helpdesk.example.com', false);
 SELECT oom_enterprise.keep('mail_template', 'rows');
 INSERT INTO ir_attachment (id, name, res_model, res_id, type, url, company_id)
-VALUES (9900003, 'map.txt', 'mail.template', 902, 'url', 'https://files.example.com/map.txt', 1);
+VALUES (9900003, 'map.txt', 'mail.template', 902, 'url', 'https://files.example.com/map.txt', 1),
+       (9900004, 'terms.txt', 'mail.template', 902, 'url', 'https://files.example.com/terms.txt', 1);
+-- Two templates send the terms; the file itself is of the second.
+CREATE TABLE oom_enterprise.e_email_template_attachment_rel (email_template_id int, attachment_id int);
+INSERT INTO oom_enterprise.e_email_template_attachment_rel VALUES (900, 9900004), (902, 9900003), (902, 9900004);
+SELECT oom_enterprise.keep('email_template_attachment_rel', 'pairs');
 CREATE TABLE oom_enterprise.e_team_stage_rel (helpdesk_team_id int, helpdesk_stage_id int);
 INSERT INTO oom_enterprise.e_team_stage_rel VALUES (1,11),(1,12),(1,13),(1,14),(1,15),(2,11),(2,12),(2,14);
 SELECT oom_enterprise.keep('team_stage_rel', 'pairs');

@@ -1,7 +1,5 @@
 """Enterprise Helpdesk into Open Helpdesk (`pan_helpdesk`, on OCA `helpdesk_mgmt`).
 
-Both use the model name `helpdesk.ticket`; every other model has another name. What goes where:
-
     helpdesk_ticket            helpdesk.ticket: same id (when free), number, dates, authors, token
     helpdesk_team              helpdesk.ticket.team, with its members, email alias and properties
     helpdesk_stage             helpdesk.ticket.stage. A folded stage closes a ticket, as it did
@@ -11,10 +9,8 @@ Both use the model name `helpdesk.ticket`; every other model has another name. W
     chatter, files, ratings    the same rows, on the new record
     stage emails, managers     the customer's own text where it still works; the same right
 
-Tickets go in with SQL: the id stays and nothing fires (no mail, no SLA recount, no assignment).
-An SLA missed before the move counts as announced, so the SLA job stays quiet about old tickets.
-The setup `pan_helpdesk` comes with is archived when no ticket uses it.
-Not carried, and said in the report: assignment by tag, website forms, any other field.
+Tickets go in with SQL, so nothing fires. An SLA missed before counts as announced. The app's own
+setup is archived when unused. Only in the report: assignment by tag, website forms, other fields.
 """
 
 import json
@@ -188,6 +184,7 @@ def load_stages(rows, teams, team_rows, ticket_rows):
 def set_mails(rows, stages, tickets):
     """The mail of a stage in the customer's own words, when it works on a ticket here."""
     texts = {r["id"]: r for r in kept.rows("mail_template")}
+    files = kept.pairs("email_template_attachment_rel", "email_template_id", "attachment_id")
     plain = ["email_from", "email_to", "partner_to", "email_cc", "reply_to", "lang"]
     model = env["ir.model"]._get_id(TICKET)
     for row in [r for r in rows if r.get("template_id")]:
@@ -210,9 +207,12 @@ def set_mails(rows, stages, tickets):
             kept.note("The mail of a stage did not work here: it has the app's own text, check it.")
         else:
             env["helpdesk.ticket.stage"].browse(stages[row["id"]]).mail_template_id = mail
-            files = [("res_model", "=", "mail.template"), ("res_id", "=", old["id"])]
-            mail.attachment_ids = env["ir.attachment"].search(files)
+            own = [("res_model", "=", "mail.template"), ("res_id", "=", old["id"])]
+            mail.attachment_ids = env["ir.attachment"].search(own)
             mail.attachment_ids.res_id = mail.id
+            linked = env["ir.attachment"].browse(files.get(old["id"])).exists()
+            for file in linked - mail.attachment_ids:  # of another template too: a copy
+                mail.attachment_ids += file.copy({"res_model": mail._name, "res_id": mail.id})
             kept.carried("mail_template", [old["id"]])
 
 

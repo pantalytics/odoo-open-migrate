@@ -49,7 +49,12 @@ assert (
 )
 assert solved == env.ref("helpdesk_mgmt.closed_ticket_template")
 assert received.use_default_to and not shop.use_default_to
-assert shop.email_to == "shop@helpdesk.example.com" and shop.attachment_ids.name == "map.txt"
+assert shop.email_to == "shop@helpdesk.example.com"
+assert sorted(shop.attachment_ids.mapped("name")) == ["map.txt", "terms.txt"]
+assert received.attachment_ids.name == "terms.txt", "a file two templates send"
+for mail in received | shop:  # each has its own, so deleting one mail takes no file of the other
+    assert set(mail.attachment_ids.mapped("res_id")) == {mail.id}
+    assert set(mail.attachment_ids.mapped("res_model")) == {"mail.template"}
 # a stage no team had is not a stage of every team
 assert care._get_applicable_stages() == stages[:5] and len(repairs._get_applicable_stages()) == 4
 nobody = env["helpdesk.ticket.stage"].search([("active", "=", False), ("id", ">", stages[0].id)])

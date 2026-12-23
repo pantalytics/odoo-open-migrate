@@ -172,14 +172,16 @@ BEGIN
     DELETE FROM mail_activity WHERE res_model IN (SELECT model FROM gone_models);
   END IF;
   -- What a load script needs of Community's tables, and goes with the models and groups: the
-  -- address of a team, the text of its mails, who had which of Enterprise's rights.
+  -- address of a team, the text and the files of its mails, who had which of Enterprise's rights.
   FOR t IN SELECT * FROM (VALUES
-      ('mail_alias', 'alias_model_id IN (SELECT id FROM gone_models) OR alias_parent_model_id IN (SELECT id FROM gone_models)'),
-      ('mail_template', 'model_id IN (SELECT id FROM gone_models)')) x(name, col) LOOP
+      ('mail_alias', 'rows', 'mail.alias', 'alias_model_id IN (SELECT id FROM gone_models) OR alias_parent_model_id IN (SELECT id FROM gone_models)'),
+      ('mail_template', 'rows', 'mail.template', 'model_id IN (SELECT id FROM gone_models)'),
+      ('email_template_attachment_rel', 'pairs', 'mail.template',
+       'email_template_id IN (SELECT id FROM mail_template WHERE model_id IN (SELECT id FROM gone_models))')) x(name, kind, model, col) LOOP
     IF oom_enterprise.is_table(t.name) THEN
       EXECUTE format('CREATE TABLE oom_enterprise.%I AS SELECT * FROM %I WHERE %s',
                      oom_enterprise.kept_name(t.name), t.name, t.col);
-      INSERT INTO oom_enterprise.tables VALUES (t.name, oom_enterprise.kept_name(t.name), 'rows', replace(t.name, '_', '.'));
+      INSERT INTO oom_enterprise.tables VALUES (t.name, oom_enterprise.kept_name(t.name), t.kind, t.model);
     END IF;
   END LOOP;
   CREATE TABLE oom_enterprise.e_res_groups_users_rel AS
