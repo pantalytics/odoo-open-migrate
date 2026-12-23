@@ -9,6 +9,7 @@ from engine_fakes import install
 from fastapi.testclient import TestClient
 
 from odoo_open_migrate import backup_dump
+from odoo_open_migrate.__main__ import main
 from odoo_open_migrate.backup import Refused
 from odoo_open_migrate.community import code, plan, steps
 from odoo_open_migrate.community.coverage import App, table
@@ -78,7 +79,7 @@ def ready(pipeline, series="19.0"):
 def test_the_dump_says_what_is_enterprise(tmp_path):
     path = tmp_path / "b.zip"
     path.write_bytes(enterprise_zip())
-    found = backup_dump.enterprise(path)
+    found = backup_dump.enterprise(path, {"base"})
     assert found.modules == ["helpdesk", "web_enterprise"]  # not a vendor's, not uninstalled
     assert found.needs == {"x_quote": ["helpdesk"]}
 
@@ -88,7 +89,7 @@ def test_a_dump_without_the_dependency_table_is_refused(tmp_path):
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr("dump.sql", enterprise_dump_without_dependencies())
     with pytest.raises(Refused) as exc:
-        backup_dump.enterprise(path)
+        backup_dump.enterprise(path, {"base"})
     assert exc.value.reason == "dump_unreadable"
 
 
@@ -356,3 +357,29 @@ def test_a_module_that_went_to_enterprise_is_enterprises_when_it_says_so():
     community = community_modules("17.0")
     theirs = backup_dump._enterprise("l10n_it_xml_export", "OEEL-1", "Odoo S.A.", community)
     assert theirs is True
+
+
+@pytest.mark.parametrize("extra", [(), ((9, "equity", "installed", "LGPL-3", "Odoo S.A."),)])
+def test_the_command_line_judges_as_the_server(pipeline, tmp_path, capsys, extra):
+    """`equity`: LGPL-3, by Odoo, in no Community."""
+    path = tmp_path / "b.zip"
+    path.write_bytes(enterprise_zip("19.0", (*MODULES, *extra)))
+    main(["check", str(path), "--json"])
+    said = json.loads(capsys.readouterr().out)
+    job = pipeline.upload("b.zip", path.read_bytes())
+    theirs = set(job.report["enterprise"]["modules"])
+    assert ("equity" in theirs) is bool(extra)
+    left = {"base", "x_quote", "vendor_app", "account_payment_term"}
+    assert {m["module"] for m in said["modules"]} == left  # nor Studio's
+    assert said["edition"] == job.edition
+
+
+def test_the_command_line_says_community_without_an_enterprise_app(tmp_path, capsys):
+    path = tmp_path / "b.zip"
+    path.write_bytes(enterprise_zip("19.0", (MODULES[0],)))
+    assert main(["check", str(path), "--json"]) == 0
+    said = json.loads(capsys.readouterr().out)
+    assert (said["edition"], said["path"]) == ("community", "same_version")
+    path.write_bytes(enterprise_zip("15.0", (MODULES[0],)))  # no list to judge it by
+    assert main(["check", str(path), "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["path"] == "too_old"

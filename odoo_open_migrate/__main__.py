@@ -13,12 +13,15 @@ import argparse
 import json
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
-from .backup import ENTERPRISE, Refused, read
-from .backup_dump import enterprise
+from .backup import COMMUNITY, ENTERPRISE, Backup, Refused, read
+from .backup_dump import STUDIO, enterprise
 from .check import TARGET, as_dict, check
 from .community.plan import as_dicts
+from .hops import NEWEST, OLDEST
+from .modules import community_modules
 
 SENTENCES = {
     "same_version": "Community {target} already: no version to upgrade. "
@@ -58,11 +61,22 @@ def render(result: dict) -> str:
     return "\n".join(lines)
 
 
+def read_as_the_server(path: Path) -> tuple[Backup, list[str]]:
+    """The backup and its Enterprise modules, judged as an upload is (enterprisesteps.py): an
+    Enterprise build with no Enterprise module is Community, Studio's own is not looked at."""
+    backup = read(path, path.name)
+    if backup.edition != ENTERPRISE or backup.saas or not OLDEST <= backup.major <= NEWEST:
+        return backup, []
+    theirs = enterprise(path, community_modules(backup.series)).modules
+    if not theirs:
+        return replace(backup, edition=COMMUNITY), []
+    modules = {m: v for m, v in backup.modules.items() if m != STUDIO}
+    return replace(backup, modules=modules), theirs
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     try:
-        backup, theirs = read(Path(args.zip), Path(args.zip).name), []
-        if backup.edition == ENTERPRISE:
-            theirs = enterprise(Path(args.zip)).modules
+        backup, theirs = read_as_the_server(Path(args.zip))
     except Refused as exc:
         if args.json:
             print(json.dumps({"refused": exc.reason, "detail": exc.detail}))

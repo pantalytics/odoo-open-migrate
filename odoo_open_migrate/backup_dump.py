@@ -16,6 +16,7 @@ its own.
 import re
 import time
 import zipfile
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from .backup import _MODULE, _ZIP_ERRORS, MAX_MODULES, Refused
@@ -217,15 +218,15 @@ def _table(lines, name: str, needed: tuple[str, ...]):
     raise Refused("dump_unreadable", f"dump.sql has no complete table {name}")
 
 
-def enterprise(path, community: set[str] | None = None) -> Enterprise:
+def enterprise(path, community: Collection[str]) -> Enterprise:
     """Which installed modules are Odoo Enterprise's, by what the database itself says.
 
     - The license OEEL-1, with Odoo among the authors or a name in our table of Enterprise's
       modules: Odoo ships modules partners wrote too. A vendor's module that calls itself
       OEEL-1 is an app like any other.
     - Any other license, by Odoo alone and not in `community`, the names of Odoo's own
-      Community modules on this version: a few carry LGPL-3 and ship with Enterprise only.
-      Themes are not in that list and are no part of Enterprise.
+      Community modules on this version (modules.community_modules): a few carry LGPL-3 and
+      ship with Enterprise only. Themes are not in that list and are no part of Enterprise.
     - Never Studio's own "module": it holds what the customer made.
 
     pg_dump writes the tables in name order, so one pass reads both.
@@ -256,13 +257,13 @@ def enterprise(path, community: set[str] | None = None) -> Enterprise:
     return Enterprise(sorted(ours), {m: sorted(n) for m, n in sorted(needs.items())})
 
 
-def _enterprise(name: str, license_: str | None, author: str, community) -> bool:
+def _enterprise(name: str, license_: str | None, author: str, community: Collection[str]) -> bool:
     if name == STUDIO or name in MISLABELLED:
         return False
     if license_ == "OEEL-1":
         named = re.search(r"\bodoo\b(?!\s+community)", author, re.I)
         return bool(named) or coverage.app_key(name) is not None
-    if community is None or name in community or name.startswith("theme_"):
+    if name in community or name.startswith("theme_"):
         return False
     return bool(ODOO.match(author))
 
