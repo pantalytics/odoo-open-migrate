@@ -24,3 +24,18 @@ jobs:
       - name: No em dashes in user text
         run: |
           if git grep -n $'\u2014' -- 'odoo_open_migrate' README.md API.md; then exit 1; fi
+
+  # PostgreSQL in Docker, no Odoo: the hostile dumps, the SQL steps, the read-only guard. About
+  # three minutes. The runs with a real Odoo take over an hour: by hand, see CLAUDE.md.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OOM_DOCKER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q -m docker tests/integration --ignore-glob='*/test_docker_*.py'

@@ -112,7 +112,15 @@ python -m odoo_open_migrate check <backup.zip> [--json]
 python -m odoo_open_migrate serve --fake   # the screens on http://127.0.0.1:8070, no Docker
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same on Python 3.12.
+CI (`.github/workflows/ci.yml`) runs the same on Python 3.12, and the Docker tests that need
+PostgreSQL only. The ones with a real Odoo (`tests/integration/test_docker_*.py`, together over an
+hour) run by hand before a release, on a machine with Docker 28 and 8 GB of memory, one file at a
+time. `OOM_STUB_SERIES` (`16.0` to `19.0`) is the version the Enterprise ones start from:
+
+```bash
+OOM_DOCKER=1 pytest -q -m docker tests/integration --ignore-glob='*/test_docker_*.py'   # as CI
+for t in tests/integration/test_docker_*.py; do OOM_DOCKER=1 pytest -q -m docker "$t"; done
+```
 
 ## Rules
 
