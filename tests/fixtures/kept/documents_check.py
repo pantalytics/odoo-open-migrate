@@ -1,6 +1,6 @@
 env = env(context=dict(env.context, active_test=False))
 Folder, File = env["dms.directory"], env["dms.file"]
-rowan, sky, robin = (env["res.users"].browse(i) for i in (9001, 9002, 9003))
+rowan, sky, robin, bo, ada = (env["res.users"].browse(i) for i in range(9001, 9006))
 
 
 def folder(name):
@@ -92,6 +92,23 @@ assert sees(rowan, files) == {
 assert "salary.txt" not in sees(sky, files) and "private.txt" not in sees(sky, files)
 assert "contract.txt" in sees(sky, files) and "contract.txt" not in sees(robin, files)
 assert not bills.with_user(robin).has_access("write") and bills.with_user(sky).has_access("write")
+
+# an administrator is an internal user too, and the manager opens nothing by that
+assert sees(ada, folders) == {"Finance", "Bills - 2025", "Locked room"}, sees(ada, folders)
+assert sees(bo, folders) == {"Finance", "Bills - 2025"}, sees(bo, folders)
+assert "contract.txt" not in sees(ada, files) | sees(bo, files)
+user, manager = env.ref("dms.group_dms_user"), env.ref("dms.group_dms_manager")
+assert (rowan | sky | robin) <= user.user_ids and not (rowan | sky | robin) & manager.user_ids
+assert bo in manager.user_ids and ada not in (user | manager).all_user_ids
+assert finance.with_user(bo).has_access("unlink") and not bills.with_user(bo).has_access("write")
+
+# a file that is someone else's attachment as well: deleting it here leaves that alone
+with env.cr.savepoint():
+    second.with_user(sky).check_access("read")
+    second.sudo().unlink()
+    assert env["ir.attachment"].browse(7021).exists().res_model == "res.partner"
+    gone.unlink()
+    assert base64.b64decode(same.content) == b"gone"
 
 # someone goes on working: a new file in a folder they may write in
 new = File.with_user(rowan).create(

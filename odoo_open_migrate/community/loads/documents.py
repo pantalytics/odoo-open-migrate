@@ -5,18 +5,18 @@ Where it goes:
   `dms.directory`: the tree, owner, tags, stars, mail address, dates. Top folders become top
   folders of the storage "Company"; a folder of one company goes to a storage of that company.
   Someone's My Drive becomes a folder "My Drive (name)" only they can open.
-- files and links to `dms.file`: name, folder, owner, contact, linked record, tags, lock,
-  archived, dates, chatter. The content is not copied: an attachment that belonged to the
-  document itself becomes the file's content, one that belongs to a record (a bill's PDF)
-  stays on the record and the file points at it.
-- tags to `dms.tag`, in a category (the facet before 18.0, "Tags" since).
+- files and links to `dms.file`, with their chatter. The content is not copied: an attachment
+  that belonged to the document itself becomes the file's content, one that belongs to a record
+  (a bill's PDF) stays on the record and the file points at it.
+- tags to `dms.tag`, in a category (the facet before 18.0, "Tags" since);
 - access to `dms.access.group`. dms decides per folder; where a file was open to fewer people
   than its folder it gets "Only for" (`pan_access_group_ids`). Nobody sees more than before:
-  what cannot be told, or cannot be said in dms, is left closed, with a note.
+  what cannot be told, or cannot be said in dms, is left closed, with a note. Who had the app
+  has it here; who managed it is a manager here.
 
-Not carried (each with a note when there are any): share links, shortcuts, requests for a file
-that never came, spreadsheets, access that ends on a date, stars on files. A folder in the trash
-is not made again; its files go to the first folder above it that is still there, archived.
+Not carried, each with a note: share links, shortcuts, requests for a file that never came,
+spreadsheets, access that ends on a date, stars on files. A folder in the trash is not made
+again; its files go to the first folder above it that is still there, archived.
 """
 # fmt: off
 
@@ -32,23 +32,13 @@ LEVEL = {None: 0, "none": 0, "view": 1, "edit": 2}
 Spec = namedtuple("Spec", "internal view edit owner rview redit")
 NOBODY = Spec("none", frozenset(), frozenset(), None, frozenset(), frozenset())
 
-env = env(
-    context=dict(
-        env.context, lang="en_US", active_test=False, tracking_disable=True, mail_notrack=True,
-        mail_create_nolog=True, mail_create_nosubscribe=True, mail_auto_subscribe_no_notify=True,
-        pan_documents_no_folder=True, dms_file=True,
-    )
-)
+env = env(context=dict(
+    env.context, lang="en_US", active_test=False, tracking_disable=True, mail_notrack=True,
+    mail_create_nolog=True, mail_create_nosubscribe=True, mail_auto_subscribe_no_notify=True,
+    pan_documents_no_folder=True, dms_file=True))
 cr = env.cr
+clean = env["pan.documents.setup"]._pan_clean_name  # a name dms accepts
 seen = Counter()  # what the notes count
-
-
-def clean(name, default):
-    """A name dms accepts: one path part, not too long."""
-    name = (name or "").replace("\0", "").replace("/", "-").strip()
-    while len(name.encode()) > 200:
-        name = name[:-10]
-    return default if name in ("", ".", "..") else name
 
 
 class Names:
@@ -80,8 +70,7 @@ class People:
         for user in users:
             self.of_partner.setdefault(user.partner_id.id, set()).add(user.id)
 
-    def owner(self, uid):
-        """OdooBot owns what belongs to the company, so it is no owner."""
+    def owner(self, uid):  # OdooBot owns what belongs to the company, so it is no owner
         return uid if uid in self.all and uid != 1 and uid not in self.share else None
 
     def names(self, uids):
@@ -91,28 +80,28 @@ class People:
     def group(self, name, uids=(), groups=(), write=False, unlink=False):
         key = (frozenset(uids), frozenset(groups), write, unlink)
         if key not in self.cache:
-            Group, new, n = env["dms.access.group"], name, 1
-            while Group.search_count([("name", "=", new)], limit=1):
-                n += 1
-                new = f"{name} ({n})"
-            self.cache[key] = Group.create({
-                "name": new, "perm_create": write, "perm_write": write, "perm_unlink": unlink,
-                "group_ids": [(6, 0, list(groups))], "explicit_user_ids": [(6, 0, list(uids))],
-            }).id
+            self.cache[key] = env["dms.access.group"].create({
+                "name": names.add("group", name), "perm_create": write,
+                "perm_write": write, "perm_unlink": unlink, "group_ids": [(6, 0, list(groups))],
+                "explicit_user_ids": [(6, 0, list(uids))]}).id
         return self.cache[key]
 
     def groups(self, spec):
         """The access groups of a folder or a file. Nobody at all: administrators only."""
         everyone, admins = env.ref("base.group_user").ids, env.ref("base.group_system").ids
+        # A manager deletes where everyone may edit, and in every folder of 17.0 and before.
+        manages = spec.internal == "edit" or rights.manager in spec.redit
+        redit = spec.redit - {rights.manager}
         edit, own = spec.edit - {spec.owner}, frozenset([spec.owner]) - {None}
         view = spec.view - edit - own
         titles = {ids: ", ".join(env["res.groups"].browse(sorted(ids)).mapped("name"))[:80]
-                  for ids in (spec.rview, spec.redit)}
+                  for ids in (spec.rview, redit)}
         out = [self.group(*args) for wanted, *args in (
             (LEVEL[spec.internal] == 1, "Internal users: view", (), everyone),
             (LEVEL[spec.internal] == 2, "Internal users: edit", (), everyone, True),
             (spec.rview, "View: " + titles[spec.rview], (), spec.rview),
-            (spec.redit, "Edit: " + titles[spec.redit], (), spec.redit, True),
+            (redit, "Edit: " + titles[redit], (), redit, True),
+            (manages, "Documents manager", (), [rights.manager], True, True),
             (view, "View: " + self.names(view), view),
             (edit, "Edit: " + self.names(edit), edit, (), True),
             (own, "Owner: " + self.names(own), own, (), True, True),
@@ -124,65 +113,102 @@ class People:
         return (uid == spec.owner or uid in spec.view or uid in spec.edit
                 or (LEVEL[spec.internal] > 0 and uid not in self.share))
 
+    def all_read(self, spec, other):
+        """Whether everyone who can open `other` can open `spec`."""
+        groups = spec.rview | spec.redit
+        return ((not LEVEL[other.internal] or LEVEL[spec.internal] > 0)
+                and (other.rview | other.redit <= groups or env.ref("base.group_user").id in groups)
+                and all(self.reads(spec, uid)
+                        for uid in other.view | other.edit | ({other.owner} - {None})))
+
     def covers(self, file, folder):
         """Whether everyone who can open (or change) the folder may do so with the file."""
-        readers = folder.view | folder.edit | ({folder.owner} - {None})
-        if (LEVEL[file.internal] < LEVEL[folder.internal]
-                or not all(self.reads(file, uid) for uid in readers)):
+        if LEVEL[file.internal] < LEVEL[folder.internal] or not self.all_read(file, folder):
             return False
         inside = self.all - self.share if file.internal == "edit" else set()
         return folder.edit <= file.edit | {file.owner} | inside
 
 
-people = People()
-names = Names()
+class Rights:
+    """Who had which of Enterprise's user groups. The groups themselves are gone."""
+
+    def __init__(self):
+        self.members, self.now = {}, {}  # {old group: users}, {group of Documents: group here}
+        self.user, self.manager = (env.ref(f"dms.group_dms_{g}").id for g in ("user", "manager"))
+        for row in kept.rows("res_groups_users_rel", order="uid, gid"):
+            self.members.setdefault(row["gid"], set()).add(row["uid"])
+            if row["group_name"].startswith("documents."):
+                manages = row["group_name"].endswith(("_manager", "_system"))
+                self.now[row["gid"]] = self.manager if manages else self.user
+
+    def had(self, group):
+        """The people with a group of Documents that is `group` here."""
+        return {u for old, new in self.now.items() if new == group for u in self.members[old]}
+
+
+names, people, rights = Names(), People(), Rights()
+for group in env["dms.access.group"].search([]):
+    names.add("group", group.name)
+    if group.pan_role == "manager":
+        people.cache[frozenset(), frozenset([rights.manager]), True, True] = group.id
 
 
 def access_rows():
     """{document id: ({users who view}, {users who edit})} from the people it was shared with."""
-    out, now = {}, Datetime.now()
+    out = {}
     for row in kept.rows("documents_access"):
         if not row.get("role"):
             continue  # only says when someone last opened it
         if row.get("expiration_date"):
-            seen["expiring"] += row["expiration_date"] > now
+            seen["expiring"] += row["expiration_date"] > Datetime.now()
             continue
-        users = people.of_partner.get(row["partner_id"], set())
-        seen["no_login"] += not users
-        view, edit = out.setdefault(row["document_id"], (set(), set()))
-        (edit if row["role"] == "edit" else view).update(users)
+        seen["no_login"] += not (users := people.of_partner.get(row["partner_id"], set()))
+        out.setdefault(row["document_id"], (set(), set()))[row["role"] == "edit"].update(users)
     return out
 
 
 def spec_of(row, shared):
-    view, edit = shared.get(row["id"], (set(), set()))
-    return Spec(row.get("access_internal") or "none", frozenset(view), frozenset(edit),
-                people.owner(row.get("owner_id")), frozenset(), frozenset())
+    view, edit = map(frozenset, shared.get(row["id"], ((), ())))
+    return NOBODY._replace(internal=row.get("access_internal") or "none", view=view, edit=edit,
+                           owner=people.owner(row.get("owner_id")))
 
 
 def old_folders():
     """`documents_folder`, the table of 17.0 and before, in the shape of the new one."""
-    def by_group(table):
-        if not kept.has(table):
-            return None
-        columns = sorted(kept.columns(table))  # documents_folder_id, res_groups_id
-        return kept.pairs(table, *columns[:2])
-
-    write = by_group("documents_folder_res_groups_rel")
-    read = by_group("documents_folder_read_groups")
+    write, read = (  # columns: documents_folder_id, res_groups_id
+        kept.pairs(table, *sorted(kept.columns(table))[:2]) if kept.has(table) else None
+        for table in ("documents_folder_res_groups_rel", "documents_folder_read_groups"))
     used = {g for m in (write, read) for ids in (m or {}).values() for g in ids}
-    alive = kept.alive("res.groups", used)
-    users, managers = env.ref("dms.group_dms_user").id, env.ref("dms.group_dms_manager").id
+    alive = kept.alive("res.groups", used) - set(rights.members)
+
+    def who(groups):
+        """(groups that are here, the people of those that are not)"""
+        here = groups & alive | {rights.now[g] for g in groups if g in rights.now}
+        gone = [rights.members[g] for g in groups if g in rights.members and g not in rights.now]
+        return frozenset(here), frozenset().union(*gone) & people.all
+
     out = []
     for row in kept.rows("documents_folder"):
         w, r = (set((m or {}).get(row["id"], [])) for m in (write, read))
-        unsure = write is None or read is None or (w | r) - alive
+        unsure = write is None or read is None or (w | r) - alive - set(rights.members)
         seen["old_access"] += bool(unsure)
-        redit = w & alive | {managers} if unsure or w or r else {users}
-        spec = NOBODY._replace(redit=frozenset(redit), rview=frozenset(r & alive))
-        out.append(dict(row, folder_id=row.get("parent_folder_id"), spec=spec, active=True,
-                        own_only=bool(row.get("user_specific"))))
+        (redit, edit), (rview, view) = who(w), who(r)
+        redit = redit | {rights.manager} | (set() if unsure or w or r else {rights.user})
+        spec = NOBODY._replace(redit=frozenset(redit), rview=rview, edit=edit, view=view)
+        out.append(dict(row, folder_id=row.get("parent_folder_id"), spec=spec, active=True))
     return out
+
+
+def own_only(folder, spec, owner):
+    """Who opens a file of `owner` in a folder of 17.0 and before where people read, or
+    change, only what is theirs. Nothing when it is no such folder."""
+    new, none = (old := spec._replace(owner=owner)), frozenset()
+    if folder.get("user_specific"):
+        new = new._replace(rview=none, view=none)
+    if folder.get("user_specific_write"):
+        new = new._replace(rview=new.rview | new.redit, redit=none,
+                           view=new.view | new.edit, edit=none)
+    return people.groups(new) if new != old else []
 
 
 def load_tags():
@@ -197,8 +223,7 @@ def load_tags():
             categories[category] = Category.create({"name": category}).id
         key = (kept.text(row["name"]) or "Tag", categories[category])
         if key not in tags:
-            color = row.get("color") or 0
-            tag = Tag.create({"name": key[0], "category_id": key[1], "color": color})
+            tag = Tag.create(dict(name=key[0], category_id=key[1], color=row.get("color") or 0))
             kept.translate(tag, "name", row["name"])
             tags[key] = tag.id
         out[row["id"]] = tags[key]
@@ -216,13 +241,13 @@ class Tree:
         self.rows = {r["id"]: r for r in rows}
         self.made, self.company, self.spec = {}, {}, {}  # by old folder id
         self.storages, self.extra = {}, {}
-        # With one company there is nothing to keep apart.
         companies = env["res.company"].search([]).ids
-        self.companies = set(companies) if len(companies) > 1 else set()
+        self.companies = set(companies if len(companies) > 1 else ())  # else nothing to keep apart
         env["pan.documents.setup"]._pan_ensure()
         self.root = root = env["dms.directory"].search([("pan_role", "=", "company")], limit=1)
-        names.taken["dir", root.id] = set(root.child_directory_ids.mapped("name"))
-        names.taken["file", root.id] = set(root.file_ids.mapped("name"))
+        for kind, records in (("dir", root.child_directory_ids), ("file", root.file_ids)):
+            names.taken[kind, root.id] = set(records.mapped("name"))
+        self.load()
 
     def storage(self, company):
         if company not in self.storages:
@@ -256,9 +281,8 @@ class Tree:
         return self.extra[key]
 
     def drive(self, owner, company):
-        name = clean(f"My Drive ({people.names([owner])})", "My Drive")
-        spec = NOBODY._replace(owner=owner)
-        return self.top(name, spec, company, owner), spec
+        name, spec = f"My Drive ({people.names([owner])})", NOBODY._replace(owner=owner)
+        return self.top(clean(name, "My Drive"), spec, company, owner), spec
 
     def load(self):
         todo = [r for r in self.rows.values() if r.get("active") is not False]
@@ -289,6 +313,8 @@ class Tree:
             elif not above and spec.owner:
                 above, _spec = self.drive(spec.owner, company)
             self.company[row["id"]], self.spec[row["id"]] = company, spec
+            if parent and above == self.made.get(parent["id"]):
+                seen["path"] += not people.all_read(self.spec[parent["id"]], spec)
             storage = self.storage(company)
             where = ("dir", above) if above else ("root", storage)
             vals_list.append({
@@ -298,9 +324,9 @@ class Tree:
                 "user_star_ids": [(6, 0, row.get("stars", []))],
                 **({"parent_id": above} if above
                    else {"is_root_directory": True, "storage_id": storage})})
-        made = env["dms.directory"].create(vals_list)
-        kept.stamp(made, [row for row, _parent in pairs])
-        self.made.update({row["id"]: d.id for (row, _p), d in zip(pairs, made, strict=True)})
+        made, rows = env["dms.directory"].create(vals_list), [row for row, _parent in pairs]
+        kept.stamp(made, rows)
+        self.made.update({row["id"]: d.id for row, d in zip(rows, made, strict=True)})
 
     def place(self, row):
         """(dms folder, who can open it) for a file."""
@@ -311,8 +337,7 @@ class Tree:
             if company in (None, self.company[folder["id"]]):
                 return self.made[folder["id"]], spec
             seen["company"] += 1
-            name = clean(kept.text(folder.get("name")), "Folder")
-            return self.top(name, spec, company), spec
+            return self.top(clean(kept.text(folder.get("name")), "Folder"), spec, company), spec
         owner = people.owner(row.get("owner_id"))
         if owner:
             return self.drive(owner, company)
@@ -322,49 +347,33 @@ class Tree:
 
 def load_addresses(tree):
     """Mail to a folder's address keeps landing in that folder."""
-    alias_ids = {r["alias_id"]: r["id"] for r in tree.rows.values() if r.get("alias_id")}
-    if not alias_ids:
-        return
-    cr.execute("SELECT id, alias_name, alias_contact, alias_domain_id FROM mail_alias "
-               "WHERE id = ANY(%s) AND alias_name IS NOT NULL", (list(alias_ids),))
-    rows = cr.fetchall()
-    known = dict(env["dms.directory"]._fields["alias_contact"]._description_selection(env))
-    for alias, name, contact, domain in rows + [
-        (r["id"], r["alias_name"], r.get("alias_contact"), r.get("alias_domain_id"))
-        for r in kept.rows("mail_alias") if r["id"] in alias_ids and r.get("alias_name")
-    ]:
-        directory = env["dms.directory"].browse(tree.made.get(alias_ids[alias]))
-        taken = env["mail.alias"].search_count(
-            [("alias_name", "=", name), ("alias_domain_id", "=", domain), ("id", "!=", alias)])
-        if not directory or taken:
-            seen["address"] += 1
-            continue
-        env["mail.alias"].browse(alias).exists().alias_name = False
-        directory.write({"alias_name": name, "alias_process": "files",
-                         "alias_contact": contact if contact in known else "followers"})
-
-
-def attachments_of(rows):
-    cr.execute("SELECT id, name, type, url FROM ir_attachment WHERE id = ANY(%s)",
-               ([r["attachment_id"] for r in rows if r.get("attachment_id")],))
-    return {i: {"id": i, "name": name, "type": kind, "url": url}
-            for i, name, kind, url in cr.fetchall()}
+    of = {r["alias_id"]: r["id"] for r in tree.rows.values() if r.get("alias_id")}
+    columns = ("id", "alias_name", "alias_contact", "alias_domain_id")
+    cr.execute(f"SELECT {', '.join(columns)} FROM mail_alias "
+               "WHERE id = ANY(%s) AND alias_name IS NOT NULL", (list(of),))
+    for alias, *address in cr.fetchall() + [
+            [r.get(c) for c in columns] for r in kept.rows("mail_alias")
+            if r["id"] in of and r.get("alias_name")]:
+        folder = env["dms.directory"].browse(tree.made.get(of[alias]))
+        seen["address"] += not (folder and folder._pan_adopt_address(alias, *address))
 
 
 def linked_records(rows):
     """{(model, id)} of the records files were about that are still there."""
-    wanted = {(r.get("res_model"), r.get("res_id")) for r in rows}
-    wanted = sorted((m, i) for m, i in wanted if m and i and m not in PARKED and m in env)
+    wanted = sorted({(r["res_model"], r["res_id"]) for r in rows if r.get("res_id")
+                     and r.get("res_model") in env and r["res_model"] not in PARKED})
     return {(m, i) for m, group in groupby(wanted, key=lambda pair: pair[0])
             for i in kept.alive(m, [i for _m, i in group])}
 
 
 def load_files(rows, tree, tagged, shared, old):
-    """Create the files of `rows`; {old id: new id}. Contents move by SQL: reading each file
-    to write it again would take hours and prove nothing."""
-    found, records = attachments_of(rows), linked_records(rows)
+    """Create the files of `rows`; {old id: new id}. Contents move by SQL: none is read."""
+    cr.execute("SELECT id, name, type, url FROM ir_attachment WHERE id = ANY(%s)",
+               ([r["attachment_id"] for r in rows if r.get("attachment_id")],))
+    found = {a[0]: dict(zip(("id", "name", "type", "url"), a, strict=True)) for a in cr.fetchall()}
+    records = linked_records(rows)
     partners = kept.alive("res.partner", {r.get("partner_id") for r in rows})
-    keep, vals_list, facts = [], [], []
+    keep, vals_list = [], []
     for row in rows:
         att = found.get(row.get("attachment_id")) or {}
         url = row.get("url") or att.get("url") if (row.get("type") or "") == "url" else None
@@ -384,64 +393,60 @@ def load_files(rows, tree, tagged, shared, old):
                 seen["narrow"] += 1
             if not people.covers(folder_spec, spec):
                 seen["wider"] += 1
-        elif (tree.alive_above(row.get("folder_id")) or {}).get("own_only"):
-            owner = people.owner(row.get("owner_id"))
-            only_for = people.groups(folder_spec._replace(owner=owner, rview=frozenset()))
+        else:
+            folder = tree.alive_above(row.get("folder_id")) or {}
+            only_for = own_only(folder, folder_spec, people.owner(row.get("owner_id")))
         name = clean(kept.text(row.get("name")) or att.get("name") or url, "File")
-        record = (row.get("res_model"), row.get("res_id"))
+        record, partner = (row.get("res_model"), row.get("res_id")), row.get("partner_id")
         in_trash = (tree.rows.get(row.get("folder_id")) or {}).get("active") is False
         vals_list.append({
             "name": names.add(("file", directory), name, split=True), "directory_id": directory,
             "active": row.get("active") is not False and not in_trash,
             "attachment_id": False, "pan_url": url, "tag_ids": [(6, 0, tagged(row["id"]))],
             "pan_owner_id": people.owner(row.get("owner_id")),
-            "pan_partner_id": row.get("partner_id") if row.get("partner_id") in partners else False,
+            "pan_partner_id": partner if partner in partners else False,
             "pan_record_ref": f"{record[0]},{record[1]}" if record in records else False,
             "locked_by": row.get("lock_uid") if row.get("lock_uid") in people.all else False,
             "pan_access_group_ids": [(6, 0, only_for)],
         })
-        keep.append(row)
-        facts.append(att)
+        keep.append((row, att.get("id")))
     files = env["dms.file"].create(vals_list)
-    kept.stamp(files, keep)
-    for file, att in zip(files, facts, strict=True):
-        if att:
-            file._pan_adopt_attachment(att["id"], from_models=PARKED)
-    return {row["id"]: f.id for row, f in zip(keep, files, strict=True)}
+    kept.stamp(files, [row for row, _attachment in keep])
+    for file, (_row, attachment) in zip(files, keep, strict=True):
+        if attachment:
+            file._pan_adopt_attachment(attachment, from_models=PARKED)
+    return {row["id"]: f.id for (row, _a), f in zip(keep, files, strict=True)}
 
 
-def previews(ids):
-    """The small picture Documents had made of a PDF or an image is dms's preview."""
-    fields = env["ir.attachment"]._fields.values()
-    columns = ", ".join(f'"{f.name}"' for f in fields if f.store and f.column_type
-                        and f.name not in ("id", "res_field"))
-    moved = []
-    for old, new in ids.items():
-        cr.execute("UPDATE ir_attachment SET res_model = 'dms.file', res_field = 'image_1920', "
-                   "res_id = %s WHERE res_model IN %s AND res_field = 'thumbnail' AND res_id = %s "
-                   "RETURNING id", (new, PARKED, old))
-        moved += [i for (i,) in cr.fetchall()]
-    if moved:
-        cr.execute(f"INSERT INTO ir_attachment (res_field, {columns}) SELECT f.size, {columns} "
-                   "FROM ir_attachment, unnest(ARRAY['image_128', 'image_256', 'image_512', "
-                   "'image_1024']) AS f(size) WHERE id = ANY(%s)", (moved,))
+def load_rights(rows, shared, old):
+    """Before 18.0 a folder without groups was for who had the app, so nobody else gets it.
+    Since 18.0 a folder says itself who opens it: who had something there keeps the app."""
+    managers, users = rights.had(rights.manager) & people.active - {1}, rights.had(rights.user)
+    if not old:
+        users |= {r.get("owner_id") for r in rows}
+        users |= {u for view, edit in shared.values() for u in view | edit}
+    for group, uids in ((rights.user, users & people.active - {1}), (rights.manager, managers)):
+        env["res.groups"].browse(group).write({"user_ids": [(4, u) for u in sorted(uids)]})
+    if managers:
+        kept.note(f"Documents: {len(managers)} people managed Documents and still do. A manager "
+                  "can open any folder: they can change who is in its access groups.")
 
 
 def main(tagged):
     cr.execute(f"SELECT name, id FROM {kept.SCHEMA}.carried")
     done = set(cr.fetchall())
-    old = kept.has("documents_folder")
-    rows = [r for r in kept.rows("documents_document")
-            if ("documents_document", r["id"]) not in done]
+    old, this = kept.has("documents_folder"), "documents_document"
+    rows = [r for r in kept.rows(this) if (this, r["id"]) not in done]
     shared = access_rows()
+    load_rights(rows, shared, old)
     stars = kept.pairs("documents_document_res_users_rel", "documents_document_id", "res_users_id")
     folders = [r for r in old_folders() if ("documents_folder", r["id"]) not in done] if old else []
     if not old:
         folders = [dict(r, spec=spec_of(r, shared), tags=tagged(r["id"]),
                         stars=[u for u in stars.get(r["id"], []) if u in people.all])
                    for r in rows if r.get("type") == "folder" and not r.get("shortcut_document_id")]
-    folder_ids = set() if old else {r["id"] for r in folders}
-    documents = [r for r in rows if r["id"] not in folder_ids]
+    documents = [r for r in rows
+                 if old or r.get("type") != "folder" or r.get("shortcut_document_id")]
     files = [r for r in documents if not r.get("shortcut_document_id")
              and "spreadsheet" not in (r.get("handler") or "")]
     seen["star"] = sum(r["id"] in stars for r in files)
@@ -450,33 +455,28 @@ def main(tagged):
     if not (folders or files):
         return
     tree = Tree(folders)
-    tree.load()
     load_addresses(tree)
     kept.chatter("documents.folder" if old else "documents.document", "dms.directory", tree.made)
-    kept.carried("documents_folder" if old else "documents_document", tree.made)
+    kept.carried("documents_folder" if old else this, tree.made)
     made = {}
     for i in range(0, len(files), BATCH):
         ids = load_files(files[i:i + BATCH], tree, tagged, shared, old)
-        previews(ids)
+        # The small picture Documents had made of a PDF or an image is dms's preview.
+        cr.execute("SELECT res_id, id FROM ir_attachment WHERE res_model IN %s AND res_field = "
+                   "'thumbnail' AND res_id = ANY(%s)", (PARKED, list(ids)))
+        for old_id, attachment in cr.fetchall():
+            env["dms.file"].browse(ids[old_id])._pan_adopt_preview(attachment)
         kept.chatter("documents.document", "dms.file", ids)
-        kept.carried("documents_document", ids)
+        kept.carried(this, ids)
         made.update(ids)
-    gone = set(made) | set(tree.made)
-    kept.carried("documents_access", [r["id"] for r in kept.rows("documents_access")
-                                      if r["document_id"] in gone and not r.get("expiration_date")
-                                      and people.of_partner.get(r["partner_id"])])
-    # Whoever had documents of their own keeps the app; the folders decide what they see.
-    users = {r.get(c) for r in rows for c in ("owner_id", "create_uid")}
-    users |= {u for view, edit in shared.values() for u in view | edit}
-    named = {g for f in folders for g in f["spec"].rview | f["spec"].redit}
-    users |= set(env["res.groups"].browse(named - {env.ref("base.group_user").id}).user_ids.ids)
-    env.ref("dms.group_dms_user").write(
-        {"user_ids": [(4, u) for u in sorted((users & people.active) - {1})]})
-    seen["link"] = sum((r.get("access_via_link") or "none") != "none" for r in rows)
-    seen["link"] += len(kept.rows("documents_share"))
-    for key, text in NOTES.items():
-        if seen[key]:
-            kept.note("Documents: " + text.format(seen[key]))
+    kept.carried("documents_access", [
+        r["id"] for r in kept.rows("documents_access")
+        if not r.get("expiration_date") and people.of_partner.get(r["partner_id"])
+        and (r["document_id"] in made or r["document_id"] in tree.made)])
+    seen["link"] = len(kept.rows("documents_share")) + sum(
+        (r.get("access_via_link") or "none") != "none" for r in rows)
+    for key in filter(seen.get, NOTES):
+        kept.note("Documents: " + NOTES[key].format(seen[key]))
 
 
 NOTES = {
@@ -486,9 +486,9 @@ NOTES = {
     "expiring": "{} times someone had access until a date. Not carried over: it would not end.",
     "no_login": "{} times something was shared with a contact without a login. Not carried over.",
     "closed": "{} folders or files were open to nobody by name. Only administrators open them.",
+    "path": "{} folders are open to people who cannot open the folder above. They see its name.",
     "old_access": "the access of {} folders could not be read in full. Fewer people open them now.",
-    "company": "{} folders or files of one company were in a folder that is not only that "
-               "company's. They are in a top folder of that company's own storage.",
+    "company": "{} folders or files of one company were in a folder of all. They stand apart now.",
     "trash": "{} folders in the trash are not made again. Their files are archived one level up.",
     "address": "the mail address of {} folders is not carried over: it is in use here.",
     "shortcut": "{} shortcuts are not carried over. What they point to is.",

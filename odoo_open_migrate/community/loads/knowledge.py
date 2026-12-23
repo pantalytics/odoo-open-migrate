@@ -14,6 +14,9 @@ Where it goes:
 document_page keeps the versions of a page readable for all its users, also of a page that is not.
 This adds the rule that a version is for who may read the page.
 
+Who had a user group of Knowledge's own keeps the app too. Nobody is made a manager by this: a
+manager here opens every page, which nobody could in Knowledge.
+
 Not carried: templates (most are Odoo's own), properties of article items, favourites, the order
 by hand (document_page sorts by title), and parts of a text that need the Knowledge app, such as
 a list of records. Reading and editing are one per person here, not per article.
@@ -214,6 +217,9 @@ def main():
     rules()
 
     readers = {u for r in rows for u in access.who(r["id"])}
+    readers |= access.everyone & {
+        m["uid"] for m in kept.rows("res_groups_users_rel", order="uid")
+        if m["group_name"].startswith("knowledge.")}
     editors = {u for r in rows for u in access.who(r["id"], ("write",))}
     env.ref("document_knowledge.group_document_user").write(
         {"user_ids": [Command.link(u) for u in sorted(readers - {1})]})
@@ -225,11 +231,23 @@ def main():
 
     closed = sum(bool(access.vals(r["id"])) for r in rows)
     fixed = sum(bool(access.who(r["id"]) - access.who(r["id"], ("write",))) for r in rows)
+    left = sum(not access.who(r["id"]) for r in rows)
+    above = sum(bool(access.who(r["id"]) - access.who(r["parent_id"]))
+                for r in rows if r.get("parent_id") in category)
+    items = sum(bool(r.get("is_article_item") and r.get("article_properties")) for r in rows)
     templates = sum(bool(r.get("is_template")) for r in everything)
     for count, text in (
         (closed, "{} articles were not open to everyone. They are for the same people here. The "
                  "managers of Document Page (Administrator, unless you change it) can open them "
                  "too: OCA's module lets them see every page."),
+        (closed, "A new page is open to everyone who has the app, also below one of those {} "
+                 "articles. A manager closes it on its Security tab."),
+        (left, "{} articles were open to nobody who still works here. Administrators can open "
+               "them now."),
+        (above, "{} articles are open to people who cannot open the article above. They see its "
+                "title, as the category."),
+        (items, "{} articles had properties, such as a status or a date. Those are not carried "
+                "over."),
         (fixed, "{} articles could be read but not edited by some people. Here a person edits "
                 "every page they can read, or none: whoever could edit an article is an Editor."),
         (access.outside, "{} times an article was shared with someone without a login of the "

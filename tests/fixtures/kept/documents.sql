@@ -3,6 +3,8 @@ INSERT INTO res_partner (id, name, email, active, type, is_company, commercial_p
 VALUES (9001, 'Rowan Clerk', 'rowan@docs.example.com', true, 'contact', false, 9001),
        (9002, 'Sky Lead', 'sky@docs.example.com', true, 'contact', false, 9002),
        (9003, 'Robin Other', 'robin@docs.example.com', true, 'contact', false, 9003),
+       (9004, 'Bo Manager', 'bo@docs.example.com', true, 'contact', false, 9004),
+       (9005, 'Ada Admin', 'ada@docs.example.com', true, 'contact', false, 9005),
        (9010, 'Windmill Bakery', 'office@windmill.example.com', true, 'contact', true, 9010),
        (9020, 'Second Company', 'two@docs.example.com', true, 'contact', true, 9020);
 UPDATE res_partner SET complete_name = name WHERE id BETWEEN 9001 AND 9020;
@@ -11,11 +13,20 @@ SELECT (jsonb_populate_record(c, '{"id": 9020, "name": "Second Company", "partne
   FROM res_company c WHERE id = 1;
 INSERT INTO res_users (id, login, partner_id, company_id, active, share, notification_type)
 VALUES (9001, 'rowan', 9001, 1, true, false, 'email'), (9002, 'sky', 9002, 1, true, false, 'email'),
-       (9003, 'robin', 9003, 1, true, false, 'email');
-INSERT INTO res_company_users_rel (cid, user_id) VALUES (1, 9001), (1, 9002), (1, 9003), (9020, 9002);
+       (9003, 'robin', 9003, 1, true, false, 'email'), (9004, 'bo', 9004, 1, true, false, 'email'),
+       (9005, 'ada', 9005, 1, true, false, 'email');
+INSERT INTO res_company_users_rel (cid, user_id) VALUES (1, 9001), (1, 9002), (1, 9003), (1, 9004), (1, 9005), (9020, 9002);
 INSERT INTO res_groups_users_rel (gid, uid)
 SELECT d.res_id, u.id FROM ir_model_data d, res_users u
- WHERE d.module = 'base' AND d.name = 'group_user' AND u.id IN (9001, 9002, 9003);
+ WHERE d.module = 'base' AND (d.name = 'group_user' AND u.id IN (9001, 9002, 9003, 9004)
+        OR d.name = 'group_system' AND u.id = 9005);  -- an administrator has the user group by implication
+
+-- Who had Enterprise's own user groups: strip.sql, section 3.
+CREATE TABLE oom_enterprise.e_res_groups_users_rel (uid int, gid int, group_name text);
+INSERT INTO oom_enterprise.e_res_groups_users_rel VALUES 
+ (9003, 8101, 'documents.group_documents_user'), (9004, 8102, 'documents.group_documents_manager'),
+ (9003, 8103, 'sign.group_sign_user');
+SELECT oom_enterprise.keep('res_groups_users_rel', 'pairs');
 
 CREATE TABLE oom_enterprise.e_documents_tag (id int, name jsonb, color int, sequence int, tooltip jsonb,
   create_uid int, create_date timestamp, write_uid int, write_date timestamp);

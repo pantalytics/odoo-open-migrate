@@ -15,7 +15,7 @@ hours, office = page("⏰ Opening hours"), page("Office", "category")
 assert text.parent_id == book and book.parent_id == page("Workspace", "category")
 assert hours.parent_id == office and office.parent_id == book
 assert not Page.search([("name", "=", "Office"), ("type", "=", "content")])
-assert Page.search_count([]) == 10, Page.search([]).mapped("name")
+assert Page.search_count([]) == 12, Page.search([]).mapped("name")
 
 # text, author, dates, links, files, chatter
 assert f'href="/odoo/document.page/{hours.id}"' in text.content, text.content
@@ -42,8 +42,16 @@ assert mine in seen and hours in seen and not (pay | left) & seen
 assert not (pay | mine | left) & Page.with_user(sky).search([]) - pay
 versions = env["document.page.history"].with_user(rowan).search([]).page_id
 assert hours in versions and mine in versions and not (pay | left) & versions
+# a page open to more people than the one above it: they read it, not what is above
+pay_day, ada = page("Pay day"), env["res.users"].browse(9004)
+assert pay_day in seen and pay_day.parent_id == page("Salaries", "category")
+assert page("Salaries", "category") not in seen
+assert not (pay | mine) & Page.with_user(ada).search([]) and hours.with_user(ada).content
+assert ada in env.ref("document_knowledge.group_document_user").user_ids
+assert ada.id not in env.ref("document_page.group_document_manager").all_user_ids.ids
 index = book.with_user(rowan).content
 assert "Office" in index and "Salaries" not in index, index
+assert "Pay day" in page("Salaries", "category").sudo().content
 assert not mine.with_user(sky).has_access("read") and not mine.with_user(sky).has_access("write")
 
 # and work goes on
