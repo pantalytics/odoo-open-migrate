@@ -187,9 +187,9 @@ def scan(
             taking_out = row == TAKING_OUT
         if taking_out:
             warnings += _is_error(row) or _is_warning(row)
-        elif not last and _WAITING.search(row):
-            warnings += 1
-        elif path.name == STRIP_LOG and _NO_CODE.search(row):
+        elif (not last and _WAITING.search(row)) or (
+            path.name == STRIP_LOG and _NO_CODE.search(row)
+        ):
             warnings += 1
         elif _is_error(row):
             if refused:
