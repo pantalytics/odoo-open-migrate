@@ -30,7 +30,7 @@ odoo-open-migrate = "odoo_open_migrate.__main__:main"
 include = ["odoo_open_migrate*"]
 
 [tool.setuptools.package-data]
-odoo_open_migrate = ["data/*.json", "community/*.sql", "community/*.json", "deviations/*.sql", "openupgrade_20/scripts/**/*", "server/web/*", "server/web/fonts/*"]
+odoo_open_migrate = ["data/*.json", "community/*.sql", "community/*.json", "deviations/*.sql", "openupgrade_20/scripts/**/*", "runner/*.sql", "server/web/*", "server/web/fonts/*"]
 
 [tool.ruff]
 line-length = 100

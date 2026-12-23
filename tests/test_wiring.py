@@ -32,7 +32,7 @@ def wheel() -> bytes:
 class EmptyDatabases(FakeRunner):
     def query(self, job_dir, db, sql, limit=50, timeout_ms=60_000):
         self.calls.append(("query", db))
-        return []
+        return super().query(job_dir, db, sql, limit, timeout_ms)
 
 
 def test_upload_to_done_with_the_real_modules(tmp_path, monkeypatch):

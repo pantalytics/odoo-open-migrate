@@ -13,7 +13,7 @@ from typing import BinaryIO
 
 from . import backup as backup_mod
 from . import hops as hops_mod
-from .job import Error, Job, PipelineError
+from .job import FINISHED, Error, Job, PipelineError
 from .runner import RunError
 from .stops import refusal
 
@@ -24,7 +24,7 @@ NO_DISK = "The worker has too little free disk for this backup. Try again later.
 # The disk a run needs, as a multiple of the zip: the zip, ref, work and a snapshot per hop.
 DISK_FACTOR = 3
 MAX_OPEN_JOBS = 3
-CLOSED = ("done", "failed")
+CLOSED = (*FINISHED, "failed")
 TOO_MANY = (
     "You have {n} upgrades that are not finished. Remove one under Recent upgrades, "
     "or let one finish, then upload again."

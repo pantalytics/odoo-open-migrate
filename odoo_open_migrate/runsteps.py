@@ -6,7 +6,8 @@ is released, so a slow AI never holds up the next job's run.
 
 A run ends in one of four ways:
 
-- `done`: the checks ran, the zip is packed, the job's containers are gone.
+- `done`, or `needs_review` when a check failed: the checks ran, both zips are
+  packed (resultsteps.py), the job's containers are gone.
 - `needs_fix`: the job keeps its containers and snapshots for the rerun.
 - `gave_up`: the tries are spent; the containers are removed.
 - `failed`: a step broke. The containers are removed, except when the reason
@@ -20,14 +21,12 @@ spent waiting for a person in `needs_fix` does not count. Past it the run
 stops with `too_long`, checked before and after every hop.
 """
 
-import hashlib
 import logging
 import threading
 import time
 import traceback
 from pathlib import Path
 
-from . import compare as compare_mod
 from . import deviations
 from . import oca as oca_mod
 from . import themes as themes_mod
@@ -51,6 +50,7 @@ RETRYABLE = frozenset(
         "worker_restarted",
         "snapshot_failed",
         "restore_failed",
+        "result_from_older_version",  # resultsteps.py: run it again from its backup
         "check_timed_out",  # the check after upload (checksteps.py): checked again
     }
 )
@@ -111,7 +111,7 @@ class RunSteps:
         for job in self.store.all():
             if job.state in KEEP_STATES:
                 continue
-            if job.report.pop("snapshots_kept", None) is not None:
+            if self._old_result(job) or job.report.pop("snapshots_kept", None) is not None:
                 self.store.save(job)
             self._cleanup(job.id)
 
@@ -275,7 +275,6 @@ class RunSteps:
                     recipe.for_hop(label, "pre"),
                     recipe.for_hop(label, "post"),
                     addons if label == steps.versions(job.hops)[-1] else [],
-                    job.mode == "test",
                 )
             with self.lock(job_id):
                 job = self.store.get(job_id)
@@ -324,36 +323,6 @@ class RunSteps:
             self._cleanup(job_id)
             return False
         return self.agent is not None
-
-    def _finish(self, job_id: str) -> None:
-        job = self._set(job_id, hop="")
-        job_dir = self.job_dir(job_id)
-        logs = [Path(h["log"]) for h in job.report.get("hops", []) if h["ok"]]
-        checks = compare_mod.quality(self.runner, job_dir, logs, self.enterprise_modules(job))
-        # Crons and mail servers were off for the whole run; a production result gets back
-        # what was on in the backup, a test result stays neutralized.
-        test = job.mode == "test"
-        back_on = None if test else self.runner.reactivate(job_dir)
-        result = job_dir / "result.zip"
-        self.runner.pack(job_dir, result, job.target)
-        with result.open("rb") as fh:
-            packed = {
-                "size": result.stat().st_size,
-                "sha256": hashlib.file_digest(fh, "sha256").hexdigest(),
-            }
-        with self.lock(job_id):
-            job = self.store.get(job_id)
-            job.report["checks"] = checks
-            job.report["result"] = packed
-            job.report["schedules"] = {
-                "off_during_run": True,
-                "in_result": "off" if test else "as_in_backup",
-                "switched_back_on": back_on,
-            }
-            self._community_done(job)
-            job.state = "done"
-            self.store.save(job)
-        self._cleanup(job_id)
 
 
 def wall_clock() -> float:

@@ -39,7 +39,7 @@ def uploaded(store):
 
 def test_an_old_job_is_removed_with_its_containers_and_volumes(store):
     jid = uploaded(store)
-    (store.folder(jid) / "result.zip").write_bytes(b"zip")
+    (store.folder(jid) / "result-test.zip").write_bytes(b"zip")
     (store.folder(jid) / ".upload-x_theme.zip").write_bytes(b"part")
     touched(store, jid, KEEP_DAYS + 0.1, state="done")
     runner = FakeRunner()

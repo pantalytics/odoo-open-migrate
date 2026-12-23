@@ -30,6 +30,7 @@ from starlette.concurrency import run_in_threadpool
 from .. import __version__
 from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
+from ..resultsteps import TEST
 from ..serveconf import SOURCE_URL
 from ..sources import MAX_BYTES as CODE_MAX_BYTES
 from . import bucket_upload, gate, links
@@ -249,10 +250,10 @@ def create_app(
         return PlainTextResponse(text + "\n" if text else "")
 
     @app.get("/api/jobs/{job_id}/result")
-    def result(job_id: str, request: Request):
+    def result(job_id: str, request: Request, mode: str = TEST):
         job = pipeline.mine(job_id, gate.who(request).sub)
-        path = pipeline.result(job_id)
-        return FileResponse(path, media_type="application/zip", filename=job.result_name)
+        path = pipeline.result(job_id, mode)
+        return FileResponse(path, media_type="application/zip", filename=job.result_name(mode))
 
     @app.get("/api/jobs/{job_id}/left-behind")
     def left_behind(job_id: str, request: Request):

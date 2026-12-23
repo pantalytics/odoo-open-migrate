@@ -7,7 +7,7 @@ The job is a folder on the worker's disk and nothing else:
     <jobs>/<id>/recipe.json    the fixes (recipe.py)
     <jobs>/<id>/code/<module>  new code the customer pointed to, per app
     <jobs>/<id>/logs/<hop>.log each hop's log
-    <jobs>/<id>/result.zip     the upgraded backup, once done
+    <jobs>/<id>/result-test.zip, result-live.zip   the upgraded backup, once done
     <jobs>/<id>/.upload-*.zip  an app's zip on its way in, removed once read
 
 States, in the order a job moves through them (the tool shows one screen per
@@ -18,7 +18,8 @@ state; see docs/plan.md 3.4):
 - `ready`: every app has its code or is left out; the run can start.
 - `running`: a hop is running (`hop` says which).
 - `needs_fix`: a hop failed; `error` says where, the agent may propose a fix.
-- `done`: the result zip and the report are here.
+- `done`: the results and the report are here.
+- `needs_review`: the same, and a quality check failed (resultsteps.py).
 - `failed`: refused or broken in a way no fix can help (`error.reason`).
 - `gave_up`: the tries per hop are spent; a person takes over.
 """
@@ -32,7 +33,8 @@ from pathlib import Path
 
 from .recipe import Recipe
 
-STATES = ("uploaded", "needs_code", "ready", "running", "needs_fix", "done", "failed", "gave_up")
+FINISHED = ("done", "needs_review")  # the results are here
+STATES = ("uploaded", "needs_code", "ready", "running", "needs_fix", *FINISHED, "failed", "gave_up")
 APP_STATES = ("needs_code", "found", "left_out")
 MAX_FIXES_PER_HOP = 5
 
@@ -82,7 +84,6 @@ class Job:
     owner: str = "local"  # the person's `sub` from the identity provider; "local" without one
     state: str = "uploaded"
     target: str = ""  # "19.0" once picked
-    mode: str = "test"  # test | production
     hops: list[str] = field(default_factory=list)  # ["16.0 to 17.0", ...]
     hop: str = ""  # the hop running or failed
     done_hops: list[str] = field(default_factory=list)
@@ -101,10 +102,9 @@ class Job:
         n = len(self.hops)
         return (min(len(self.done_hops) + 1, n), n)
 
-    @property
-    def result_name(self) -> str:
-        """What the upgraded zip is called when it leaves: `acme-odoo19.zip`."""
-        return f"{Path(self.filename).stem}-odoo{self.target.split('.')[0]}.zip"
+    def result_name(self, mode: str) -> str:
+        """What an upgraded zip is called when it leaves: `acme-odoo19-test.zip`, `-live`."""
+        return f"{Path(self.filename).stem}-odoo{self.target.split('.')[0]}-{mode}.zip"
 
     @property
     def left_behind_name(self) -> str:
@@ -117,7 +117,8 @@ class Job:
 
     @classmethod
     def from_dict(cls, data: dict) -> "Job":
-        data = {k: v for k, v in data.items() if k != "step"}
+        # `mode` is what a job had before the choice moved to its end.
+        data = {k: v for k, v in data.items() if k not in ("step", "mode")}
         data["apps"] = [App(**a) for a in data.get("apps", [])]
         data["error"] = Error(**data["error"]) if data.get("error") else None
         return cls(**data)

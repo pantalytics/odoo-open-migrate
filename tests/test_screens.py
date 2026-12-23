@@ -252,3 +252,48 @@ def test_an_upload_that_waits_for_the_connection_says_so():
     waiting = upload(waiting=True)
     assert "Connection lost. Trying again..." in waiting["text"] and " of " not in waiting["text"]
     assert "Cancel upload" in waiting["buttons"]
+
+
+# -- the done screen: test copy or go live, and a check that failed --------------------------
+
+LIVE = {
+    "starts": {"mail_servers": 1, "scheduled_actions": 12, "payment_providers": 2, "webhooks": 0},
+    "was_test_copy": False,
+}
+
+
+def finished(state="done", problems=(), live=None, **more) -> dict:
+    report = {"checks": [], "result": {"test": {}, "live": LIVE | (live or {})}}
+    return job(state=state, report=report, problems=list(problems), **more)
+
+
+def test_the_done_screen_asks_test_copy_or_go_live_and_test_is_the_default():
+    shown = render(finished())[0]
+    assert "Test copy" in shown["text"] and "Go live" in shown["text"]
+    assert "Mail, scheduled actions, payments and webhooks are off" in shown["text"]
+    assert "Download test copy" in shown["buttons"]
+    live = render(finished(), ui={"mode": "live"})[0]
+    assert "Download to go live" in live["buttons"]
+
+
+def test_going_live_says_what_starts_again():
+    text = render(finished())[0]["text"]
+    assert "1 mail server, 12 scheduled actions and 2 payment providers" in text
+    assert "webhooks." not in text.partition("starts again")[2]
+    text = render(finished(live={"was_test_copy": True}))[0]["text"]
+    assert "Your backup was a test copy already" in text
+    text = render(finished(live={"starts": {}}))[0]["text"]
+    assert "Nothing was on, so nothing starts again" in text
+
+
+def test_a_failed_check_is_in_the_title_the_icon_and_the_first_line():
+    bad = {"n": 2, "name": "Trial balance", "detail": "2 months differ", "failed": True}
+    slow = {"n": 5, "name": "Attachments", "detail": "check_timeout", "failed": False}
+    failed, unsure = render(finished("needs_review", [bad, slow]), finished("needs_review", [slow]))
+    for shown in (failed, unsure):
+        assert shown["screen"] == "done"
+        assert "is ready" not in shown["text"] and "Check your Odoo" in shown["text"]
+        assert "ico-ok" not in shown["icons"]
+    assert "1 check failed: Trial balance" in failed["text"] and "ico-bad" in failed["icons"]
+    assert "Not checked to the end: Attachments" in unsure["text"]
+    assert "ico-ok" in render(finished())[0]["icons"]

@@ -65,12 +65,13 @@ def test_apps_need_their_code_as_on_every_route(pipeline):
         ("restore",),
         ("snapshot", 0),
         ("same_version", "19.0", ["web_responsive", "x_custom_quote"], ["x_theme"]),
+        ("copies", "19.0", ["web_responsive", "x_custom_quote"]),
+        ("pack", "19.0"),
         ("pack", "19.0"),
     ]
     assert job.report["hops"][0]["hop"] == steps.SAME_VERSION and job.report["hops"][0]["ok"]
     assert job.report["checks"] and "community" not in job.report
-    assert job.report["schedules"]["in_result"] == "off"
-    assert job.report["result"]["sha256"]
+    assert job.report["result"]["test"]["sha256"] and job.report["result"]["live"]["sha256"]
     with zipfile.ZipFile(pipeline.result(job.id)) as zf:
         assert json.loads(zf.read("manifest.json"))["major_version"] == "19.0"
 
@@ -119,7 +120,7 @@ def step(docker, tmp_path, *names, pre=()):
         (folder / name).mkdir(parents=True)
         folders.append(folder)
     runner = DockerRunner(cache_dir=tmp_path / "cache")
-    return runner.same_version(job, "19.0", list(pre), [], folders, True)
+    return runner.same_version(job, "19.0", list(pre), [], folders)
 
 
 def test_only_apps_with_new_code_are_updated(docker, tmp_path):

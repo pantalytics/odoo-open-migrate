@@ -76,7 +76,7 @@ def test_the_whole_flow_over_http(client):
 
     r = client.get(f"/api/jobs/{jid}/result")
     assert r.status_code == 200
-    assert 'filename="acme-odoo19.zip"' in r.headers["content-disposition"]
+    assert 'filename="acme-odoo19-test.zip"' in r.headers["content-disposition"]
     with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
         assert json.loads(zf.read("manifest.json"))["version"] == "19.0"
 

@@ -34,6 +34,7 @@ from starlette.datastructures import MutableHeaders
 from ..backup import COMMUNITY
 from ..expiry import delete_at
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
+from ..resultsteps import check_mode, problems
 from . import gate
 from .identity import Signer
 from .upload import content_length, receive_body
@@ -116,11 +117,14 @@ class Links:
             "afterwards": AFTERWARDS.format(proxy=way),
         }
 
-    def handover(self, owner: str, job_id: str) -> dict:
+    def handover(self, owner: str, job_id: str, mode: str | None = None) -> dict:
+        """`mode` says which result: who builds a server decides whether it may send."""
         job = self.pipeline.mine(job_id, owner)
-        path = self.pipeline.result(job_id)
+        mode = check_mode(mode)
+        path = self.pipeline.result(job_id, mode)
+        result = job.report["result"][mode]
         until = _iso(time.time() + RESULT_SECONDS)
-        token = self.results.dumps({"sub": owner, "job": job.id}, RESULT_SECONDS)
+        token = self.results.dumps({"sub": owner, "job": job.id, "mode": mode}, RESULT_SECONDS)
         community = job.report.get("community", {})
         left = community.get("left_behind")
         if left:
@@ -133,9 +137,12 @@ class Links:
             }
         return {
             "url": f"{gate.base.get()}{gate.LINKS}result/{token}",
-            "filename": job.result_name,
+            "filename": job.result_name(mode),
+            "mode": mode,
+            "starts": result.get("starts", {}),
+            "problems": problems(job.report["checks"]),
             "size": path.stat().st_size,
-            "sha256": job.report.get("result", {}).get("sha256"),
+            "sha256": result["sha256"],
             "version": job.target,
             "edition": COMMUNITY,
             "enterprise": self.pipeline.enterprise_modules(job),
@@ -173,7 +180,8 @@ class Links:
         job = self.pipeline.mine(data["job"], data["sub"])
         if data.get("file") == LEFT_BEHIND:
             return job.left_behind_name, self.pipeline.left_behind(job.id)
-        return job.result_name, self.pipeline.result(job.id)
+        mode = check_mode(data.get("mode"))
+        return job.result_name(mode), self.pipeline.result(job.id, mode)
 
     def begin(self, token: str, size: int | None) -> tuple[str, Path, dict]:
         """Use an upload link: a new job's folder. Refused here, the link stays usable."""
@@ -214,8 +222,8 @@ def install(app: FastAPI, pipeline: Pipeline, links: Links) -> None:
     app.add_middleware(NoStore)
 
     @app.post("/api/jobs/{job_id}/handover")
-    def handover(job_id: str, request: Request):
-        return links.handover(gate.who(request).sub, job_id)
+    def handover(job_id: str, request: Request, mode: str = ""):
+        return links.handover(gate.who(request).sub, job_id, mode)
 
     @app.put(gate.LINKS + "upload/{token}", status_code=201)
     async def upload(token: str, request: Request):

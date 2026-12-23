@@ -80,7 +80,9 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
             "offers a fix and migrate_approve_fix runs it once the person says yes; "
             "migrate_retry runs the same step again without a fix, when the cause has passed. "
             "On failed with retryable true: migrate_retry. On done: migrate_handover gives "
-            "the program that builds a new server a link to the upgraded zip."
+            "the program that builds a new server a link to the upgraded zip, as a test copy or "
+            "to go live with. On needs_review the zips are there too, but a quality check "
+            "failed: show the person `problems` before anything else."
         ),
     )
 
@@ -135,7 +137,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @server.tool()
     @_guard
     def migrate_status(job: str) -> dict:
-        """Where a job stands: state, hop, step, apps, error, the open fix proposal."""
+        """Where a job stands: state, hop, step, apps, error, the open fix proposal, and
+        `problems`: the quality checks that failed (state needs_review)."""
         return pipeline.view(mine(job))
 
     @server.tool()
@@ -210,15 +213,19 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
 
     @server.tool()
     @_guard
-    def migrate_handover(job: str) -> dict:
-        """A link to a done job's upgraded zip, for the program that fills a new Odoo server.
+    def migrate_handover(job: str, mode: str = "") -> dict:
+        """A link to a finished job's upgraded zip, for the program that fills a new Odoo server.
 
+        mode, always given: `test`, a test copy (mail, scheduled actions, payments and webhooks
+        are off, with a banner on every page), or `live`, to go live with: as it was at the
+        customer, and it starts sending. `starts` counts what will. Ask the person which one;
+        never choose live for them.
         `url` works for 2 hours, more than once, without signing in. It is a secret: whoever
         has it can download the whole database. Pass it to that program only. For an
         Enterprise backup `left_behind.url` is the zip with what is not in the result: give
         that one to the person.
         """
-        return links.handover(_owner(), job)
+        return links.handover(_owner(), job, mode)
 
     @server.tool()
     @_guard

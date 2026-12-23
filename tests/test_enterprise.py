@@ -147,7 +147,7 @@ def test_the_run_and_the_zip_of_what_stayed_behind(pipeline):
         got = client.get(f"/api/jobs/{job.id}/left-behind")
         assert got.status_code == 200 and got.content[:2] == b"PK"
         assert "acme-not-in-odoo19.zip" in got.headers["content-disposition"]
-        handover = client.post(f"/api/jobs/{job.id}/handover").json()
+        handover = client.post(f"/api/jobs/{job.id}/handover?mode=test").json()
         assert handover["edition"] == "community"
         other = client.get(handover["left_behind"]["url"].split("testserver", 1)[-1])
         assert other.content == got.content
@@ -171,7 +171,7 @@ def test_only_a_regular_file_is_served_or_reported(pipeline, tmp_path, kind):
     assert job.state == "done", job.error
     secret = tmp_path / "secret"
     secret.write_text("of the server")
-    for name in ("left_behind.zip", "result.zip"):
+    for name in ("left_behind.zip", "result-test.zip"):
         path = pipeline.job_dir(job.id) / name
         path.unlink()
         path.symlink_to(secret) if kind == "symlink" else path.mkdir()

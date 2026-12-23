@@ -16,7 +16,7 @@ const STOP_TITLE = {
   saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
   too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted", container_killed: "Stopped halfway",
   oca_fetch_failed: "An OCA app could not be fetched", open_app_fetch_failed: "An open app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
-  restore_failed: "The backup did not restore", left_behind_refused: "The other data could not be saved", too_big: "Backup too big", empty_file: "Empty file",
+  restore_failed: "The backup did not restore", left_behind_refused: "The other data could not be saved", test_copy_failed: "The test copy could not be made", result_from_older_version: "Made by an older version", too_big: "Backup too big", empty_file: "Empty file",
 };
 
 const appsSub = (j) => `${odoo(j.source)} ${edition(j.edition)}, ${plural(j.modules, "app", "apps")}`;
@@ -353,6 +353,32 @@ function removedOn(j) {
   return h("p", { class: "muted removed-on" }, `Removed on ${at.getDate()} ${MONTHS[at.getMonth()]}.`);
 }
 
+// What starts again when the person goes live, from the finished database itself.
+const STARTS = [
+  ["mail_servers", "mail server", "mail servers"], ["incoming_mail", "incoming mail server", "incoming mail servers"],
+  ["scheduled_actions", "scheduled action", "scheduled actions"], ["payment_providers", "payment provider", "payment providers"],
+  ["webhooks", "webhook", "webhooks"], ["waiting_emails", "email waiting to be sent", "emails waiting to be sent"],
+];
+function startsAgain(live) {
+  if (live.was_test_copy) return "Your backup was a test copy already, so nothing starts again in this one either.";
+  const list = STARTS.filter(([key]) => (live.starts || {})[key]).map(([key, one, many]) => plural(live.starts[key], one, many));
+  if (!list.length) return "As it was in your backup. Nothing was on, so nothing starts again.";
+  const last = list.pop();
+  return `As it was in your backup. This starts again: ${list.length ? `${list.join(", ")} and ${last}` : last}.`;
+}
+
+// Test copy or go live: the same finished database twice, so the choice costs no new run.
+function modeChoice(j) {
+  const live = (j.report.result || {}).live || {};
+  const option = (mode, label, desc) => h("label", { class: "choice" },
+    h("input", { type: "radio", name: "mode", value: mode, checked: ui.mode === mode, "data-focus": `mode-${mode}`,
+      onchange: () => { ui.mode = mode; ui.focusNext = `mode-${mode}`; render(); } }),
+    h("span", { class: "text" }, h("b", {}, label), h("span", {}, desc)));
+  return h("fieldset", { class: "choices" }, h("legend", {}, "What is it for?"),
+    option("test", "Test copy", "To look around in. Mail, scheduled actions, payments and webhooks are off, and Odoo shows a banner that says so."),
+    option("live", "Go live", startsAgain(live)));
+}
+
 function screenDone(j) {
   const checks = j.report.checks || [];
   const leftOut = otherApps(j).filter((a) => a.state === "left_out");
@@ -360,11 +386,18 @@ function screenDone(j) {
     ...checks.map((c) => h("li", {}, h("span", { class: "what" }, h("b", {}, c.name), checkDetail(c) ? h("span", {}, checkDetail(c)) : null), checkBadge(c))),
     ...leftOut.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, "Left out of the upgrade")), badge("", "Left out"))),
   ];
-  const label = `Download ${odoo(j.target)} backup`;
+  const label = ui.mode === "live" ? "Download to go live" : "Download test copy";
+  const problems = j.problems || [];
+  const wrong = problems.filter((c) => c.failed);
+  const names = problems.map((c) => c.name).join(", ");
   const left = (j.report.community || {}).left_behind;
   return [
-    h("div", { class: "done-mark" }, icon("check", 24, "ico-ok", 2.4)),
-    h("h1", { tabindex: "-1" }, `Your ${odoo(j.target)} is ready`),
+    h("div", { class: "done-mark" }, problems.length ? icon("alert", 24, wrong.length ? "ico-bad" : "ico-warn", 2) : icon("check", 24, "ico-ok", 2.4)),
+    h("h1", { tabindex: "-1" }, problems.length ? `Check your ${odoo(j.target)} first` : `Your ${odoo(j.target)} is ready`),
+    problems.length ? alertBox(wrong.length ? "bad" : "warn",
+      wrong.length ? `${plural(wrong.length, "check", "checks")} failed: ${wrong.map((c) => c.name).join(", ")}` : `Not checked to the end: ${names}`,
+      "Your data may not be complete. Look at the checks below before you use this.") : null,
+    modeChoice(j),
     h("div", { class: "row-actions" },
       btn("download", ui.downloading ? "Preparing download" : label, () => download(j), { disabled: ui.downloading, attrs: { "aria-busy": ui.downloading ? "true" : null } }),
       left ? h("a", { class: "btn btn-outline", href: `/api/jobs/${j.id}/left-behind`, download: "", "data-focus": "left-behind" }, "Download other data") : null,
@@ -410,7 +443,7 @@ function screenName(j) {
     case "ready": return otherApps(j).length || j.checking || j.report.community ? "apps" : "uploaded";
     case "running": return "running";
     case "needs_fix": return "fix";
-    case "done": return "done";
+    case "done": case "needs_review": return "done";
     default: return "end";
   }
 }

@@ -53,7 +53,7 @@ def test_every_job_container_drops_its_capabilities_and_runs_under_the_runtime(
     r = runner_of(tmp_path, monkeypatch, runtime="runsc")
     docker.on(has("inspect", "-f", "oom-abc123-db"), stdout="172.20.0.2\n")
     r.start(job)
-    r.hop(job, ("18.0", "19.0"), [], [], [], True)
+    r.hop(job, ("18.0", "19.0"), [], [], [])
     started = runs(docker)
     assert len(started) == 4  # PostgreSQL (twice: the fake says it is not running), chown, Odoo
     for cmd in started:
@@ -99,7 +99,7 @@ def test_the_admin_is_reached_over_the_socket_as_postgres(docker, tmp_path, monk
 
 def test_odoo_runs_with_one_process_and_no_cron_thread(docker, tmp_path, monkeypatch, job):
     r = runner_of(tmp_path, monkeypatch)
-    r.hop(job, ("18.0", "19.0"), [], [], [], False)
+    r.hop(job, ("18.0", "19.0"), [], [], [])
     cmd = docker.odoo_runs()[0]["cmd"]
     assert "--workers=0" in cmd and cmd.count("--max-cron-threads=0") == 1
     assert "--db_user=odoo" in cmd

@@ -1,4 +1,4 @@
-"""What the Docker runner sends to the database for a fix, and for neutralizing.
+"""What the Docker runner sends to the database for a fix, and to keep a run quiet.
 
 `sql`: the fix's body as written, in one transaction (`psql
 --single-transaction`, stop at the first error). Nothing of it is committed
@@ -21,15 +21,12 @@ update pick it up would uninstall it on the next version, with code that may
 not know the module's tables, so we do not. The runner checks the state
 before (installed) and after (uninstalled) by SQL and fails the hop otherwise.
 
-Neutralizing (test runs): before the hop, and again after the post fixes so
-that the zip handed back cannot send either, every `ir_mail_server` and
-`ir_cron` is set inactive, so is `fetchmail_server` where it exists, and
-`database.is_neutralized` is set so Odoo shows its banner. The hop's Odoo
-process itself gets `--smtp=127.0.0.1 --smtp-port=9` (nothing listens there
-in the container, so a mail Odoo tries to send fails locally) and
-`--max-cron-threads=0`. These are the columns and keys Odoo 16 to 19 share;
-Odoo's own `neutralize` command would add more per module but runs only on a
-database its image can load, which a database between two versions is not.
+While the run lasts nothing is sent: every `ir_mail_server`, `ir_cron` and
+`fetchmail_server` is off from the restore on (SCHEDULES), and Odoo itself gets
+`--smtp=127.0.0.1 --smtp-port=9` (nothing listens there in the container, so a
+mail Odoo tries to send fails locally) and `--max-cron-threads=0`, on a network
+without a way out. What the results have on or off is packing.py's: the test
+copy gets Odoo's own `neutralize`, the other one is as at the customer.
 """
 
 # The names live in recipe.py, which checks them when a fix is proposed.
@@ -37,8 +34,8 @@ from ..recipe import MODULE, BadModuleName, module_name  # noqa: F401
 
 # Off from the restore on, in every run (docs/spikes/restore_isolation.md): `ref` is
 # switched off before `work` is copied from it, so no Odoo process ever starts on a
-# database whose crons or mail servers are on. A production run switches back on, before
-# packing, exactly the rows that were on in the backup (`reactivate_sql`).
+# database whose crons or mail servers are on. At the end exactly the rows that were on in
+# the backup go back on (`reactivate_sql`), for the result to go live with.
 SCHEDULES = ("ir_cron", "ir_mail_server", "fetchmail_server")
 SCHEDULES_OFF_SQL = """\
 UPDATE ir_mail_server SET active = false WHERE active;
@@ -72,14 +69,6 @@ def reactivate_sql(active: dict, tables: list[str]) -> str:
             )
     return "\n".join(out)
 
-
-NEUTRALIZE_SQL = (
-    SCHEDULES_OFF_SQL
-    + """\
-INSERT INTO ir_config_parameter (key, value) VALUES ('database.is_neutralized', 'true')
-  ON CONFLICT (key) DO UPDATE SET value = 'true';
-"""
-)
 
 NEUTRALIZE_ARGS = ["--smtp=127.0.0.1", "--smtp-port=9"]
 

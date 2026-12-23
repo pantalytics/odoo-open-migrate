@@ -89,7 +89,10 @@ OpenUpgrade 20 (paused). U8 works because the factory has its own MCP.
 4. **Compare**: old against new (section 5).
 5. **Pack**: the new zip and the report, to the links.
 
-`mode=test` neutralizes (no mail, no crons) and is free to repeat (U3).
+Every run ends in two zips of the same database, and the person chooses at the
+end (API.md "Test copy or go live"): a test copy, on which Odoo's own
+`neutralize` ran (no mail, no crons, no payments, no webhooks; U3), and one to
+go live with. In the platform's own door (section on the worker API),
 `mode=production` replays the recipe of a passed test without the agent;
 if it needs the agent, it is not a production run (U4).
 
@@ -222,7 +225,7 @@ The tool screen for this step only appears when there are such modules.
 | Our own steps after OpenUpgrade | listed in deviations.md, offered upstream | a general mistake is fixed once, not per job |
 | What the agent may change | only the job's recipe | never OpenUpgrade, Odoo or the source zip |
 | Data | stays in the job; only ids, model names and counts in logs and analytics | customer data never leaves the job |
-| Mail | test runs neutralized, always | a copy of a live Odoo must not send |
+| Mail | a test copy is what you get unless you choose to go live | a copy of a live Odoo must not send |
 | Not in v1 | 20, Apps store fetching, copy-across route | later, on demand |
 
 ## 5. Quality test: when is a zip good

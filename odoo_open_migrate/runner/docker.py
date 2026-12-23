@@ -17,17 +17,19 @@ filter into `psql` in psql's restricted mode, as the database's owner
 mail servers off in `ref` before `work` is copied from it, with the rows
 that were on kept in `active_before.json` for `reactivate`.
 
-1. neutralize, when asked (fixes.py says what that does);
-2. the part of our own steps that must run before OpenUpgrade (deviations/), then
+1. the part of our own steps that must run before OpenUpgrade (deviations/), then
    the approved pre fixes, in the order given (fixes.py says how each kind runs);
-3. OpenUpgrade: the spike's command line (docs/spikes/l10n_nl.md) on the
+2. OpenUpgrade: the spike's command line (docs/spikes/l10n_nl.md) on the
    target series' image, with OpenUpgrade at the commit pinned in
    `data/<from>-<to>.json`, openupgradelib at a pinned commit, and the
    `addons` folders after Odoo's own on the addons path; for a target OpenUpgrade has
    no scripts for yet, ours laid over it (ownscripts.py);
-4. our own standard steps for this hop (deviations/), minus those the recipe skips;
-   then the approved post fixes, in the order given: the recipe has the last word;
-5. neutralize again, when asked: the update can switch a cron back on.
+3. our own standard steps for this hop (deviations/), minus those the recipe skips;
+   then the approved post fixes, in the order given: the recipe has the last word.
+
+No step marks the database a test copy: what is on stays as the restore left it, and Odoo runs
+without a cron thread, a mail server or a network. The two results are made at the end
+(packing.py).
 
 The first step that fails ends the hop: `ok=False` and the log around its
 first error. Images, checkouts and the database server are not steps: when
@@ -42,7 +44,6 @@ Every step has a deadline. A fix's SQL has `statement_timeout`
 hop fails with an `ERROR oom:` line in its log, like any failed step.
 """
 
-import errno
 import json
 import secrets
 import subprocess
@@ -55,16 +56,15 @@ from ..recipe import Fix
 from . import HopResult, RunError, dumpguard, fixes, logtail, ownscripts, readonly, streams
 from .community import CommunitySteps
 from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
+from .packing import ACTIVE_BEFORE, DUMP_TIMEOUT, Packing  # noqa: F401
 
 QUERY_TIMEOUT_MS = 60_000  # the agent's and the MCP's queries
 FIX_TIMEOUT_MS = 2 * 3600 * 1000  # one SQL fix, or neutralizing
 RESTORE_TIMEOUT = 8 * 3600  # dump.sql into psql, the filestore in
-DUMP_TIMEOUT = 8 * 3600  # pg_dump into the zip, the filestore out
 WORK_IS_REF = ".oom-work-is-ref"  # in the job folder: `work` is a plain copy of `ref`
-ACTIVE_BEFORE = "active_before.json"  # in the job folder: what was on in the backup
 
 
-class DockerRunner(CommunitySteps, DockerBase):
+class DockerRunner(CommunitySteps, Packing, DockerBase):
     def restore(self, job_dir: Path, backup_zip: Path) -> None:
         job_dir = Path(job_dir)
         try:
@@ -118,30 +118,6 @@ class DockerRunner(CommunitySteps, DockerBase):
         self.copy_db(job_dir, "ref", "work", reason="restore_failed")
         _work_is_ref(job_dir, True)
 
-    def _tables(self, job_dir: Path, db: str) -> list[str]:
-        names = ", ".join(f"'{t}'" for t in fixes.SCHEDULES)
-        sql = f"SELECT relname FROM pg_class WHERE relname IN ({names}) AND relkind = 'r'"
-        return self.owner_psql(job_dir, db, sql, reason="restore_failed").split()
-
-    def _schedules_off(self, job_dir: Path) -> None:
-        """Crons and mail servers off in `ref`; the rows that were on kept in the job folder."""
-        tables = self._tables(job_dir, "ref")
-        active = self.owner_psql(job_dir, "ref", fixes.active_sql(tables), reason="restore_failed")
-        (Path(job_dir) / ACTIVE_BEFORE).write_text(active.strip() or "{}")
-        self.owner_psql(job_dir, "ref", fixes.SCHEDULES_OFF_SQL, reason="restore_failed")
-
-    def reactivate(self, job_dir: Path) -> dict[str, int]:
-        """Switch back on in `work` what was on in the backup; how many rows per table."""
-        path = Path(job_dir) / ACTIVE_BEFORE
-        if not path.exists():  # a job restored before the switch-off: nothing was switched off
-            return {}
-        active = json.loads(path.read_text())
-        tables = self._tables(job_dir, "work")
-        sql = fixes.reactivate_sql(active, tables)
-        if sql:
-            self.owner_psql(job_dir, "work", sql, reason="pack_failed")
-        return {t: len(active.get(t, [])) for t in fixes.SCHEDULES if t in tables}
-
     def snapshot(self, job_dir: Path, n: int) -> None:
         if int(n) == 0 and _work_is_ref(job_dir):
             return  # rollback(0) copies ref
@@ -166,7 +142,6 @@ class DockerRunner(CommunitySteps, DockerBase):
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
         addons: list[Path],
-        neutralize: bool,
     ) -> HopResult:
         job_dir = Path(job_dir)
         source, target = hop
@@ -180,8 +155,6 @@ class DockerRunner(CommunitySteps, DockerBase):
         _work_is_ref(job_dir, False)
         log = _log(job_dir, f"{source}-{target}.log")
         steps = []
-        if neutralize:
-            steps.append(("neutralize", lambda fh: self._sql(job_dir, fixes.NEUTRALIZE_SQL, fh)))
         skipped = {f.body.strip() for f in [*fixes_pre, *fixes_post] if f.kind == "skip"}
         ours = [d for d in deviations.for_hop(f"{source} to {target}") if d.name not in skipped]
         for own in ours:
@@ -192,7 +165,7 @@ class DockerRunner(CommunitySteps, DockerBase):
         steps.append(
             (
                 "openupgrade",
-                lambda fh: self._upgrade(job_dir, new, ou, oulib, scripts, addons, neutralize, fh),
+                lambda fh: self._upgrade(job_dir, new, ou, oulib, scripts, addons, fh),
             )
         )
         for own in ours:
@@ -200,10 +173,6 @@ class DockerRunner(CommunitySteps, DockerBase):
                 steps.append((f"own step {own.name}", self._own(job_dir, sql)))
         for fix in fixes_post:
             steps.append((f"post fix {fix.id} ({fix.kind})", self._fix(job_dir, fix, new, addons)))
-        if neutralize:
-            steps.append(
-                ("neutralize again", lambda fh: self._sql(job_dir, fixes.NEUTRALIZE_SQL, fh))
-            )
         return self.run_steps(job_dir, log, steps)
 
     def changed(self, job_dir: Path) -> None:
@@ -251,51 +220,6 @@ class DockerRunner(CommunitySteps, DockerBase):
         except json.JSONDecodeError:
             raise RunError("query_failed", "the query's answer was not one JSON value") from None
 
-    def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
-        job_dir, out_zip = Path(job_dir), Path(out_zip)
-        db = self.names(job_dir)["db"]
-        base = self.owner_psql(
-            job_dir,
-            "work",
-            "SELECT latest_version FROM ir_module_module WHERE name = 'base'",
-            reason="pack_failed",
-        ).strip()
-        if not base.startswith(f"{version}."):
-            raise RunError("pack_failed", f"work is on {base or 'no version'}, not {version}")
-        manifest = self.manifest(job_dir, version)
-        tmp = out_zip.with_name(out_zip.name + ".tmp")
-        log = _log(job_dir, "pack.log")
-        try:
-            with (
-                zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf,
-                log.open("w") as fh,
-            ):
-                started = time.monotonic()
-                dump = ["docker", "exec", "--user", "postgres", db, "pg_dump", "-U", OWNER]
-                dump += ["--no-owner", "work"]
-                if streams.dump_into(dump, zf, "dump.sql", fh, DUMP_TIMEOUT) != 0:
-                    raise RunError("pack_failed", "pg_dump failed, see pack.log")
-                cp = streams.popen(
-                    ["docker", "cp", f"{db}:{FILESTORE}/work", "-"],
-                    stdout=subprocess.PIPE,
-                    stderr=fh,
-                )
-                left = max(60.0, DUMP_TIMEOUT - (time.monotonic() - started))
-                with streams.bounded(cp, left, "pack_failed", "the filestore"):
-                    streams.untar_filestore(cp.stdout, zf)
-                    rc = streams.wait(cp, left)
-                if rc != 0:
-                    raise RunError(
-                        "pack_failed", "the filestore could not be copied out, see pack.log"
-                    )
-                zf.writestr("manifest.json", json.dumps(manifest, indent=4))
-        except BaseException as exc:
-            tmp.unlink(missing_ok=True)
-            if getattr(exc, "errno", None) == errno.ENOSPC:  # the end of the zip
-                raise RunError(*streams.NO_DISK) from None
-            raise
-        tmp.replace(out_zip)
-
     def cleanup(self, job_dir: Path) -> None:
         n = self.names(job_dir)
         self.check_docker()
@@ -309,40 +233,6 @@ class DockerRunner(CommunitySteps, DockerBase):
         self.docker("network", "rm", n["net"], check=False)
 
     # -- beyond the protocol --------------------------------------------------
-
-    def manifest(self, job_dir: Path, version: str) -> dict:
-        """manifest.json as Odoo's `dump_db_manifest` (odoo/service/db.py) writes it, for `work`."""
-        script = (
-            "import json, odoo.release as r; print(json.dumps({'version': r.version, "
-            "'version_info': list(r.version_info), 'major_version': r.major_version}))"
-        )
-        image = self.image(f"odoo:{version}")
-        out = self.docker(
-            *("run", "--rm", "--network", "none", *self.isolated()),
-            *("--entrypoint", "python3", image, "-c", script),
-            reason="pack_failed",
-        )
-        release = json.loads(out.stdout.strip().splitlines()[-1])
-        server = int(
-            self.owner_psql(job_dir, "work", "SHOW server_version_num", reason="pack_failed")
-        )
-        modules = self.owner_psql(
-            job_dir,
-            "work",
-            "SELECT coalesce(json_object_agg(name, latest_version), '{}') "
-            "FROM ir_module_module WHERE state = 'installed'",
-            reason="pack_failed",
-        )
-        major, minor = divmod(server / 100, 100)  # Odoo's own sum: 160009 gives "16.0"
-        return {
-            "odoo_dump": "1",
-            "db_name": "work",
-            "version": release["version"],
-            "version_info": release["version_info"],
-            "major_version": release["major_version"],
-            "pg_version": f"{int(major)}.{int(minor)}",
-            "modules": json.loads(modules),
-        }
 
     def make_demo(self, job_dir: Path, series: str, modules: list[str], script: str = "") -> None:
         """A fresh `work` database with Odoo's demo data, for the test set.
@@ -440,7 +330,7 @@ class DockerRunner(CommunitySteps, DockerBase):
             return False
         return True
 
-    def _upgrade(self, job_dir, image, ou, oulib, scripts, addons, neutralize, fh) -> bool:
+    def _upgrade(self, job_dir, image, ou, oulib, scripts, addons, fh) -> bool:
         args = [*self.db_args(job_dir), "--stop-after-init", "--no-http"]
         args += [
             f"--addons-path={_paths(addons, '/ou')}",
@@ -448,9 +338,8 @@ class DockerRunner(CommunitySteps, DockerBase):
             "--update=all",
             "--load=base,web,openupgrade_framework",
             "--log-level=info",
+            *fixes.NEUTRALIZE_ARGS,
         ]
-        if neutralize:
-            args += fixes.NEUTRALIZE_ARGS
         mounts = ("-v", f"{ou}:/ou:ro", "-v", f"{oulib}:/oulib:ro", "-e", "PYTHONPATH=/oulib")
         if scripts:
             mounts += ("-v", f"{scripts}:/own:ro")

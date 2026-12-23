@@ -76,7 +76,6 @@ class CommunitySteps:
         modules: list[str],
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
-        neutralize: bool,
     ) -> HopResult:
         """Take Enterprise's `modules` off `work`, on `source`, the series it is on."""
         job_dir, image = Path(job_dir), self.image(f"odoo:{source}")
@@ -88,7 +87,7 @@ class CommunitySteps:
             ("Enterprise's screens and rights", self._shell(job_dir, image, [], "strip_records")),
         ]
         todo += self._fixes(job_dir, fixes_post, image, [], "post")
-        return self._wrapped(job_dir, logtail.STRIP_LOG, todo, neutralize)
+        return self._wrapped(job_dir, logtail.STRIP_LOG, todo)
 
     def open_apps(
         self,
@@ -100,7 +99,6 @@ class CommunitySteps:
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
         addons: list[Path],
-        neutralize: bool,
         update: bool,
     ) -> HopResult:
         """Install the open apps on `work` and put Enterprise's data in them.
@@ -149,7 +147,7 @@ class CommunitySteps:
             todo.append((f"load {name}", self._shell(job_dir, image, paths, text=text, m=mounts)))
         todo.append(("settle", self._shell(job_dir, image, paths, "settle", m=mounts)))
         todo += self._fixes(job_dir, fixes_post, image, paths, "post")
-        result = self._wrapped(job_dir, "open-apps.log", todo, neutralize)
+        result = self._wrapped(job_dir, "open-apps.log", todo)
         if result.ok:
             self._keep_settled(job_dir, result.log, modules, packages)
         return result
@@ -161,7 +159,6 @@ class CommunitySteps:
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
         addons: list[Path],
-        neutralize: bool,
     ) -> HopResult:
         """Load `work`, on `target` already, once with Odoo and the code of its apps.
 
@@ -185,7 +182,7 @@ class CommunitySteps:
             ("every app is installed", self._all_in(job_dir, given)),
         ]
         todo += self._fixes(job_dir, fixes_post, image, addons, "post")
-        return self._wrapped(job_dir, logtail.SAME_LOG, todo, neutralize)
+        return self._wrapped(job_dir, logtail.SAME_LOG, todo)
 
     def settled(self, job_dir: Path) -> dict:
         path = Path(job_dir) / SETTLED
@@ -193,11 +190,10 @@ class CommunitySteps:
 
     # -- parts -------------------------------------------------------------------
 
-    def _wrapped(self, job_dir, name, todo, neutralize) -> HopResult:
-        off = ("neutralize", self._own(job_dir, fixes.NEUTRALIZE_SQL))
+    def _wrapped(self, job_dir, name, todo) -> HopResult:
         folder = Path(job_dir) / "logs"
         folder.mkdir(parents=True, exist_ok=True)
-        return self.run_steps(job_dir, folder / name, [off, *todo, off] if neutralize else [*todo])
+        return self.run_steps(job_dir, folder / name, todo)
 
     def _fixes(self, job_dir, todo, image, addons, when) -> list[tuple[str, Callable]]:
         return [

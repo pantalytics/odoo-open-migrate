@@ -18,7 +18,7 @@ from . import backup_dump
 from .backup_dump import STUDIO
 from .community import plan as plan_mod
 from .community import steps
-from .job import App, Job, PipelineError, is_file
+from .job import FINISHED, App, Job, PipelineError, is_file
 from .modules import community_modules
 from .runner import HopResult
 from .sources import MANIFEST, code_dir, read_manifest
@@ -85,15 +85,15 @@ class EnterpriseSteps:
 
     def _community_step(self, job: Job, label: str, recipe, addons: list[Path]) -> HopResult:
         fixes = (recipe.for_hop(label, "pre"), recipe.for_hop(label, "post"))
-        job_dir, test = self.job_dir(job.id), job.mode == "test"
+        job_dir = self.job_dir(job.id)
         if label == steps.SAME_VERSION:
-            return self.runner.same_version(job_dir, job.target, *fixes, addons, test)
+            return self.runner.same_version(job_dir, job.target, *fixes, addons)
         if label == steps.STRIP:
             modules = self.enterprise_modules(job)
-            return self.runner.strip(job_dir, job.source, modules, *fixes, test)
+            return self.runner.strip(job_dir, job.source, modules, *fixes)
         plan = plan_mod.plan(self.enterprise_modules(job))
         return self.runner.open_apps(
-            *(job_dir, job.target, plan.install, plan.repos, plan.loads, *fixes, addons, test),
+            *(job_dir, job.target, plan.install, plan.repos, plan.loads, *fixes, addons),
             update=not steps.versions(job.hops),
         )
 
@@ -110,7 +110,7 @@ class EnterpriseSteps:
 
     def left_behind(self, job_id: str) -> Path:
         """The zip with what did not come along (CSV files, documents, views)."""
-        self._job(job_id, "done")
+        self._job(job_id, *FINISHED)
         path = self.job_dir(job_id) / "left_behind.zip"
         if not is_file(path):
             raise PipelineError("no_left_behind", "This job has nothing that stayed behind.", 404)
