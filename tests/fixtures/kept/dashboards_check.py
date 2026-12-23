@@ -24,7 +24,7 @@ of_odoo, edited = Dashboard.browse(902), Dashboard.search([("name", "=", "Stock 
 assert cells(of_odoo) == {**start, "A1": "of Odoo"}, "Odoo's own stays"
 assert len(edited) == 1 and edited.can_edit and edited.group_ids == of_odoo.group_ids
 assert cells(edited) == {**start, "A1": "of Odoo", "B1": "changed"}
-assert Dashboard.search_count([("dashboard_group_id", "=", 901)]) == 6
+assert Dashboard.search_count([("dashboard_group_id", "=", 901)]) == 8
 assert cells(Dashboard.browse(903)) == {**start, "A1": "of Odoo"}
 seen = json.loads(ours.with_user(901)._get_serialized_readonly_dashboard())
 assert seen["snapshot"]["sheets"][0]["cells"]["B3"] == "three", "a reader sees it at once"
@@ -34,6 +34,8 @@ chart = theirs.spreadsheet_raw["sheets"][0]["figures"][0]["data"]
 assert chart["dataSets"] == [{"backgroundColor": "#AA0000", "label": "Ours"}], "the look of a chart"
 assert theirs.can_edit and not theirs.group_ids and not theirs.with_user(901).has_access("read")
 assert cells(Dashboard.browse(905)) == {**start, "A1": "first", "B1": "good"}, "as far as it goes"
+assert cells(Dashboard.browse(906)) == {**start, "A1": "first"}, "as it was last saved"
+assert cells(Dashboard.browse(907)) == {**start, "A1": "first", "B1": "as always"}
 
 sheets = {
     s.name: s

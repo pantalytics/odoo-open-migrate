@@ -19,7 +19,8 @@ spreadsheet. Where it goes:
 
 Until 17.0 the folder says who may open a spreadsheet: its read groups become readers, its write
 groups contributors, and for a group that is gone the people who had it. Someone reads or changes
-only their own where the folder said so.
+only their own where the folder said so. A spreadsheet without a company is of the company of its
+folder.
 
 Changes that this version of the engine cannot make end where the first of them is; the report
 counts those spreadsheets. Not carried: comments in cells, versions with a name, thumbnails, links
@@ -32,6 +33,7 @@ import subprocess
 import tempfile
 from base64 import b64encode
 from collections import defaultdict
+from contextlib import suppress
 from pathlib import Path
 
 from odoo import Command
@@ -42,6 +44,7 @@ quiet = "tracking_disable mail_create_nosubscribe mail_create_nolog mail_notrack
 quiet += " mail_auto_subscribe_no_notify"
 env = env(context={**env.context, "active_test": False, **dict.fromkeys(quiet.split(), True)})
 cr = env.cr
+NODE, SECONDS = ("node", "--max-old-space-size=1024"), 120  # per spreadsheet
 START = "START_REVISION"  # what o-spreadsheet calls the state before the first change
 EVERYONE = env.ref("base.group_user")
 
@@ -81,6 +84,11 @@ class Revisions:
     def __init__(self):
         self.next, self.lost = defaultdict(dict), 0
         rows = kept.rows("spreadsheet_revision")
+        if rows and "revision_uuid" not in rows[0]:
+            old = len({(r.get("res_model"), r.get("res_id")) for r in rows})
+            kept.note(f"Spreadsheets whose last changes are kept as an older Odoo did: {old}. They "
+                      "are as they were last saved.")  # fmt: skip
+            rows = []
         uuid = {r["id"]: r["revision_uuid"] for r in rows}
         for row in rows:
             before = uuid.get(row.get("parent_revision_id"), START)
@@ -110,8 +118,8 @@ class Revisions:
             kept.carried("spreadsheet_revision", ids)
 
 
-# argv: the engine's files, the work, the answer. Odoo's screens are not needed to read, change
-# and write a spreadsheet: what they ask of a browser gets a stand-in that does nothing.
+# argv: the engine's files, one saved state with its changes, the answer. What Odoo's screens ask
+# of a browser gets a stand-in that does nothing: they are not needed to change a spreadsheet.
 REPLAY = r"""
 const fs = require("fs"), vm = require("vm");
 const read = (i) => JSON.parse(fs.readFileSync(process.argv[i]));
@@ -145,7 +153,7 @@ for (const [path, code] of read(2)) try { vm.runInThisContext(code, { filename: 
 const { Model, registries } = need("@odoo/o-spreadsheet");
 Object.keys(defined).filter((name) => name.startsWith("@spreadsheet")).forEach(need);
 if (registries.corePluginRegistry.contains("odooChartCorePlugin") !== true)
-    throw new Error("no engine");
+    process.exit(3);  // no engine: nothing here can be right
 for (const kind of ["coreViewsPluginRegistry", "statefulUIPluginRegistry", "featurePluginRegistry"])
     registries[kind].getKeys().forEach((key) => registries[kind].remove(key));
 function finish(data, changes) {
@@ -161,15 +169,14 @@ function finish(data, changes) {
         throw new Error("not all changes were made");
     return out;
 }
-fs.writeFileSync(process.argv[4], JSON.stringify(read(3).map(([data, changes]) => {
-    try { return [finish(data, changes), changes.length]; } catch {}
-    let good = 0, bad = changes.length, best = null;
-    while (bad - good > 1) {  // the most changes that can be made
-        const n = (good + bad) >> 1;
-        try { best = finish(data, changes.slice(0, n)); good = n; } catch { bad = n; }
-    }
-    return [best, good];
-})));
+const [data, changes] = read(3);
+let best = null, good = 0, bad = changes.length;
+try { best = finish(data, changes); good = bad; } catch {}
+while (bad - good > 1) {  // the most changes that can be made
+    const n = (good + bad) >> 1;
+    try { best = finish(data, changes.slice(0, n)); good = n; } catch { bad = n; }
+}
+fs.writeFileSync(process.argv[4], JSON.stringify([best, good]));
 process.exit(0);
 """
 
@@ -199,23 +206,28 @@ def message(before, row):
 
 def finished(work):
     """[(saved state, its changes)] to the finished spreadsheets. One whose changes cannot all
-    be made is as far as they can; the rest of its changes stays in what did not come along."""
+    be made is as far as they can; the rest of its changes stays in what did not come along.
+    Each has a process, a time and a memory of its own: one that asks for a sheet of billions of
+    rows, or breaks the engine, is as it was last saved and the next one does not notice."""
     global partly
-    todo = [i for i, (_data, changes) in enumerate(work) if changes]
     out = [data for data, _changes in work]
-    if not todo:
-        return out
     with tempfile.TemporaryDirectory() as folder:
         paths = [Path(folder, name) for name in ("replay.js", "engine", "work", "answer")]
-        messages = [[work[i][0], [message(*c) for c in work[i][1]]] for i in todo]
-        for path, text in zip(paths, (REPLAY, engine(), messages), strict=False):
-            path.write_text(text if isinstance(text, str) else json.dumps(text))
-        subprocess.run(["node", *paths], check=True, timeout=1800)
-        answer = json.loads(paths[-1].read_text())
-    for i, (data, made) in zip(todo, answer, strict=True):
-        out[i] = data or out[i]
-        partly += made < len(work[i][1])
-        kept.carried("spreadsheet_revision", [row["id"] for _before, row in work[i][1][:made]])
+        if any(changes for _data, changes in work):
+            paths[0].write_text(REPLAY)
+            paths[1].write_text(json.dumps(engine()))
+        for i, (data, changes) in enumerate(work):
+            if not changes:
+                continue
+            paths[2].write_text(json.dumps([data, [message(*c) for c in changes]]))
+            paths[3].write_text("[null, 0]")
+            with suppress(subprocess.TimeoutExpired):
+                ran = subprocess.run([*NODE, *paths], timeout=SECONDS, stderr=subprocess.DEVNULL)
+                assert ran.returncode != 3, "o-spreadsheet does not start"
+            data, made = json.loads(paths[3].read_text())
+            out[i] = data or out[i]
+            partly += made < len(changes)
+            kept.carried("spreadsheet_revision", [row["id"] for _before, row in changes[:made]])
     return out
 
 
@@ -331,6 +343,17 @@ class Access:
         used = {g for m in (self.write, self.read) for ids in (m or {}).values() for g in ids}
         self.here = kept.alive("res.groups", used) - set(self.gone)
 
+    def company(self, row):
+        """Before 18.0 the company of the folder, or of one above it, counts for what is in it."""
+        folder, seen = row, set()
+        while folder and not folder.get("company_id") and "access_internal" not in row:
+            above = folder.get("parent_folder_id" if seen else "folder_id")
+            if above in seen:
+                break
+            seen.add(above)
+            folder = self.folders.get(above)
+        return folder and folder.get("company_id")
+
     def of_folder(self, row):
         """({readers}, {editors}, [groups that read], [groups that edit])"""
         folder = self.folders.get(row.get("folder_id"))
@@ -381,7 +404,6 @@ def load_spreadsheets(table, model, rows, vals_of):
     global missing
     snapshots, made, empty = files(model, "spreadsheet_snapshot"), {}, 0
     content = files(model, "spreadsheet_binary_data")
-    companies = kept.alive("res.company", {r.get("company_id") for r in rows})
     work = []
     for row in rows:
         main = row.get("attachment_id") or content.get(row["id"])
@@ -392,11 +414,9 @@ def load_spreadsheets(table, model, rows, vals_of):
         else:
             empty += 1
     for (row, main, *_saved), data in zip(work, finished([w[2:] for w in work]), strict=True):
-        company = row.get("company_id")
         new = env["spreadsheet.spreadsheet"].create({
             "name": kept.text(row.get("name")) or "Spreadsheet",
             "active": row.get("active") is not False,
-            "company_id": company if company in companies else False,
             "spreadsheet_binary_data": encoded(data), **vals_of(row),
         })  # fmt: skip
         kept.stamp(new, [row])
@@ -429,6 +449,7 @@ def load_documents():
         folder = kept.text(names.get(row.get("folder_id")))
         return {
             **access.of(row),
+            "company_id": access.company(row),
             "spreadsheet_tag_ids": [Command.set([tag(folder)] if folder else [])],
         }
 
@@ -456,6 +477,7 @@ def load_templates():
     def vals_of(row):
         return {
             "owner_id": env.uid,
+            "company_id": row.get("company_id"),
             "reader_group_ids": [Command.set(EVERYONE.ids)],
             "spreadsheet_tag_ids": [Command.set([tag("Template")])],
         }
@@ -473,5 +495,5 @@ if revisions.lost:
     kept.note(f"Spreadsheets whose last changes do not fit the saved state: {revisions.lost}. "
               "They are as they were last saved.")  # fmt: skip
 if partly:
-    kept.note(f"Spreadsheets whose last changes could not all be made again: {partly}. They are "
-              "as they were just before the first that could not.")  # fmt: skip
+    kept.note(f"Spreadsheets whose last changes could not all be made again: {partly}. They have "
+              "the changes up to the first that could not, or are as last saved.")  # fmt: skip
