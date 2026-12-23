@@ -759,6 +759,9 @@ def fits_automation():
             "model_id": m.id,
             "state": "code",
             "code": "for r in records:\n    r.write({'comment': r.phone})",
+            ("groups_id" if "groups_id" in env["ir.actions.server"]._fields else "group_ids"): [
+                (6, 0, env.ref("base.group_system").ids)
+            ],
         }
     )
     env["mail.template"].create(

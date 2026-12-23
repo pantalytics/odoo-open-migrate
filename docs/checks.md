@@ -51,7 +51,7 @@ What is `ANY` is not seen when it is damaged. Per hop:
 | every | `res_model_id` of an activity, `model_id` of a server action and of an access right (numbers given out again; the model's name is compared), a file's place, size and type (check 5 has its content) |
 | 16.0 to 17.0 | private contacts (17.0 has none; their details are hidden, check 7 says whose), the order of price lists (numbered again), the name of a cron (follows its action) |
 | 17.0 to 18.0 | an applicant's phone (one number is left: named), the progress of a task (a part of 1, was of 100), the name of a vehicle and of an analytic plan with its parents, the quantity a reordering rule proposes |
-| 18.0 to 19.0 | VAT boxes on journal items and taxes ([tax_tags_19](spikes/tax_tags_19.md) measures those), the chance to win a lead, who made a candidate, the unit on an expense, paths of categories |
+| 18.0 to 19.0 | VAT boxes on journal items and taxes ([tax_tags_19](spikes/tax_tags_19.md) measures those), the chance to win a lead, who made a candidate, the unit on an expense, paths of categories, the usual stock account of new product categories where nobody chose one |
 
 Models of the program itself (`ir.model*`, `ir.module*`, message subtypes) are not compared.
 

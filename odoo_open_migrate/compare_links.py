@@ -14,6 +14,7 @@ from . import compare_known as known
 from .compare_sql import check, few
 from .compare_types import text_sql
 
+SAME_LINK = ("ttype", "link", "a", "b")
 BUCKET = 20_000
 SMALL = 50_000  # links read at once
 WINDOW = 200_000  # ids of one model whose values per company are read at a time
@@ -37,6 +38,8 @@ def links(values) -> tuple[list[str], int]:
                     if n in work.fields[now]
                 ),
                 None,
+            ) or next(  # another name for the field, the same table
+                (n for n in work.fields[now].values() if all(n[k] == f[k] for k in SAME_LINK)), None
             )
             if (
                 (f["link"], "") in values.known.allow

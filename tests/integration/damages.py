@@ -146,6 +146,7 @@ DAMAGES: dict[str, tuple[int, str]] = {
     "event registrations": (13, "UPDATE event_registration SET state = 'cancel'"),
     "saved filters": (13, "UPDATE ir_filters SET domain = '[]'"),
     "automation switched off": (13, "UPDATE base_automation SET active = false"),
+    "a server action open to everybody": (13, "DELETE FROM ir_act_server_group_rel"),
     "own server action": (
         13, "UPDATE ir_act_server t SET code = 'pass' WHERE " + OWN.format("ir.actions.server", "t")),
     "mailing lists": (13, "UPDATE mailing_subscription SET opt_out = true"),

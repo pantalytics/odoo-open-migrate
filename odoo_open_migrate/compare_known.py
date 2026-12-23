@@ -253,7 +253,15 @@ HOPS: dict[str, Known] = {
         },
     ),
     "18.0 to 19.0": Known(
+        # The account new product categories value stock on, taken from the chart of accounts and
+        # never set by a person: the chart of 19.0 has another one.
+        leave_out={
+            "ir_default": "coalesce(t.write_uid, 1) = 1 AND EXISTS (SELECT 1 "
+            "FROM ir_model_fields f WHERE f.id = t.field_id "
+            "AND f.name = 'property_stock_valuation_account_id')"
+        },
         allow={
+            ("ir_default", "json_value"): one_of({'"manual_periodic"': '"periodic"'}),
             # The boxes of the VAT return: "+1a" and "-1a" are one tag "1a" now. Whether each
             # line kept its box and its sign is measured in docs/spikes/tax_tags_19.md.
             ("account_account_tag", "active"): one_of({"t": ""}),
