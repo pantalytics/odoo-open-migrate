@@ -19,6 +19,7 @@ import zipfile
 from dataclasses import dataclass
 
 from .backup import _MODULE, _ZIP_ERRORS, MAX_MODULES, Refused
+from .community import coverage
 
 # The longest line of the module table we hold in memory; a longer one is
 # refused as `dump_unreadable`, never cut.
@@ -173,6 +174,13 @@ def _block(lines, columns: list[str], called: str) -> dict[str, str | None]:
     raise Refused("dump_unreadable", f"{called} has a dump.sql that ends inside the module table")
 
 
+# Community's own modules whose manifest says OEEL-1 (in Odoo's images for 16.0 and 17.0;
+# 18.0 and 19.0 have none, looked at 2026-12-23).
+STUDIO = "studio_customization"
+ODOO = re.compile(r"^\s*odoo(\s+s\.?\s?a\.?)?\s*$", re.I)  # not "Odoo Community Association"
+MISLABELLED = {"account_payment_term", "l10n_it_edi_website_sale"}
+
+
 @dataclass(frozen=True)
 class Enterprise:
     """Odoo's Enterprise modules a backup has installed, and who else leans on them."""
@@ -209,10 +217,16 @@ def _table(lines, name: str, needed: tuple[str, ...]):
     raise Refused("dump_unreadable", f"dump.sql has no complete table {name}")
 
 
-def enterprise(path) -> Enterprise:
-    """Which installed modules are Odoo Enterprise's, by what the database itself says: the
-    license OEEL-1 and Odoo as author. A vendor's
-    module that calls itself OEEL-1 is an app like any other.
+def enterprise(path, community: set[str] | None = None) -> Enterprise:
+    """Which installed modules are Odoo Enterprise's, by what the database itself says.
+
+    - The license OEEL-1, with Odoo among the authors or a name in our table of Enterprise's
+      modules: Odoo ships modules partners wrote too. A vendor's module that calls itself
+      OEEL-1 is an app like any other.
+    - Any other license, by Odoo alone and not in `community`, the names of Odoo's own
+      Community modules on this version: a few carry LGPL-3 and ship with Enterprise only.
+      Themes are not in that list and are no part of Enterprise.
+    - Never Studio's own "module": it holds what the customer made.
 
     pg_dump writes the tables in name order, so one pass reads both.
     """
@@ -229,7 +243,11 @@ def enterprise(path) -> Enterprise:
         raise Refused(
             "bad_module_name", "dump.sql lists a module name that is not an Odoo module name"
         )
-    ours = {name for _, name, _, license_, author in rows if _enterprise(license_, author)}
+    ours = {
+        name
+        for _, name, _, license_, author in rows
+        if _enterprise(name, license_, author or "", community)
+    }
     needs: dict[str, set[str]] = {}
     for module_id, needed in depends:
         module = names.get(module_id)
@@ -238,8 +256,15 @@ def enterprise(path) -> Enterprise:
     return Enterprise(sorted(ours), {m: sorted(n) for m, n in sorted(needs.items())})
 
 
-def _enterprise(license_: str | None, author: str | None) -> bool:
-    return license_ == "OEEL-1" and bool(re.match(r"\s*odoo\b", author or "", re.I))
+def _enterprise(name: str, license_: str | None, author: str, community) -> bool:
+    if name == STUDIO or name in MISLABELLED:
+        return False
+    if license_ == "OEEL-1":
+        named = re.search(r"\bodoo\b(?!\s+community)", author, re.I)
+        return bool(named) or coverage.app_key(name) is not None
+    if community is None or name in community or name.startswith("theme_"):
+        return False
+    return bool(ODOO.match(author))
 
 
 class _Prefixed:

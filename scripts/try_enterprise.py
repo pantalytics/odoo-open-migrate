@@ -9,11 +9,13 @@ without, the data of the stand-ins goes to the zip of what stayed behind. The fo
 """
 
 import argparse
+import io
 import json
 import re
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,10 +66,27 @@ def make(runner: DockerRunner, folder: Path, series: str) -> Path:
     return out
 
 
+def lean_app() -> bytes:
+    """New code for the customer's app that works without Enterprise: its field on the contact."""
+    files = {
+        "__manifest__.py": '{"name": "Support note", "version": "19.0.1.0.0", '
+        '"license": "LGPL-3", "depends": ["contacts"]}',
+        "__init__.py": "from . import models",
+        "models.py": "from odoo import fields, models\n\n\nclass Partner(models.Model):\n"
+        '    _inherit = "res.partner"\n\n    support_note = fields.Char()\n',
+    }
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, text in files.items():
+            z.writestr(f"x_ticket_quote/{name}", text)
+    return out.getvalue()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("series")
     ap.add_argument("--open-apps", action="store_true")
+    ap.add_argument("--keep-app", action="store_true", help="the customer's app gets new code")
     ap.add_argument("--work", type=Path, default=None)
     ap.add_argument("--zip", type=Path, default=None, help="use this backup, make none")
     a = ap.parse_args()
@@ -86,7 +105,10 @@ def main() -> int:
     job = pipeline.set_target(job.id, "19.0")
     print("steps:", job.hops, "apps:", [(x.module, x.state, x.detail) for x in job.apps])
     for app in job.apps:  # the customer's own app leans on Enterprise: left out
-        job = pipeline.add_code(job.id, app.module, leave_out=True)
+        if a.keep_app:
+            job = pipeline.add_code(job.id, app.module, zip_data=lean_app())
+        else:
+            job = pipeline.add_code(job.id, app.module, leave_out=True)
     while pipeline.view(job.id)["checking"]:
         time.sleep(1)
     pipeline.start(job.id)

@@ -234,6 +234,7 @@ def test_a_handover_gives_exactly_that_jobs_result(client, pipeline, bob):
         "version": "19.0",
         "edition": "community",
         "apps": [{"module": "web_responsive", "kind": "oca", "version": "19.0", "source": "oca"}],
+        "enterprise": [],
         "python": [],
         "left_behind": None,
         "expires_at": "",

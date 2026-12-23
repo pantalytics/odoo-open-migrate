@@ -14,6 +14,8 @@ class Cmp:
         self.ids, self.answers = {"ref": ref, "work": work}, answers or {}
         self.work_tables, self.asked = set(tables), []
 
+    enterprise = ()
+
     def tables(self, db):
         return self.work_tables if db == "work" else set()
 

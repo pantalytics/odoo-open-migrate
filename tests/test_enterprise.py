@@ -14,6 +14,7 @@ from odoo_open_migrate.backup import Refused
 from odoo_open_migrate.community import code, plan, steps
 from odoo_open_migrate.community.coverage import App, table
 from odoo_open_migrate.compare import Compare
+from odoo_open_migrate.compare_enterprise import went_along
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline, PipelineError
 from odoo_open_migrate.runner import RunError
@@ -28,6 +29,7 @@ MODULES = (
     (4, "sign", "uninstalled", "OEEL-1", "Odoo S.A."),
     (5, "x_quote", "installed", "LGPL-3", "Acme"),
     (6, "vendor_app", "installed", "OEEL-1", "A vendor"),
+    (8, "account_payment_term", "installed", "OEEL-1", "Odoo S.A."),  # Community's own
     (7, "studio_customization", "installed", "LGPL-3", "Odoo"),
 )
 NEEDS = ((3, "web_enterprise"), (5, "helpdesk"), (6, "base"), (5, "base"))
@@ -223,3 +225,38 @@ def test_what_hangs_on_enterprises_models_is_not_counted(tmp_path):
     assert "NOT IN ('helpdesk.mgmt.ticket')" in cmp.on_both("work", "res_model")
     assert "IN ('helpdesk')" in Runner.seen[0][1] and "IN ('pan_helpdesk')" in Runner.seen[1][1]
     assert Compare(Runner(), tmp_path).on_both("ref", "res_model") == ""
+
+
+@pytest.mark.parametrize(
+    "name, license_, author, theirs",
+    [
+        ("equity", "LGPL-3", "Odoo S.A.", True),  # by Odoo, in no Community: ships with it only
+        ("account", "LGPL-3", "Odoo S.A.", False),
+        ("theme_x", "LGPL-3", "Odoo S.A.", False),  # its code is just not in the image
+        ("web_responsive", "LGPL-3", "Odoo Community Association (OCA)", False),
+        ("some_app", "OEEL-1", "Somebody / Odoo", True),
+        ("helpdesk", "OEEL-1", "A partner", True),  # in our table of Enterprise's modules
+        ("acme_app", "OEEL-1", "Acme", False),
+        ("studio_customization", "OEEL-1", "Odoo S.A.", False),
+        ("account_payment_term", "OEEL-1", "Odoo S.A.", False),
+    ],
+)
+def test_which_module_is_enterprises(name, license_, author, theirs):
+    assert backup_dump._enterprise(name, license_, author, {"base", "account"}) is theirs
+
+
+def test_rows_that_stood_on_enterprise_went_with_it(tmp_path):
+    class Runner:
+        def query(self, job_dir, db, sql, limit, timeout_ms):
+            if "bool_and" in sql:
+                return [{"model": "helpdesk.ticket"}] if db == "ref" else []
+            assert "t.id IN (7, 9)" in sql and "m.model IN ('helpdesk.ticket')" in sql
+            return [{"id": 7}]
+
+        def settled(self, job_dir):
+            return {}
+
+    c = Compare(Runner(), tmp_path, ["helpdesk"])
+    assert went_along(c, "mail.alias", {7, 9}) == {7}
+    assert went_along(c, "res.partner", {7, 9}) == set()
+    assert went_along(Compare(Runner(), tmp_path), "mail.alias", {7, 9}) == set()

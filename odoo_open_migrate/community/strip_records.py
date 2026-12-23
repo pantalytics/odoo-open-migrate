@@ -3,7 +3,11 @@
 # too. A record of any other kind (a product, a tag, a stage) is the customer's by now: kept.
 import logging as _logging
 
+# The list was measured on a filled Enterprise 19.0 (docs/spikes/enterprise_to_community.md).
 ONLY_ODOOS = (
+    "account.payment.method", "account.report", "barcode.rule", "iap.service",
+    "mail.activity.type", "onboarding.onboarding", "payment.method", "payment.provider",
+    "website.configurator.feature", "website.menu", "website.snippet.filter",
     "ir.actions.", "ir.asset", "ir.cron", "ir.default", "ir.embedded.actions", "ir.model.access",
     "ir.module.category", "ir.rule", "ir.ui.menu", "ir.ui.view", "base.automation", "digest.tip",
     "mail.message.subtype", "mail.template", "report.layout", "report.paperformat", "res.groups",

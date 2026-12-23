@@ -140,9 +140,13 @@ class Compare:
                 names = ", ".join(repr(m) for m in sorted(modules) if _NAME.match(m)) or "''"
                 rows = self.q(
                     d,
+                    "WITH RECURSIVE l AS (SELECT name FROM ir_module_module "
+                    f"WHERE name IN ({names}) UNION SELECT m.name FROM l "
+                    "JOIN ir_module_module_dependency d ON d.name = l.name "
+                    "JOIN ir_module_module m ON m.id = d.module_id AND m.state = 'installed') "
                     "SELECT m.model FROM ir_model m JOIN ir_model_data x "
                     "ON x.model = 'ir.model' AND x.res_id = m.id "
-                    f"GROUP BY m.model HAVING bool_and(x.module IN ({names}))",
+                    "GROUP BY m.model HAVING bool_and(x.module IN (SELECT name FROM l))",
                 )
                 self._one_side[d] = {r["model"] for r in rows if _MODEL.match(r["model"])}
         return self._one_side[db]

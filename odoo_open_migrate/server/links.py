@@ -138,6 +138,7 @@ class Links:
             "sha256": job.report.get("result", {}).get("sha256"),
             "version": job.target,
             "edition": COMMUNITY,
+            "enterprise": self.pipeline.enterprise_modules(job),
             "apps": [
                 {"module": a.module, "kind": a.kind, "version": a.version, "source": a.source}
                 for a in job.apps

@@ -77,6 +77,11 @@ def _is_odoo(module: str, hops: list[Hop]) -> bool:
     return any(step.module in hop.rows for step, hop in zip(verdict.steps, hops, strict=True))
 
 
+def community_modules(series: str) -> set[str]:
+    """The names of Odoo's own Community modules on `series`, from OpenUpgrade's list."""
+    return {name for name, row in load_hop(_major(series)).rows.items() if not row.new}
+
+
 def app_name(module: str, hops: list[Hop]) -> str:
     """The name `module` has as an app on the target, or "" when it is Odoo's own."""
     name = module

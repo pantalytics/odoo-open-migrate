@@ -500,6 +500,7 @@ result. It answers:
   "edition": "community",
   "apps": [{"module": "x_custom_quote", "kind": "other", "version": "19.0.1.0",
             "source": "https://github.com/o/r@19.0"}],
+  "enterprise": [],
   "python": ["pkg==1.2.3"],
   "left_behind": {"url", "filename", "size"},
   "expires_at": "<iso time>"
@@ -515,7 +516,8 @@ runs is finished. `sha256` is made when the zip is packed (`report.result`,
 `{"size", "sha256"}`); `null` for a job from before that. `apps` are the
 apps not from Odoo that are in the database: the new server needs their
 code. After an Enterprise backup the open apps are among them, `kind` `open`
-and `source` a repository at a commit; `python` is what they need installed;
+and `source` a repository at a commit; `enterprise` names the Enterprise
+modules the backup had and the result does not (`[]` for a Community backup); `python` is what they need installed;
 `left_behind` (else `null`) is a second link, to the zip with what is not in
 the result, for the person. The zip holds the whole database, so the link is a secret: fetch it,
 do not show or store it.
@@ -703,6 +705,16 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-23, Enterprise in, Community out: an Enterprise backup of 16.0 to
+  19.0 is taken (it was `enterprise_not_yet`). New: the hops `Enterprise to
+  Community` and `Community to open apps`, `report.enterprise`,
+  `report.community`, `GET /api/jobs/{id}/left-behind`, the check's path
+  `enterprise_to_community`, the reasons `needs_enterprise`,
+  `open_app_fetch_failed`, `open_app_missing` and `no_left_behind`, and in
+  the handover `enterprise`, `python`, `left_behind` and apps of kind
+  `open`; its `edition` is always `community`. The platform change that
+  follows is under "Signed links".
 
 - 2026-12-22, signed links: the MCP tools `migrate_upload_link` and
   `migrate_handover`, the routes `POST /api/jobs/{id}/handover`,

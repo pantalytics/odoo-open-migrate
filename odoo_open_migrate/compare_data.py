@@ -36,6 +36,8 @@ _NOT_ON_A_MODULES_RECORD = (
 ONLY = {
     # The boxes of the VAT return: made from the report, compared by deviations/tax_tags_19.
     "account.account.tag": "t.applicability IS DISTINCT FROM 'taxes'",
+    # A rating asked for and not given: 19.0 makes those for tasks by itself.
+    "rating.rating": "t.consumed IS TRUE",
     # Expressions on a line of a module's report: many had no xml id before 19.0.
     "account.report.expression": (
         "NOT EXISTS (SELECT 1 FROM ir_model_data rd JOIN ir_module_module rm "

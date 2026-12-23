@@ -12,13 +12,14 @@ from pathlib import Path
 
 from . import backup as backup_mod
 from . import backup_dump
+from .backup_dump import STUDIO
 from .community import plan as plan_mod
 from .community import steps
 from .job import App, Job, PipelineError
+from .modules import community_modules
 from .runner import HopResult
 from .sources import MANIFEST, code_dir, read_manifest
 
-STUDIO = "studio_customization"  # Studio's changes: a module without code, its fields stay
 NEEDS = (
     "It needs Odoo Enterprise ({needs}), and the result is Odoo Community. "
     "Add code for {target} that works without it, or leave it out of the upgrade."
@@ -34,7 +35,7 @@ class EnterpriseSteps:
         """Fill `report.enterprise`. An Enterprise build with no Enterprise app is Community.
 
         Raises `backup.Refused`."""
-        found = backup_dump.enterprise(zip_path)
+        found = backup_dump.enterprise(zip_path, community_modules(job.source))
         if found.modules:
             job.report["enterprise"] = {"modules": found.modules, "needs": found.needs}
         else:
@@ -59,9 +60,9 @@ class EnterpriseSteps:
         job.hops = steps.around(job.hops)
         needs = job.report["enterprise"]["needs"]
         for i, app in enumerate(job.apps):
-            if lean := needs.get(app.was or app.module):
-                if app.kind == "other" and app.state == "needs_code":
-                    job.apps[i].detail = NEEDS.format(needs=", ".join(lean), target=target)
+            lean = needs.get(app.was or app.module)
+            if lean and app.kind == "other" and app.state == "needs_code":
+                job.apps[i].detail = NEEDS.format(needs=", ".join(lean), target=target)
         job.report["community"] = {"apps": plan_mod.as_dicts(self.enterprise_modules(job))}
 
     def _without_enterprise(self, job: Job, app: App) -> None:

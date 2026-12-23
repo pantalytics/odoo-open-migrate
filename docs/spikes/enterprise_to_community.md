@@ -19,8 +19,8 @@ took about 30 seconds and the update after it 65 to 80.
    order invoiced and paid, a ticket, an article, a task, a Studio field with a
    value and its view.
 3. A copy of that database, on the plain `odoo:19.0` image:
-   [`enterprise_to_community.py`](enterprise_to_community.py) in `odoo shell`,
-   then `-u all`.
+   Enterprise's modules out in `odoo shell`, then `-u all`. What came of it:
+   [enterprise.md](../enterprise.md).
 4. Old against new: row counts of every model, the trial balance, every stored
    selection value against the values Community knows, every primary backend
    view rendered, and an order sold, invoiced and paid.
@@ -66,5 +66,4 @@ their counts before it starts.
 - What Enterprise rules did to the numbers: deferred entries and assets stay in
   the ledger as posted, but nothing makes the next one.
 
-No Enterprise code is in this repository, and none is needed to run the script.
-It was used only to make the test database.
+No Enterprise code is in this repository, and none is needed to convert. It was used only to make the test database.

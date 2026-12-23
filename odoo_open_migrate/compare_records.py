@@ -8,6 +8,7 @@ which are new.
 """
 
 from .compare_data import HOP_MAKES, KEPT_ASIDE, MADE_OF, MADE_WITH_PARENT, PARENTS
+from .compare_enterprise import went_along
 
 TABLES = {"ir.actions.server": "ir_act_server"}  # not named after the model
 MOST = 5000  # ids in one statement; a model with more of them stays a difference
@@ -26,8 +27,11 @@ def explain(cmp, model: str, before: int, after: int) -> str | None:
     if gone:
         aside = _kept_aside(cmp, model, gone)
         with_parent = _went_with_parent(cmp, model, gone - aside)
-        if aside | with_parent != gone:
+        along = went_along(cmp, model, gone - aside - with_parent)
+        if aside | with_parent | along != gone:
             return None
+        if along:
+            why.append(f"{len(along)} went with Enterprise")
         if aside:
             why.append(f"{len(aside)} the target has no place for, kept in {KEPT_ASIDE[model][0]}")
         if with_parent:

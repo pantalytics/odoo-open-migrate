@@ -36,10 +36,17 @@ BEGIN
 END $$;
 
 -- Who still owns what: an xml id of an installed module that stays. Studio and imports put
--- xml ids on Odoo's own models and fields too; those do not keep a model alive.
+-- xml ids on Odoo's own models and fields too; those do not keep a model alive. Neither does an
+-- app built on Enterprise, which gets one on every model it extends.
+CREATE TEMP TABLE leaning ON COMMIT DROP AS
+  WITH RECURSIVE l AS (
+    SELECT name FROM oom_enterprise.off
+    UNION SELECT m.name FROM l JOIN ir_module_module_dependency d ON d.name = l.name
+            JOIN ir_module_module m ON m.id = d.module_id AND m.state IN ('installed', 'to upgrade'))
+  SELECT name FROM l;
 CREATE TEMP TABLE stays ON COMMIT DROP AS
   SELECT name FROM ir_module_module
-   WHERE state IN ('installed', 'to upgrade') AND name NOT IN (SELECT name FROM oom_enterprise.off)
+   WHERE state IN ('installed', 'to upgrade') AND name NOT IN (SELECT name FROM leaning)
      AND name <> 'studio_customization';
 CREATE TEMP TABLE owned ON COMMIT DROP AS
   SELECT d.model, d.res_id,
@@ -286,6 +293,8 @@ DELETE FROM ir_model_data WHERE model IN (SELECT model FROM gone_models);
 DELETE FROM ir_config_parameter WHERE key LIKE 'database.%' AND key NOT IN
   ('database.uuid', 'database.secret', 'database.create_date', 'database.is_neutralized');
 
--- 6. The modules. Studio's own "module" only holds the customer's changes: they stay, it goes.
+-- 6. The modules. An app that leaned on one and gets new code would still ask for it: Odoo
+--    follows these rows before it reads the new manifest. Studio's own "module" only holds the customer's changes: they stay, it goes.
 UPDATE ir_module_module SET state = 'uninstalled', latest_version = NULL, auto_install = false
  WHERE name IN (SELECT name FROM oom_enterprise.off) OR name = 'studio_customization';
+DELETE FROM ir_module_module_dependency WHERE name IN (SELECT name FROM oom_enterprise.off);

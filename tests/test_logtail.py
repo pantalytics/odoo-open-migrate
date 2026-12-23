@@ -138,3 +138,13 @@ def test_an_app_that_waits_for_its_code_is_an_error_after_the_last_hop_only(tmp_
     )
     assert logtail.scan(log, last=False)[:2] == (0, 1)
     assert logtail.scan(log)[:2] == (1, 0)
+
+
+def test_errors_while_enterprise_is_taken_off_are_warnings_those_after_it_are_not(tmp_path):
+    log = tmp_path / "enterprise-community.log"
+    missing = "2026-01-01 1 ERROR work odoo.modules.loading: Some modules are not loaded: ['sign']"
+    out = ["=== oom: Enterprise's screens and rights", missing, "=== oom: hop done"]
+    log.write_text("\n".join(out))
+    assert logtail.scan(log)[:2] == (0, 1)
+    log.write_text("\n".join([*out, missing]))
+    assert logtail.scan(log)[:2] == (1, 1)
