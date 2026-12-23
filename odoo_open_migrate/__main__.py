@@ -20,6 +20,7 @@ from .check import TARGET, as_dict, check
 
 SENTENCES = {
     "same_version": "Already on {target}. Nothing to upgrade.",
+    "to_community": "Enterprise {source} to Community {target}.",
     "openupgrade": "Community {source} to {target} with OpenUpgrade: every module is covered.",
     "not_yet": "Community {source} to {target}: not yet. OpenUpgrade does not cover {n} module(s).",
     "odoo_upgrade_service": "Enterprise {source} to {target} through Odoo's upgrade service.",

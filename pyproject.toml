@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "odoo-open-migrate"
 version = "0.1.0"
-description = "Upgrade an Odoo backup zip to a newer Odoo version, keeping its edition."
+description = "Upgrade an Odoo backup zip to a newer Odoo version, as Odoo Community."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"

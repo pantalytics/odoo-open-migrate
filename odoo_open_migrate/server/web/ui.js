@@ -44,7 +44,7 @@ function icon(name, size = 16, cls = "", width = 2) {
 
 const major = (v) => String(v).split(".")[0];
 const odoo = (v) => `Odoo\u00a0${major(v)}`;
-const hopWords = (hop) => { const [a, b] = String(hop).split(" to "); return `Odoo\u00a0${major(a)} to\u00a0${major(b)}`; };
+const hopWords = (hop) => { const [a, b] = String(hop).split(" to "); if (a === b) return "Enterprise to Community"; return `Odoo\u00a0${major(a)} to\u00a0${major(b)}`; };
 const edition = (e) => (e === "enterprise" ? "Enterprise" : "Community");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // A sentence starts with a capital, but a file or module name is kept as it is (notes.zip, x_theme).
@@ -61,7 +61,10 @@ function started(iso) {
   if (d.toDateString() === new Date().toDateString()) return `today ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
-const journey = (j) => (j.target ? `${odoo(j.source)} to ${major(j.target)}` : `${odoo(j.source)} ${edition(j.edition)}`);
+// An Enterprise backup on the newest Odoo stays on it and becomes Community.
+const converts = (j) => Boolean(j.target) && j.edition === "enterprise" && major(j.source) === major(j.target);
+const fromTo = (j) => (converts(j) ? `${odoo(j.source)}, Enterprise to Community` : `${odoo(j.source)} to ${major(j.target)}`);
+const journey = (j) => (j.target ? fromTo(j) : `${odoo(j.source)} ${edition(j.edition)}`);
 
 function size(bytes) {
   const units = [["GB", 1e9], ["MB", 1e6], ["KB", 1e3]];

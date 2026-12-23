@@ -20,8 +20,8 @@ left out.
   use up to 12 GB. On a smaller machine set `OOM_JOB_MEMORY`, for example
   `4g`. A container that needs more than it may have is stopped, and the
   run stops with it.
-- **Community only.** An Enterprise backup is read and then refused
-  (`enterprise_not_yet`).
+- **The result is Community.** An Enterprise 19 backup becomes Community; an
+  older Enterprise one is refused (`enterprise_not_yet`).
 
 ## Start
 

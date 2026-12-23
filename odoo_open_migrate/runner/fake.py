@@ -66,6 +66,7 @@ class FakeRunner:
         fixes_post: list[Fix],
         addons: list[Path],
         neutralize: bool,
+        leaving: tuple[str, ...] = (),
     ) -> HopResult:
         label = f"{hop[0]} to {hop[1]}"
         self.calls.append(("hop", label, len(fixes_pre) + len(fixes_post)))
@@ -76,6 +77,7 @@ class FakeRunner:
         log = logs / f"{hop[0]}-{hop[1]}.log"
         fixes = [f for f in fixes_pre + fixes_post if f.hop == label]
         lines = [f"INFO odoo: upgrading {label}"]
+        lines += [f"INFO migrate: {m} out" for m in leaving]
         lines += [f"INFO migrate: fix {f.id} ({f.when} {f.kind})" for f in fixes]
         # A person's fix (an app left out) is not a fix for the failure.
         fixed = any(f.by == "agent" for f in fixes) and not self.stubborn

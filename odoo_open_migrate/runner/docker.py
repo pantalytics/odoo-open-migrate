@@ -52,6 +52,7 @@ from pathlib import Path
 from .. import backup, deviations, hops
 from ..recipe import Fix
 from . import HopResult, RunError, dumpguard, fixes, logtail, ownscripts, readonly, streams
+from .convert import ConvertSteps
 from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
 
 QUERY_TIMEOUT_MS = 60_000  # the agent's and the MCP's queries
@@ -62,7 +63,7 @@ WORK_IS_REF = ".oom-work-is-ref"  # in the job folder: `work` is a plain copy of
 ACTIVE_BEFORE = "active_before.json"  # in the job folder: what was on in the backup
 
 
-class DockerRunner(DockerBase):
+class DockerRunner(ConvertSteps, DockerBase):
     def restore(self, job_dir: Path, backup_zip: Path) -> None:
         job_dir = Path(job_dir)
         try:
@@ -165,13 +166,16 @@ class DockerRunner(DockerBase):
         fixes_post: list[Fix],
         addons: list[Path],
         neutralize: bool,
+        leaving: tuple[str, ...] = (),
     ) -> HopResult:
         job_dir = Path(job_dir)
         source, target = hop
+        convert = hops.converts(hop)
         if int(target.split(".")[0]) > hops.newest(self.trial):
             raise RunError("target_unsupported", f"{hops.label(hop)} is not switched on")
-        ou, oulib = self.openupgrade(source, target), self.openupgradelib()
-        scripts = ownscripts.place(job_dir, target, ou)
+        if not convert:
+            ou, oulib = self.openupgrade(source, target), self.openupgradelib()
+            scripts = ownscripts.place(job_dir, target, ou)
         new = self.image(f"odoo:{target}")
         old = self.image(f"odoo:{source}") if any(f.kind == "uninstall" for f in fixes_pre) else ""
         self.start(job_dir)
@@ -186,14 +190,25 @@ class DockerRunner(DockerBase):
         for own in ours:
             if sql := own.pre_sql():
                 steps.append((f"own step {own.name}, before", self._own(job_dir, sql)))
+        if convert:  # an app left out goes with Enterprise's modules, in one uninstall
+            out = [*leaving, *(f.body for f in fixes_pre if f.kind == "uninstall")]
+            fixes_pre = [f for f in fixes_pre if f.kind != "uninstall"]
         for fix in fixes_pre:
             steps.append((f"pre fix {fix.id} ({fix.kind})", self._fix(job_dir, fix, old, [])))
-        steps.append(
-            (
-                "openupgrade",
-                lambda fh: self._upgrade(job_dir, new, ou, oulib, scripts, addons, neutralize, fh),
+        if convert:
+            paths = _paths(addons)
+            steps += [
+                ("enterprise out", lambda fh: self._take_out(job_dir, new, CORE_ADDONS, out, fh)),
+                (
+                    "load as community",
+                    lambda fh: self._load_all(job_dir, new, paths, addons, neutralize, fh),
+                ),
+            ]
+        else:
+            mine = (scripts, addons, neutralize)
+            steps.append(
+                ("openupgrade", lambda fh: self._upgrade(job_dir, new, ou, oulib, *mine, fh))
             )
-        )
         for own in ours:
             if sql := own.sql():
                 steps.append((f"own step {own.name}", self._own(job_dir, sql)))

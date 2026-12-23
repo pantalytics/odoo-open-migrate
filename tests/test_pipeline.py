@@ -48,7 +48,7 @@ def test_upload_refuses_what_is_not_a_backup(make, tmp_path):
 @pytest.mark.parametrize(
     ("manifest", "reason"),
     [
-        ({"version": "18.0+e"}, "enterprise_not_yet"),
+        ({"version": "18.0+e", "major_version": "18.0"}, "enterprise_not_yet"),
         ({"version": "17.2", "major_version": "saas~17.2"}, "saas_series"),
         ({"version": "15.0", "major_version": "15.0"}, "too_old"),
         ({"version": "19.0", "major_version": "19.0"}, "same_version"),
@@ -122,7 +122,7 @@ def test_app_code_goes_to_the_last_hop_only(make, monkeypatch):
     p, given = make(), {}
     hop = p.runner.hop
 
-    def spy(job_dir, label, pre, post, addons, neutralize):
+    def spy(job_dir, label, pre, post, addons, neutralize, leaving=()):
         given[label[1]] = [path.name for path in addons]
         return hop(job_dir, label, pre, post, addons, neutralize)
 
@@ -349,7 +349,7 @@ def test_set_target_names_pypi_and_no_way_refusals(make, monkeypatch):
         p.set_target(job.id, "19.0")
     assert (exc.value.reason, exc.value.status) == ("pypi_unreachable", 503)
 
-    def no_way(*_args):
+    def no_way(*_args, **_kw):
         raise hops_mod.NoWay("too_new", "17.0 is not older than 17.0")
 
     monkeypatch.setattr(hops_mod, "plan", no_way)

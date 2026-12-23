@@ -5,7 +5,7 @@ An upgrade has layers, each with its own source and its own place to change:
 | Layer | Where its upgrade comes from | Where we change it |
 |---|---|---|
 | Odoo's own apps, Community | OCA OpenUpgrade, at a pinned commit | upstream, at OCA. Until the fix is in: a step below |
-| Odoo's own apps, Enterprise | Odoo's upgrade service. Not in v1, refused with `enterprise_not_yet` | nowhere, it is Odoo's |
+| Odoo's own apps, Enterprise | On 19.0 they leave and the database becomes Community (API.md, "Enterprise to Community"); below it refused with `enterprise_not_yet` | nowhere, it is Odoo's |
 | OCA apps | OCA's release for the target version, from PyPI. Also for a module Odoo dropped and OCA went on with, under OCA's name | upstream, at OCA |
 | Vendor and custom apps | the new code the customer points to, with its own migration scripts | by whoever owns the code; or the app is left out |
 | Configuration made in Odoo (own fields, views, automations, reports) | comes along in the database | the job's recipe |

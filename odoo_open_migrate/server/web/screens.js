@@ -136,18 +136,16 @@ function screenUpload() {
 
 function screenUploaded(j) {
   const [first, ...rest] = j.targets;
-  const other = j.edition === "enterprise" ? "Community" : "Enterprise";
+  const label = (t) => (converts({ ...j, target: t }) ? "Convert to Community" : `Upgrade to ${odoo(t)}`);
   return [
     ui.fresh ? alertBox("ok", "Backup uploaded") : null,
     h("h1", { tabindex: "-1" }, "Upgrade your Odoo"),
     h("div", { class: "stack" },
       fileRow(j.filename, appsSub(j), changeMenu(j, [])),
       checkingLine(j),
-      h("div", {}, menuButton("target", `Upgrade to ${odoo(first)}`, [
-        ...rest.map((t) => ({ label: `Upgrade to ${odoo(t)}`, run: () => pickTarget(t, true) })),
-        ...(rest.length ? ["-"] : []),
-        { label: `Switch to ${other}`, why: "Not yet", disabled: true },
-      ], { onMain: () => pickTarget(first, true) }))),
+      h("div", {}, rest.length
+        ? menuButton("target", label(first), rest.map((t) => ({ label: label(t), run: () => pickTarget(t, true) })), { onMain: () => pickTarget(first, true) })
+        : btn("target", label(first), () => pickTarget(first, true)))),
   ];
 }
 
@@ -216,13 +214,13 @@ function screenApps(j) {
   const reset = j.report.code_reset;
   const again = reset && apps.some((a) => a.state === "needs_code" && reset.modules.includes(a.module));
   return [
-    h("h1", { tabindex: "-1" }, left ? `${plural(left, "app needs", "apps need")} new code` : `Ready to upgrade to ${odoo(j.target)}`),
-    fileRow(j.filename, `${odoo(j.source)} to ${major(j.target)}`, changeMenu(j, j.targets)),
+    h("h1", { tabindex: "-1" }, left ? `${plural(left, "app needs", "apps need")} new code` : converts(j) ? "Ready to convert to Community" : `Ready to upgrade to ${odoo(j.target)}`),
+    fileRow(j.filename, fromTo(j), changeMenu(j, j.targets)),
     again ? alertBox("warn", `Your app code was for ${odoo(reset.target)}; add it again for ${odoo(j.target)}.`) : null,
     apps.length ? h("ul", { class: "rows" }, apps.map((a) => appRow(j, a))) : null,
     checkingLine(j),
     h("div", { class: "row-actions center" },
-      btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || j.checking }),
+      btn("start", converts(j) ? "Start conversion" : "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || j.checking }),
       left ? h("span", { class: "muted" }, `${plural(left, "app", "apps")} left`) : null),
   ];
 }
@@ -244,7 +242,7 @@ function screenRunning(j) {
   const [step, of] = j.step;
   const pct = (100 * (j.done_hops.length + 0.5)) / Math.max(1, of);
   return [
-    h("h1", { tabindex: "-1" }, `Upgrading to ${odoo(j.target)}`),
+    h("h1", { tabindex: "-1" }, converts(j) ? "Converting to Community" : `Upgrading to ${odoo(j.target)}`),
     h("div", { class: "progress" },
       h("div", { class: "head" }, h("span", {}, j.hop ? hopWords(j.hop) : "Checking the result"), h("span", { class: "muted" }, `Step ${step} of ${of}`)),
       progressBar(pct, `Step ${step} of ${of}`)),
@@ -331,6 +329,14 @@ function removedOn(j) {
   return h("p", { class: "muted removed-on" }, `Removed on ${at.getDate()} ${MONTHS[at.getMonth()]}.`);
 }
 
+// What only Enterprise had a place for (report.enterprise.left_behind): model and records.
+function leftBehind(j) {
+  const left = (j.report.enterprise || {}).left_behind || [];
+  if (!left.length) return null;
+  return fold("left-behind", `${plural(left.length, "Enterprise record type", "Enterprise record types")} left behind`,
+    h("ul", { class: "rows" }, left.map((m) => h("li", {}, h("span", { class: "what" }, h("b", {}, m.name), h("span", {}, m.model)), h("span", { class: "muted" }, plural(m.records, "record", "records"))))));
+}
+
 function screenDone(j) {
   const checks = j.report.checks || [];
   const leftOut = otherApps(j).filter((a) => a.state === "left_out");
@@ -346,6 +352,7 @@ function screenDone(j) {
       btn("download", ui.downloading ? "Preparing download" : label, () => download(j), { disabled: ui.downloading, attrs: { "aria-busy": ui.downloading ? "true" : null } }),
       btn("another", "Upgrade another backup", newBackup, { kind: "outline" })),
     rows.length ? fold("report", checks.length ? checksTitle(checks) : plural(leftOut.length, "app left out", "apps left out"), h("ul", { class: "rows" }, rows)) : null,
+    leftBehind(j),
     fold("restore", "How to restore it", h("ul", { class: "restore" },
       h("li", {}, h("b", {}, "Odoo database manager: "), "Restore, and pick this zip."),
       h("li", {}, h("b", {}, "Pantalytics hosting: "), "Backups, then Upload backup."))),
@@ -366,7 +373,7 @@ function screenEnd(j) {
   const main = retry ? btn("retry", "Try again", () => act("POST", `/jobs/${j.id}/retry`)) : hasLog ? logLink(j) : null;
   return [
     h("h1", { tabindex: "-1" }, atUpload ? "This backup cannot be upgraded yet" : "Upgrade stopped"),
-    fileRow(j.filename, j.target ? `${odoo(j.source)} to ${major(j.target)}` : appsSub(j)),
+    fileRow(j.filename, j.target ? fromTo(j) : appsSub(j)),
     alertBox("bad", title, sentence(err.detail) || null),
     h("div", { class: "row-actions" }, main, helpLink(), btn("another", "Upload another backup", newBackup, { kind: main ? "outline" : "primary" })),
     hasLog ? logFold(j) : tail,

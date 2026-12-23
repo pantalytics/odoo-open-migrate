@@ -24,6 +24,8 @@ from .. import deviations
 TAIL_LINES = 40
 BEFORE = 5
 BLOCK = 1 << 16
+STEP = "=== oom: "
+TAKING_OUT = f"{STEP}enterprise out"
 OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
 
 # An obsolete record Odoo wants to delete while something still refers to it: PostgreSQL
@@ -162,7 +164,9 @@ def scan(
     A refused DELETE counts as an error unless the next warning is OpenUpgrade's own
     that it kept those very rows; then it counts as records kept. A module in an
     inconsistent state is an error after the `last` hop only: before it, check 8 has yet
-    to see whether the last hop installs it."""
+    to see whether the last hop installs it. While Enterprise's modules are taken out
+    (convert.py), Odoo says at every step that their code is missing, and which records it
+    could not delete: warnings there, for the full load right after it is what counts."""
     errors = warnings = kept = 0
     first: list[str] = []
     own: list[str] = []
@@ -174,8 +178,13 @@ def scan(
         if len(first) < keep:
             first.append(row)
 
+    taking_out = False
     for row in _file_rows(path):
-        if not last and _WAITING.search(row):
+        if row.startswith(STEP):
+            taking_out = row == TAKING_OUT
+        if taking_out:
+            warnings += _is_error(row) or _is_warning(row)
+        elif not last and _WAITING.search(row):
             warnings += 1
         elif _is_error(row):
             if refused:

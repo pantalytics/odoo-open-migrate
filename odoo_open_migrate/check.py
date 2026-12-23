@@ -4,6 +4,7 @@ The answer is one path and, for a Community database, a verdict per
 installed module per hop:
 
 - `same_version`: already on the target major; nothing to upgrade.
+- `to_community`: Enterprise on the target major; its modules go, the rest stays.
 - `openupgrade`: Community, 16 to 18, and OpenUpgrade covers every installed
   module on every hop (status `Done` or `Nothing to do`).
 - `not_yet`: Community, 16 to 18, and at least one module is not covered.
@@ -33,6 +34,7 @@ from .stops import ENTERPRISE_NOT_YET, NO_FILESTORE
 TARGET = NEWEST
 
 SAME_VERSION = "same_version"
+TO_COMMUNITY = "to_community"
 OPENUPGRADE = "openupgrade"
 NOT_YET = "not_yet"
 ODOO_SERVICE = "odoo_upgrade_service"
@@ -40,7 +42,7 @@ TOO_NEW = "too_new"
 TOO_OLD = "too_old"
 SAAS_SERIES = "saas_series"
 
-READY_PATHS = (SAME_VERSION, OPENUPGRADE, ODOO_SERVICE)
+READY_PATHS = (SAME_VERSION, TO_COMMUNITY, OPENUPGRADE, ODOO_SERVICE)
 
 
 @dataclass(frozen=True)
@@ -110,6 +112,9 @@ def check(backup: Backup, target: int = TARGET) -> Check:
     if backup.major > target or (backup.major == target and backup.saas):
         result.path = TOO_NEW
         return result
+    if backup.major == target and backup.edition == ENTERPRISE:
+        result.path = TO_COMMUNITY
+        return result
     if backup.major == target:
         result.path = SAME_VERSION
         return result
@@ -122,7 +127,7 @@ def check(backup: Backup, target: int = TARGET) -> Check:
         return result
     if backup.edition == ENTERPRISE:
         result.path = ODOO_SERVICE
-        result.stops.append(ENTERPRISE_NOT_YET)  # v1 runs Community only
+        result.stops.append(ENTERPRISE_NOT_YET)
         return result
     hops = [load_hop(v) for v in range(backup.major, target)]
     result.tables = [

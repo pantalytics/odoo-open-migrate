@@ -11,8 +11,11 @@ from pathlib import Path
 from typing import BinaryIO
 
 from . import backup as backup_mod
+from . import enterprise
 from . import hops as hops_mod
+from .backup_dump import read_licences
 from .job import Error, Job, PipelineError
+from .modules import community_modules
 from .runner import RunError
 from .stops import refusal
 
@@ -128,6 +131,8 @@ class UploadSteps:
                 self._disk(size * (DISK_FACTOR - 1 + hops_mod.NEWEST - hops_mod.OLDEST))
             try:
                 b = backup_mod.read(zip_path, name or None)
+                stop = refusal(b)
+                found = None if stop else self._enterprise(b, zip_path)
             except backup_mod.Refused as exc:
                 raise PipelineError(exc.reason, exc.detail, 422) from None
         except BaseException:
@@ -141,7 +146,8 @@ class UploadSteps:
             modules=len(b.modules),
             owner=owner,
         )
-        stop = refusal(b)
+        if found:
+            job.report["enterprise"] = enterprise.as_report(found)
         if not stop:
             self._queue_check(job)  # dump.sql through the filter, in the background
         if stop:
@@ -155,6 +161,14 @@ class UploadSteps:
         if not stop:
             self._spawn_check(job_id)
         return job
+
+    @staticmethod
+    def _enterprise(b: backup_mod.Backup, zip_path: Path) -> enterprise.Found | None:
+        """Which modules of an Enterprise backup are Enterprise's, read from its dump."""
+        if b.edition != backup_mod.ENTERPRISE:
+            return None
+        installed = read_licences(zip_path)
+        return enterprise.find(installed, community_modules(f"{b.major}.0"))
 
     # -- remove ------------------------------------------------------------
 

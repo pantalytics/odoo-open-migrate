@@ -28,8 +28,14 @@ def newest(trial: bool = False) -> int:
     return max(NEWEST, TRIAL) if trial else NEWEST
 
 
-def plan(source: int, target: int, trial: bool = False) -> list[tuple[str, str]]:
-    """The hops from `source` to `target`, as ("17.0", "18.0") pairs, in order."""
+def plan(
+    source: int, target: int, trial: bool = False, convert: bool = False
+) -> list[tuple[str, str]]:
+    """The hops from `source` to `target`, as ("17.0", "18.0") pairs, in order.
+
+    `convert`: the backup is Enterprise. On the target version already it is one hop
+    to itself, ("19.0", "19.0"): Enterprise's modules out, no upgrade (enterprise.py).
+    """
     if target > newest(trial):
         raise NoWay(
             "target_unsupported",
@@ -37,6 +43,8 @@ def plan(source: int, target: int, trial: bool = False) -> list[tuple[str, str]]
         )
     if source < OLDEST:
         raise NoWay("too_old", f"{source}.0 is older than {OLDEST}.0")
+    if source == target and convert:
+        return [(f"{source}.0", f"{target}.0")]
     if source == target:
         raise NoWay("same_version", f"{source}.0 is already the target; nothing to upgrade")
     if source > target:
@@ -49,6 +57,14 @@ def label(hop: tuple[str, str]) -> str:
     return f"{hop[0]} to {hop[1]}"
 
 
-def targets(source: int) -> list[int]:
+def converts(hop: str | tuple[str, str]) -> bool:
+    """Whether this hop makes the database Community instead of upgrading it."""
+    source, target = hop.split(" to ") if isinstance(hop, str) else hop
+    return source == target
+
+
+def targets(source: int, convert: bool = False) -> list[int]:
     """The targets a backup on `source` can go to, newest first (the default first)."""
+    if convert:
+        return [NEWEST] if source == NEWEST else []
     return list(range(NEWEST, max(source, OLDEST - 1), -1)) if source >= OLDEST else []

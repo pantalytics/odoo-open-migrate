@@ -25,10 +25,11 @@ TECHNICAL = {
     "res.users.log",
 }
 
+# {KEEPS}: filled in by compare_enterprise.only, for a job that leaves Enterprise.
 _NOT_ON_A_MODULES_RECORD = (
     "NOT EXISTS (SELECT 1 FROM mail_message mm JOIN ir_model_data md "
     "ON md.model = mm.model AND md.res_id = mm.res_id JOIN ir_module_module mo "
-    "ON mo.name = md.module WHERE mm.id = t.mail_message_id)"
+    "ON mo.name = md.module WHERE mm.id = t.mail_message_id{KEEPS})"
 )
 
 # Of these models only some rows are the customer's (SQL on the row `t`); the rest

@@ -10,6 +10,8 @@ ASIDE = "openupgrade_legacy_20_0_resource_calendar_attendance"
 class Cmp:
     """Per database the ids of a table, and what each more specific question answers."""
 
+    leaving = ()
+
     def __init__(self, ref, work, answers=None, tables=()):
         self.ids, self.answers = {"ref": ref, "work": work}, answers or {}
         self.work_tables, self.asked = set(tables), []

@@ -83,8 +83,8 @@ def test_an_app_oca_renamed_is_looked_up_under_its_new_name():
 
 def test_no_way_is_named():
     with pytest.raises(NoWay) as exc:
-        sort_apps({"base": "19.0"}, "19.0", "19.0", pypi=lambda n: [])
-    assert exc.value.reason == "same_version"
+        sort_apps({"base": "19.0"}, "19.0", "18.0", pypi=lambda n: [])
+    assert exc.value.reason == "too_new"
 
 
 def test_oca_release_takes_newest_final_of_the_series():

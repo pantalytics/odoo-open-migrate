@@ -11,7 +11,8 @@ from . import hops as hops_mod
 
 ENTERPRISE_NOT_YET = (
     "enterprise_not_yet",
-    "Enterprise backups cannot be upgraded here yet. This version upgrades Odoo Community.",
+    f"Odoo Enterprise can only become Community here from Odoo {hops_mod.NEWEST}. "
+    "Upgrade it with Odoo first.",
 )
 NO_FILESTORE = (
     "no_filestore",
@@ -26,7 +27,9 @@ def odoo(version: str) -> str:
 
 
 def hop_words(hop: str) -> str:
-    """ "17.0 to 18.0" -> "Odoo 17 to 18"."""
+    """ "17.0 to 18.0" -> "Odoo 17 to 18"; "19.0 to 19.0" -> "Enterprise to Community"."""
+    if hops_mod.converts(hop):
+        return "Enterprise to Community"
     a, b = hop.split(" to ")
     return f"{odoo(a)} to {b.split('.')[0]}"
 
@@ -47,8 +50,7 @@ def summary(tail: str) -> str:
 
 def refusal(b: backup_mod.Backup) -> tuple[str, str] | None:
     """Why a readable backup still cannot go through v1, or None."""
-    if b.edition == backup_mod.ENTERPRISE:
-        return ENTERPRISE_NOT_YET
+    enterprise = b.edition == backup_mod.ENTERPRISE
     if b.saas:
         return (
             "saas_series",
@@ -59,7 +61,9 @@ def refusal(b: backup_mod.Backup) -> tuple[str, str] | None:
             "too_old",
             f"Odoo {b.major} is older than Odoo {hops_mod.OLDEST}, the oldest we take.",
         )
-    if b.major == hops_mod.NEWEST:
+    if enterprise and b.major < hops_mod.NEWEST:
+        return ENTERPRISE_NOT_YET
+    if b.major == hops_mod.NEWEST and not enterprise:
         return (
             "same_version",
             f"This backup is already on Odoo {b.major}, the newest version. "

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from . import backup as backup_mod
+from . import enterprise
 from . import hops as hops_mod
 from . import modules as modules_mod
 from . import sources as sources_mod
@@ -137,7 +138,9 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
         data["ai"] = self.agent is not None
         major = re.search(r"(\d+)\.", job.source)
         open_ = job.state in ("uploaded", "needs_code", "ready") and major
-        data["targets"] = [f"{t}.0" for t in hops_mod.targets(int(major[1]))] if open_ else []
+        data["targets"] = (
+            [f"{t}.0" for t in hops_mod.targets(int(major[1]), job.converts)] if open_ else []
+        )
         reason = job.error.reason if job.error else ""
         data["retryable"] = job.state == "failed" and reason in RETRYABLE
         data["checking"] = checking(job)
@@ -160,7 +163,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
         with self.lock(job_id):
             job = self._job(job_id, "uploaded", "needs_code", "ready")
             major = int(job.source.split(".")[0])
-            allowed = hops_mod.targets(major)
+            allowed = hops_mod.targets(major, job.converts)
             try:
                 want = int(str(target).split(".")[0])
             except ValueError:
@@ -170,18 +173,20 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
                 raise PipelineError(
                     "target_unsupported", f"{odoo(job.source)} can go to {names}.", 422
                 )
-            if edition and edition != job.edition:
+            if edition and edition != job.result_edition:
                 raise PipelineError(
                     "edition_change_not_yet",
-                    "Switching between Community and Enterprise is not available yet.",
+                    "The new backup is always Odoo Community.",
                     422,
                 )
             if job.target == f"{want}.0" and job.state in ("needs_code", "ready"):
                 return job
             try:
-                hops = [hops_mod.label(h) for h in hops_mod.plan(major, want)]
+                hops = [hops_mod.label(h) for h in hops_mod.plan(major, want, convert=job.converts)]
                 modules = backup_mod.read(self.job_dir(job_id) / "backup.zip").modules
+                modules = enterprise.without(modules, job.leaving)
                 apps = modules_mod.sort_apps(modules, job.source, f"{want}.0")
+                enterprise.explain(apps, job.report.get("enterprise"))
                 not_analysed = modules_mod.odoo_modules_not_analysed(
                     modules, job.source, f"{want}.0"
                 )
@@ -243,6 +248,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps):
                     app = sources_mod.from_github(self.job_dir(job_id), app, github, job.target)
                 else:
                     app = sources_mod.from_zip(self.job_dir(job_id), app, zip_data, job.target)
+                enterprise.refuse_code(self.job_dir(job_id), app, job.leaving)
             except sources_mod.CodeRefused as exc:
                 job.apps[index].detail = exc.detail
                 self.store.save(job)

@@ -78,9 +78,10 @@ A refused zip answers `{"refused": "<reason>", "detail": "<sentence>"}`.
 | `path` | Meaning | Ready |
 |---|---|---|
 | `same_version` | Already on the target major. Nothing to upgrade | yes |
+| `to_community` | Enterprise on the target major. Its Enterprise modules go, the rest becomes Community | yes |
 | `openupgrade` | Community 16 to 18; OpenUpgrade covers every installed module on every hop (`Done` or `Nothing to do`) | yes |
 | `not_yet` | Community 16 to 18; at least one module is not covered. `not_covered` names each with its first gap | no |
-| `odoo_upgrade_service` | Enterprise 16 to 18. Odoo's service upgrades Odoo's modules; whether the subscription is valid only Odoo can say. Not in v1: always with the stop `enterprise_not_yet`, as the upload refuses it | no (v1) |
+| `odoo_upgrade_service` | Enterprise 16 to 18. Odoo's service upgrades Odoo's modules; whether the subscription is valid only Odoo can say. Always with the stop `enterprise_not_yet`, as the upload refuses it | no |
 | `too_new` | Newer than the target, or a SaaS series above it (`saas~19.2`). Odoo has no downgrade | no |
 | `too_old` | Below 16.0 | no |
 | `saas_series` | An Odoo Online series between two majors (`saas~17.2`) | no |
@@ -110,7 +111,7 @@ sentence beside it.
 | `too_many_modules` | The manifest lists more than 5000 modules | refused |
 | `zip_too_large_unpacked` | The zip says it unpacks to more than 100 GiB, or to more than 50 times its own size, or one entry over 1 MiB unpacks to more than 200 times its packed size (a zip bomb). Checked before anything is unpacked | refused |
 | `no_filestore` | No `filestore/` folder: attachments and images would not come | stop (exit 1) |
-| `enterprise_not_yet` | An Enterprise backup; v1 upgrades Community only | stop (exit 1) |
+| `enterprise_not_yet` | An Enterprise backup below Odoo 19. Only Enterprise 19 can become Community; Odoo upgrades the others first | stop (exit 1) |
 
 ## The tool, the HTTP API and MCP (built)
 
@@ -344,8 +345,8 @@ gVisor) stays the boundary; this gate is in front of it.
 | `POST /api/jobs/from-upload` | `{"token", "key", "name"}`: the token, the object's key and the file's name, from the drop zone's `file-upload:done` | `201` the job. The object is copied from the bucket into the job's folder |
 | `GET /api/jobs/{id}` | | the job (below) |
 | `DELETE /api/jobs/{id}` | | `{"job": "<id>", "deleted": true}`: the job's containers and volumes and its folder (backup, copies, logs, result) are gone. Not while `running` or while the AI looks or chats (`409 wrong_state`) |
-| `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
-| `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
+| `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets` (for an Enterprise 19 backup: `19.0`, see "Enterprise to Community"); the result is always Community, so `edition: "enterprise"` is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
+| `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job. On an Enterprise backup, code whose manifest depends on a module that leaves is `needs_enterprise` |
 | `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed`; `checking`, `check_not_passed` as above |
 | `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states) |
 | `POST /api/jobs/{id}/fixes/{fix}/approve` | | the job, `running`: the fix joins the recipe and the hop runs again from its snapshot |
@@ -415,6 +416,27 @@ quality test (docs/plan.md section 5); `ok: null` means not run
 (`detail` "not run in v1") or not finished
 (`detail` `check_timeout`, or `check_failed` when its query stopped on an error).
 
+### Enterprise to Community
+
+The result is always Odoo Community. An Enterprise backup on Odoo 19 is taken;
+its one hop is `"19.0 to 19.0"`: Enterprise's modules out, then everything that
+is left loaded on Community. A failed hop, its fixes, the log and the retry work
+as on any other hop. No Enterprise code is needed or used
+([what was measured](docs/spikes/enterprise_to_community.md)).
+
+`report.enterprise`, on such a job only:
+
+| Key | From | What |
+|---|---|---|
+| `modules` | the upload | The modules that leave: under Odoo's Enterprise licence, or Odoo's own and not in Community. Read from `dump.sql` |
+| `needed_by` | the upload | `{"<app>": ["<module>", ...]}`: the customer's apps that depend on one. Each needs code that does not, or is left out |
+| `left_behind` | `done` | `[{"model", "name", "records"}]`, most records first: the models only Enterprise has and how many records they held. Those are not in the result. Missing when it could not be counted |
+
+Records of other models stay, also those an Enterprise module loaded; views,
+menus, groups, mail templates and reports of Enterprise go. Studio's fields and
+views stay. Messages and files on a record of a model that left go with it; check
+1 counts what is explained that way as "went with Enterprise".
+
 ### Signed links
 
 Two links that carry their own permission: no bearer, no cookie, whoever
@@ -482,6 +504,7 @@ result. It answers:
   "edition": "community",
   "apps": [{"module": "x_custom_quote", "kind": "other", "version": "19.0.1.0",
             "source": "https://github.com/o/r@19.0"}],
+  "enterprise": [],
   "expires_at": "<iso time>"
 }
 ```
@@ -494,7 +517,9 @@ It dies earlier when the job is removed (`404 no_job`), by hand or at its
 runs is finished. `sha256` is made when the zip is packed (`report.result`,
 `{"size", "sha256"}`); `null` for a job from before that. `apps` are the
 apps not from Odoo that are in the database: the new server needs their
-code. The zip holds the whole database, so the link is a secret: fetch it,
+code. `enterprise` names the Enterprise modules the backup had and the result
+does not, so that program can put open apps in their place; `[]` for a
+Community backup. The zip holds the whole database, so the link is a secret: fetch it,
 do not show or store it.
 
 *Platform change that follows.* The platform (`odoo-mcp-pro-admin`) calls
@@ -678,6 +703,14 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-23, Enterprise to Community: an Enterprise backup on Odoo 19 is taken
+  (it was `enterprise_not_yet`) and becomes Community. New: the hop `19.0 to
+  19.0`, `report.enterprise`, the reason `needs_enterprise`, the check's path
+  `to_community`, and `enterprise` in the handover, whose `edition` is now the
+  result's: always `community`. The platform change that follows: offer this
+  road for an Enterprise Odoo, and install its open apps for the modules that
+  `enterprise` names.
 
 - 2026-12-22, signed links: the MCP tools `migrate_upload_link` and
   `migrate_handover`, the routes `POST /api/jobs/{id}/handover`,

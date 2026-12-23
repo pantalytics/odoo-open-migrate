@@ -42,8 +42,10 @@ class Runner(Protocol):
         fixes_post: list[Fix],
         addons: list[Path],
         neutralize: bool,
+        leaving: tuple[str, ...] = (),
     ) -> HopResult:
-        """Run one hop on `work`: pre fixes, OpenUpgrade, post fixes."""
+        """Run one hop on `work`: pre fixes, OpenUpgrade, post fixes. A hop to the version it
+        is on makes it Community instead: the modules `leaving` out (convert.py)."""
 
     def query(
         self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000

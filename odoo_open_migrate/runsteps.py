@@ -28,7 +28,8 @@ import traceback
 from pathlib import Path
 
 from . import compare as compare_mod
-from . import deviations
+from . import compare_enterprise, deviations
+from . import hops as hops_mod
 from . import oca as oca_mod
 from .agentsteps import ai_working
 from .job import MAX_FIXES_PER_HOP, Error, Job, PipelineError
@@ -255,6 +256,7 @@ class RunSteps:
                 recipe.for_hop(label, "post"),
                 addons if label == job.hops[-1] else [],
                 job.mode == "test",
+                job.leaving if hops_mod.converts(label) else (),
             )
             with self.lock(job_id):
                 job = self.store.get(job_id)
@@ -308,7 +310,8 @@ class RunSteps:
         job = self._set(job_id, hop="")
         job_dir = self.job_dir(job_id)
         logs = [Path(h["log"]) for h in job.report.get("hops", []) if h["ok"]]
-        checks = compare_mod.quality(self.runner, job_dir, logs)
+        checks = compare_mod.quality(self.runner, job_dir, logs, job.leaving)
+        left = self._left_behind(job)
         # Crons and mail servers were off for the whole run; a production result gets back
         # what was on in the backup, a test result stays neutralized.
         test = job.mode == "test"
@@ -323,6 +326,8 @@ class RunSteps:
         with self.lock(job_id):
             job = self.store.get(job_id)
             job.report["checks"] = checks
+            if left is not None:
+                job.report["enterprise"]["left_behind"] = left
             job.report["result"] = packed
             job.report["schedules"] = {
                 "off_during_run": True,
@@ -332,6 +337,17 @@ class RunSteps:
             job.state = "done"
             self.store.save(job)
         self._cleanup(job_id)
+
+    def _left_behind(self, job: Job) -> list[dict] | None:
+        """What Enterprise's own models held, or None: no Enterprise, or it cannot be read."""
+        if not job.leaving:
+            return None
+        try:
+            c = compare_mod.Compare(self.runner, self.job_dir(job.id), job.leaving)
+            return compare_enterprise.left_behind(c)
+        except RunError as exc:
+            log.warning("job %s: left_behind not read: %s", job.id, exc.reason)
+            return None
 
 
 def wall_clock() -> float:

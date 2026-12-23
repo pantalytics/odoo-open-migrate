@@ -126,12 +126,13 @@ class Links:
             "size": path.stat().st_size,
             "sha256": job.report.get("result", {}).get("sha256"),
             "version": job.target,
-            "edition": job.edition,
+            "edition": job.result_edition,
             "apps": [
                 {"module": a.module, "kind": a.kind, "version": a.version, "source": a.source}
                 for a in job.apps
                 if a.state == "found"
             ],
+            "enterprise": list(job.leaving),
             "expires_at": min(until, delete_at(job), key=datetime.fromisoformat),
         }
 

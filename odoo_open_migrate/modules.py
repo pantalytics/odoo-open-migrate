@@ -73,6 +73,11 @@ def _is_odoo(module: str, hops: list[Hop]) -> bool:
     return any(step.module in hop.rows for step, hop in zip(verdict.steps, hops, strict=True))
 
 
+def community_modules(series: str) -> set[str]:
+    """The names of Odoo's own Community modules on `series`, from OpenUpgrade's list."""
+    return {name for name, row in load_hop(_major(series)).rows.items() if not row.new}
+
+
 def app_name(module: str, hops: list[Hop]) -> str:
     """The name `module` has as an app on the target, or "" when it is Odoo's own."""
     name = module
@@ -143,8 +148,12 @@ def sort_apps(
     asked about several apps at a time.
     """
     ask = pypi or pypi_releases
-    hops = _hops(source, target)
-    named = {m: app_name(m, hops) for m in modules}
+    if source == target:  # Enterprise to Community: the caller leaves Enterprise's own out
+        community = community_modules(source)
+        named = {m: "" if m in community else m for m in modules}
+    else:
+        hops = _hops(source, target)
+        named = {m: app_name(m, hops) for m in modules}
     old = {new: m for m, new in named.items() if new and (new != m)}
     candidates = sorted({new for new in named.values() if new})
     with ThreadPoolExecutor(max_workers=PYPI_WORKERS) as pool:
@@ -165,6 +174,8 @@ def odoo_modules_not_analysed(modules: dict[str, str], source: str, target: str)
     They do not block the upgrade; the tool shows them as watched by the AI.
     One entry per module, for its first such hop.
     """
+    if source == target:
+        return []
     hops = _hops(source, target)
     found = []
     for module in sorted(modules):

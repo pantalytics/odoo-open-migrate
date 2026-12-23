@@ -119,7 +119,7 @@ def leave_out(app):
     return replace(app, state="left_out", detail="")
 
 
-def quality(runner, job_dir, hop_logs):
+def quality(runner, job_dir, hop_logs, leaving=()):
     return [
         {"n": 7, "name": "Upgrade log without errors", "ok": bool(hop_logs), "detail": ""},
         {"n": 8, "name": "Every module installed", "ok": True, "detail": ""},

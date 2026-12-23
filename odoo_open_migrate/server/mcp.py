@@ -70,7 +70,9 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         "odoo-open-migrate",
         version=__version__,
         instructions=(
-            "Upgrade an Odoo backup zip one major version at a time. Order: migrate_upload_link "
+            "Upgrade an Odoo backup zip one major version at a time. An Enterprise backup on "
+            "Odoo 19 becomes Community instead (target 19.0): report.enterprise names its "
+            "Enterprise modules and, once done, what was left behind. Order: migrate_upload_link "
             "(the backup is on the person's own computer: they send it themselves) or "
             "migrate_upload (it is at a public link), "
             "migrate_set_target, migrate_add_code for each app that needs code, migrate_start, "
@@ -141,7 +143,10 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @server.tool()
     @_guard
     def migrate_set_target(job: str, target: str = "19.0", edition: str = "") -> dict:
-        """Pick the target version (one major per hop). The edition stays the backup's."""
+        """Pick the target version (one major per hop), one of the job's `targets`.
+
+        The result is always Odoo Community: an Enterprise 19 backup goes to 19.0.
+        """
         pipeline.set_target(mine(job), target, edition or None)
         return pipeline.view(job)
 
@@ -228,7 +233,9 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @_guard
     def migrate_report(job: str) -> dict:
         """{job, state, error, report}: per hop its outcome and time, the quality checks
-        once done, the AI's tool calls and who approved which fix."""
+        once done, the AI's tool calls and who approved which fix. For an Enterprise backup
+        report.enterprise: `modules` that leave, `needed_by` (apps that need them) and, once
+        done, `left_behind`: per model that only Enterprise has, how many records it held."""
         return pipeline.report(mine(job))
 
     app = server.streamable_http_app(

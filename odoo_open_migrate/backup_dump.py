@@ -15,8 +15,10 @@ its own.
 
 import re
 import time
+import zipfile
 
 from .backup import _MODULE, _ZIP_ERRORS, MAX_MODULES, Refused
+from .enterprise import Installed
 
 # The longest line of the module table we hold in memory; a longer one is
 # refused as `dump_unreadable`, never cut.
@@ -28,6 +30,7 @@ MAX_SCAN_SECONDS = 1800
 # The header pg_dump's plain format writes for the table. A column name that
 # needs it is double-quoted (`_columns` unquotes it).
 _HEAD = re.compile(rb"^COPY public\.ir_module_module \((.*)\) FROM stdin;$")
+_DEPENDS = re.compile(rb"^COPY public\.ir_module_module_dependency \((.*)\) FROM stdin;$")
 _END = b"\\."
 _NEEDED = ("name", "state", "latest_version")
 _ESCAPES = {
@@ -189,6 +192,60 @@ class _Prefixed:
         if len(head) >= limit:
             return head
         return head + self._stream.readline(limit - len(head))
+
+
+def read_licences(path, called: str = "The file") -> list[Installed]:
+    """Author, licence and dependencies of every installed module, from dump.sql.
+
+    pg_dump writes tables in name order: the dependency table comes right after
+    the module table, so this stops where `installed_modules` does, a table later.
+    """
+    rows: dict[str, dict] = {}
+    try:
+        with zipfile.ZipFile(path) as zf, zf.open("dump.sql") as stream:
+            deadline = time.monotonic() + MAX_SCAN_SECONDS
+            lines = _lines(stream)
+            for row in _table(lines, _HEAD, ("id", "name", "state", "author", "license"), deadline):
+                if row["state"] == "installed" and row["name"]:
+                    rows[row["id"]] = row | {"depends": []}
+            for row in _table(lines, _DEPENDS, ("module_id", "name"), deadline):
+                if row["module_id"] in rows and row["name"]:
+                    rows[row["module_id"]]["depends"].append(row["name"])
+    except _ZIP_ERRORS as exc:
+        raise Refused("dump_unreadable", f"dump.sql cannot be read from the zip ({exc})") from None
+    if not rows:
+        raise Refused("dump_unreadable", f"{called} has a dump.sql that lists no installed modules")
+    return [
+        Installed(r["name"], r["author"] or "", r["license"] or "", tuple(r["depends"]))
+        for r in rows.values()
+    ]
+
+
+def _table(lines, head: re.Pattern, wanted: tuple[str, ...], deadline: float):
+    """The rows of one COPY block as {column: value}, read on from where `lines` is."""
+    for n, line in enumerate(lines):
+        if n % 4096 == 0 and time.monotonic() > deadline:
+            break
+        match = head.match(line) if line is not None else None
+        if match:
+            columns = _columns(match.group(1))
+            if missing := [c for c in wanted if c not in columns]:
+                raise Refused(
+                    "dump_unreadable", f"a table in dump.sql has no column {', '.join(missing)}"
+                )
+            at = {c: columns.index(c) for c in wanted}
+            for row in lines:
+                if row == _END:
+                    return
+                fields = row.split(b"\t") if row is not None else []
+                if len(fields) != len(columns):
+                    raise Refused("dump_unreadable", "a row in dump.sql does not fit its header")
+                try:
+                    yield {c: unescape(fields[i]) for c, i in at.items()}
+                except UnicodeDecodeError:
+                    raise Refused("dump_unreadable", "dump.sql is not UTF-8") from None
+            break
+    raise Refused("dump_unreadable", "dump.sql's module tables cannot be read to their end")
 
 
 def read_dump(zf, called: str) -> dict[str, str | None]:

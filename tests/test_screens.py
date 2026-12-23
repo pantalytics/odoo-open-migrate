@@ -202,3 +202,25 @@ def test_a_done_or_failed_job_says_when_it_is_removed():
     assert "Removed on 29 Dec." in done["text"]
     assert "Removed on 29 Dec." in failed["text"]
     assert "Removed on" not in fix["text"]
+
+
+def test_an_enterprise_backup_is_converted_not_upgraded():
+    ent = {"source": "19.0", "edition": "enterprise", "targets": ["19.0"]}
+    hop = {"target": "19.0", "hops": ["19.0 to 19.0"], "hop": "19.0 to 19.0", "step": [1, 1]}
+    left = [{"model": "helpdesk.ticket", "name": "Helpdesk Ticket", "records": 30}]
+    report = {"checks": [], "enterprise": {"modules": ["helpdesk"], "left_behind": left}}
+    up, run, done = render(
+        job(state="uploaded", **{**ent, "target": ""}),
+        job(state="running", **ent, **hop),
+        job(state="done", **ent, **hop, report=report),
+        ui={"folds": {"left-behind": True}},
+    )
+    assert "Convert to Community" in up["buttons"] and "Upgrade to" not in " ".join(up["buttons"])
+    assert "Converting to Community" in run["text"] and "Enterprise to Community" in run["text"]
+    assert "1 Enterprise record type left behind" in done["text"]
+    assert "Helpdesk Ticket" in done["text"] and "30 records" in done["text"]
+
+
+def test_a_community_backup_is_offered_no_edition():
+    shown = render(job(state="uploaded", targets=["19.0", "18.0"]), ui={"menu": "target"})[0]
+    assert "Enterprise" not in shown["text"]

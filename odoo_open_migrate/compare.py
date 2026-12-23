@@ -41,7 +41,7 @@ import logging
 import re
 from pathlib import Path
 
-from . import compare_stock
+from . import compare_enterprise, compare_stock
 from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
 from .compare_records import explain
 from .recipe import Recipe
@@ -53,6 +53,7 @@ __all__ = ["MOVES", "PARTIAL", "TECHNICAL", "Compare", "check", "quality"]
 
 BIG = 1_000_000
 CHUNK = 60
+CHUNK_LEAVING = 4  # with Enterprise's modules named in every count: one argument of `psql -c`
 BUCKET = 5000
 MAX_BUCKETS = 20  # check 5 looks into at most this many buckets that differ
 BIG_TABLE = 1_000_000  # rows (pg_class.reltuples): counted in a statement of its own
@@ -62,27 +63,31 @@ SHOW = 8
 _MODEL = re.compile(r"^[a-z0-9_.]+$")
 
 
-def _owned(model: str, alias: str = "t") -> str:
+def _owned(model: str, leaving=(), alias: str = "t") -> str:
     """SQL: the row `alias` of `model` has an xml id of an installed module."""
     return (
         "EXISTS (SELECT 1 FROM ir_model_data d JOIN ir_module_module mm ON mm.name = d.module "
-        f"WHERE d.model = {model} AND d.res_id = {alias}.id)"
+        f"WHERE d.model = {model} AND d.res_id = {alias}.id"
+        f"{compare_enterprise.keeps_sql(leaving, 'd.module', 'd.model')})"
     )
 
 
-def _parent_owned(column: str, alias: str = "t") -> str:
+def _parent_owned(column: str, leaving=(), alias: str = "t") -> str:
     """SQL: the record the row `alias` is attached to has an xml id of an installed module."""
     return (
         "EXISTS (SELECT 1 FROM ir_model_data p JOIN ir_module_module pm ON pm.name = p.module "
-        f"WHERE p.model = {alias}.{column} AND p.res_id = {alias}.res_id)"
+        f"WHERE p.model = {alias}.{column} AND p.res_id = {alias}.res_id"
+        f"{compare_enterprise.keeps_sql(leaving, 'p.module', 'p.model')})"
     )
 
 
 # The customer's files: stored, not a generated asset (those have a url), on no record of a module.
-ATTACHMENTS = (
-    "t.type = 'binary' AND t.url IS NULL AND coalesce(t.res_model, '') <> 'ir.ui.view' "
-    f"AND NOT {_owned(repr('ir.attachment'))} AND NOT {_parent_owned('res_model')}"
-)
+def _attachments(leaving=()) -> str:
+    return (
+        "t.type = 'binary' AND t.url IS NULL AND coalesce(t.res_model, '') <> 'ir.ui.view' "
+        f"AND NOT {_owned(repr('ir.attachment'), leaving)} "
+        f"AND NOT {_parent_owned('res_model', leaving)}"
+    )
 
 
 def check(n: int, name: str, ok: bool | None, detail: str) -> dict:
@@ -96,8 +101,10 @@ def _few(items, show: int = SHOW) -> str:
 
 
 class Compare:
-    def __init__(self, runner, job_dir: Path):
+    def __init__(self, runner, job_dir: Path, leaving: tuple[str, ...] = ()):
         self.runner, self.job_dir = runner, Path(job_dir)
+        self.leaving = leaving  # Enterprise's modules, taken out (compare_enterprise.py)
+        self._dead: set[str] | None = None
         self._tables: dict[str, set[str]] = {}
         self._attached: dict[str, dict[str, str]] = {}
         self._models: dict[str, set[str]] = {}
@@ -162,11 +169,20 @@ class Compare:
 
     def customers(self, db: str, model: str) -> str:
         """SQL: the row `t` of `model` is the customer's (see the module's docstring)."""
-        where = f"NOT {_owned(repr(model))}"
+        where = f"NOT {_owned(repr(model), self.leaving)}"
         if model in ONLY:
-            where += f" AND {ONLY[model]}"
+            where += f" AND {compare_enterprise.only(ONLY[model], self.leaving)}"
         column = self.attached(db).get(model.replace(".", "_"))
-        return where + (f" AND NOT {_parent_owned(column)}" if column else "")
+        if not column:
+            return where
+        where += f" AND NOT {_parent_owned(column, self.leaving)}"
+        return where + compare_enterprise.not_on_dead(self, column)
+
+    def dead(self) -> set[str]:
+        """The models that left with Enterprise's modules."""
+        if self._dead is None:
+            self._dead = compare_enterprise.dead_models(self)
+        return self._dead
 
     def counts(self, db: str, models: list[str]) -> dict[str, int]:
         """The customer's records per model (see the module's docstring)."""
@@ -178,7 +194,8 @@ class Compare:
 
         big = [m for m in models if self.big(db, m.replace(".", "_"))]
         small = [m for m in models if m not in big]
-        groups = [small[i : i + CHUNK] for i in range(0, len(small), CHUNK)] + [[m] for m in big]
+        size = CHUNK_LEAVING if self.leaving else CHUNK
+        groups = [small[i : i + size] for i in range(0, len(small), size)] + [[m] for m in big]
         for group in groups:
             rows = self.q(db, " UNION ALL ".join(part(m) for m in group))
             out.update({r["model"]: r["n"] for r in rows})
@@ -289,10 +306,11 @@ class Compare:
     def attachments(self) -> dict:
         if not self.both("ir_attachment"):
             return check(5, "Attachments", False, "ir_attachment is missing")
+        files = _attachments(self.leaving) + compare_enterprise.not_on_dead(self, "res_model")
         buckets = (
             f"SELECT id / {BUCKET} AS b, count(*) AS n, "
             "md5(string_agg(id::text || ':' || coalesce(checksum, ''), ',' ORDER BY id)) AS h "
-            f"FROM ir_attachment t WHERE {ATTACHMENTS} GROUP BY 1"
+            f"FROM ir_attachment t WHERE {files} GROUP BY 1"
         )
         a, b = self.keyed("ref", buckets, ("b",)), self.keyed("work", buckets, ("b",))
         total = sum(r["n"] for r in a.values())
@@ -302,7 +320,7 @@ class Compare:
             low = int(key[0]) * BUCKET  # a range, so the index on id is used
             rows = (
                 f"SELECT id, coalesce(checksum, '') AS c FROM ir_attachment t "
-                f"WHERE t.id >= {low} AND t.id < {low + BUCKET} AND {ATTACHMENTS}"
+                f"WHERE t.id >= {low} AND t.id < {low + BUCKET} AND {files}"
             )
             old = {r["id"]: r["c"] for r in self.q("ref", rows)}
             new = {r["id"]: r["c"] for r in self.q("work", rows)}
@@ -425,7 +443,7 @@ class Compare:
             f"{m} ({s})" for m, s in work.items() if s in ("to upgrade", "to install", "to remove")
         )
         lost, gone = [], []
-        for name in sorted(ref - dropped):
+        for name in sorted(ref - dropped - set(self.leaving)):
             name = renamed.get(name, name)
             state = work.get(name)
             if state is None:
@@ -449,9 +467,9 @@ class Compare:
 NOT_FINISHED = {"query_timeout": "check_timeout", "query_failed": "check_failed"}
 
 
-def quality(runner, job_dir: Path, hop_logs: list[Path]) -> list[dict]:
-    """Checks 1 to 10 of docs/plan.md section 5, in order."""
-    c = Compare(runner, job_dir)
+def quality(runner, job_dir: Path, hop_logs: list[Path], leaving=()) -> list[dict]:
+    """Checks 1 to 10 of docs/plan.md section 5, in order. `leaving`: Enterprise's modules."""
+    c = Compare(runner, job_dir, tuple(leaving))
     steps = [
         (1, "Records per model", c.records),
         (2, "Trial balance", c.trial_balance),

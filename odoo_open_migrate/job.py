@@ -91,6 +91,21 @@ class Job:
         return (min(len(self.done_hops) + 1, n), n)
 
     @property
+    def leaving(self) -> tuple[str, ...]:
+        """Enterprise's modules in this backup: they do not come along."""
+        return tuple(self.report.get("enterprise", {}).get("modules", ()))
+
+    @property
+    def converts(self) -> bool:
+        """The backup is Enterprise: it becomes Community on the way."""
+        return self.edition == "enterprise"
+
+    @property
+    def result_edition(self) -> str:
+        """What comes out: always Community (enterprise.py)."""
+        return "community"
+
+    @property
     def result_name(self) -> str:
         """What the upgraded zip is called when it leaves: `acme-odoo19.zip`."""
         return f"{Path(self.filename).stem}-odoo{self.target.split('.')[0]}.zip"
