@@ -1,4 +1,4 @@
-// Migrate, "How do I make a backup?": the clicks per host, beside the drop zone (with and
+// Migrate, "How to create a backup": the clicks per host, beside the drop zone (with and
 // without a bucket). Checked against each host's own docs on 2026-12-21, see
 // docs/spikes/backup_howto_sources.md. Plain script, loaded after ui.js, before screens.js.
 "use strict";
@@ -70,7 +70,7 @@ function backupHelpDialog() {
   };
   const dlg = h("dialog", { class: "dialog dialog-help", "aria-labelledby": "help-title" },
     h("div", { class: "stack" },
-      h("h2", { id: "help-title" }, "How do I make a backup?"),
+      h("h2", { id: "help-title" }, "How to create a backup"),
       h("p", { class: "muted" }, "Download a backup zip that includes the filestore, then drop it here."),
       body,
       h("div", { class: "row-actions end" },
@@ -89,5 +89,5 @@ function backupHelpButton() {
     h("button", {
       type: "button", class: "btn btn-ghost btn-sm", "data-focus": "backup-help", "aria-haspopup": "dialog",
       onclick: () => backupHelpDialog(),
-    }, icon("info", 16, "ico-muted"), "How do I make a backup?"));
+    }, icon("info", 16, "ico-muted"), "How to create a backup"));
 }

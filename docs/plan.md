@@ -126,7 +126,7 @@ Rutger 2026-12-21):
    with a psql command, a COPY to or from a program or an extension we do
    not install is refused there, with the filter's own word, instead of in
    the first hop. The restore's isolation stays the real boundary.
-   Under the drop zone, with or without a bucket, How do I make a backup?
+   Under the drop zone, with or without a bucket, How to create a backup
    opens the clicks per host (Odoo.sh, Odoo Online, Cloudpepper), each
    checked against the host's own docs (docs/spikes/backup_howto_sources.md).
 2. **Uploaded.** A notification, Backup uploaded. The file shows with what we

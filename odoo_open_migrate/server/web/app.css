@@ -285,7 +285,7 @@ dialog.dialog h2 { font-size: 18px; line-height: 26px; color: var(--text); overf
 .zone-s3 .uppy-DragDrop-container:hover .uppy-DragDrop-browse { background: var(--accent-hover); }
 .zone-s3 .uppy-DragDrop-note:empty, .zone-s3 .file-upload-status { display: none; }
 
-/* How do I make a backup?: a small line under the drop zone, the hosts as tabs in a dialog */
+/* How to create a backup: a small line under the drop zone, the hosts as tabs in a dialog */
 .stack:has(> .help-line) { gap: 8px; }
 .help-line { display: flex; justify-content: center; }
 .help-line .btn { color: var(--muted); gap: 6px; }

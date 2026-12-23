@@ -155,7 +155,7 @@ def test_while_the_server_checks_an_upload_there_is_nothing_to_cancel():
 def test_the_start_page_says_how_to_make_a_backup_with_and_without_a_bucket():
     for bucket in (False, True):
         shown = render(None, ui={"bucket": bucket})[0]
-        assert "How do I make a backup?" in shown["buttons"], bucket
+        assert "How to create a backup" in shown["buttons"], bucket
 
 
 def test_how_to_make_a_backup_names_three_hosts_and_links_their_guides():
