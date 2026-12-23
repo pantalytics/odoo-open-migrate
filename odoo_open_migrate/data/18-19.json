@@ -4,7 +4,7 @@
  "page": "https://oca.github.io/OpenUpgrade/coverage_analysis/modules180-190.html",
  "branch": "19.0",
  "commit": "cdd4856eab54c5b7d237e722c6cd30a43175dbf3",
- "fetched": "2026-12-17",
+ "fetched": "2026-12-23",
  "modules": {
   "account": {
    "status": "Done",
@@ -2719,5 +2719,6 @@
   "sales_team_invoiced_target_domain": "sales_team_invoiced_target_report",
   "stock_valuation_layer_usage": "stock_move_valuation_usage",
   "website_odoo_debranding": "website_debranding"
- }
+ },
+ "moved": {}
 }

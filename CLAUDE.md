@@ -49,7 +49,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/backup_dump.py` | No manifest.json (Cloudpepper's download): the installed modules streamed out of `dump.sql`'s `ir_module_module` COPY block |
 | `odoo_open_migrate/coverage.py` | Parses OpenUpgrade's per-hop coverage pages and its renames to modules that are not Odoo's, and loads the shipped tables |
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `enterprise_to_community`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
-| `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (on OpenUpgrade's lists) or an app, OCA (a target release on PyPI) or other; an app a hop renames goes under its new name |
+| `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (the target has code for it in Odoo Community's repository) or an app; one Odoo dropped is an app too, OCA (a target release on PyPI) or other; an app a hop renames goes under its new name |
 | `odoo_open_migrate/oca.py` | An OCA app's release from PyPI when the run starts: the wheel for the exact version, SHA-256 checked, only `odoo/addons/<module>/` unpacked and verified; `oca_fetch_failed` otherwise |
 | `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
 | `odoo_open_migrate/agent.py` | The AI that proposes one fix per failed hop and answers the chat; read-only tools, cost cap per job |
@@ -73,7 +73,8 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
 | `odoo_open_migrate/server/web/` | The tool: six screens and the password sign-in (`signin.html`), vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
-| `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade. Run by hand, commit the result; nothing fetches at run time |
+| `odoo_open_migrate/data/odoo-<series>.json` | The modules of Odoo Community per version, from odoo/odoo's tree, and those its branch dropped since the release; with commit and date. What is Odoo's own is decided by this |
+| `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade and odoo/odoo. Run by hand, commit the result; nothing fetches at run time |
 | `scripts/trial_hop.py` | The only way to run the hop to 20.0 (`hops.TRIAL`), which nobody can pick yet (docs/spikes/hop_19_20.md) |
 | `scripts/make_test_zip.py` | Makes a filled 18.0, 17.0, 16.0 or 19.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |

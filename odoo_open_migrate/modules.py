@@ -1,9 +1,13 @@
 """Sort a backup's installed modules: Odoo's own, OCA's, and the rest.
 
-Odoo's own modules are the ones on OpenUpgrade's coverage lists for the hops
-from source to target, followed under their new name when a hop merged or
-renamed them (as `check.trace` does). OpenUpgrade upgrades those; they need
-no code from anyone.
+Odoo's own modules are the ones the target version has code for in Odoo
+Community's repository (`coverage.load_odoo`), followed under their new name
+when a hop merged or renamed them. OpenUpgrade upgrades those; they need no
+code from anyone. OpenUpgrade's lists alone do not do: they miss modules.
+
+A module that was Odoo's own and has no code on the target (Odoo dropped
+payment_alipay in 18.0) is an app from there on: without code it would stay
+`to upgrade` for good. The person hears that Odoo dropped it.
 
 A module a hop renames to one that is not Odoo's (`Hop.renamed`) is an app
 under its new name: Odoo dropped spreadsheet_dashboard_purchase in 18.0 and
@@ -26,11 +30,11 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass
 
-from .check import trace
-from .coverage import Hop, load_hop
-from .hops import plan
+from .check import NOT_ANALYSED, trace
+from .coverage import Hop, load_hop, load_odoo, odoo_modules
+from .hops import OLDEST, plan
 from .job import App
 
 PYPI_URL = "https://pypi.org/pypi/{name}/json"
@@ -45,6 +49,10 @@ _cache_lock = threading.Lock()
 _SERIES = re.compile(r"^(\d+)\.0$")
 _FINAL = re.compile(r"^\d+(?:\.\d+)*$")
 
+DROPPED = (
+    "Odoo {since} does not have it any more, and OCA has no release of it for {target}: "
+    "add its code for {target}, or leave it out of the upgrade."
+)
 NEEDS_CODE = "Not from Odoo or OCA: add its code for {target}, or leave it out of the upgrade."
 
 
@@ -65,32 +73,39 @@ def _major(series: str) -> int:
 
 
 def _hops(source: str, target: str) -> list[Hop]:
+    """The version hops; none when the backup is on the target already."""
     if source == target:
-        # On the target already. No hop: only the target's own modules tell an app apart. A
-        # module Odoo dropped on the way here (hr_contract) has no code on the target.
-        table = load_hop(_major(target))
-        own = {name: row for name, row in table.rows.items() if not row.new}
-        return [replace(table, rows=own, renamed={})]
+        return []
     return [load_hop(int(a.split(".")[0])) for a, _ in plan(_major(source), _major(target))]
 
 
-def _is_odoo(module: str, hops: list[Hop]) -> bool:
-    """On OpenUpgrade's list on some hop, under the name it has there."""
-    verdict = trace(module, hops)
-    return any(step.module in hop.rows for step, hop in zip(verdict.steps, hops, strict=True))
+def community_modules(series: str) -> frozenset[str]:
+    """The names of Odoo's own Community modules on `series`: Odoo's repository, with what
+    the version had since its release, and OpenUpgrade's list."""
+    return odoo_modules(_major(series))
 
 
-def community_modules(series: str) -> set[str]:
-    """The names of Odoo's own Community modules on `series`, from OpenUpgrade's list."""
-    return {name for name, row in load_hop(_major(series)).rows.items() if not row.new}
+@dataclass(frozen=True)
+class Place:
+    """Where an installed module is on the target."""
+
+    name: str
+    odoo: bool  # Odoo Community has code for it there
+    dropped: str = ""  # the first version Odoo does not have it in, when it was Odoo's own
 
 
-def app_name(module: str, hops: list[Hop]) -> str:
-    """The name `module` has as an app on the target, or "" when it is Odoo's own."""
-    name = module
-    for hop in hops:
-        name = hop.renamed.get(name, name)
-    return name if name != module or not _is_odoo(module, hops) else ""
+def place(module: str, source: str, target: str) -> Place:
+    name, dropped = module, ""
+    for hop in _hops(source, target):
+        after = hop.becomes(name)
+        if name in odoo_modules(hop.source) and after not in load_odoo(hop.target).modules:
+            dropped = dropped or f"{hop.target}.0"
+        name = after
+    if name in load_odoo(_major(target)).modules:
+        return Place(name, True)
+    if source == target and any(name in odoo_modules(v) for v in range(OLDEST, _major(target) + 1)):
+        dropped = target  # still installed, from an earlier version
+    return Place(name, False, dropped)
 
 
 def pypi_releases(module: str) -> list[str]:
@@ -155,19 +170,21 @@ def sort_apps(
     asked about several apps at a time.
     """
     ask = pypi or pypi_releases
-    hops = _hops(source, target)
-    named = {m: app_name(m, hops) for m in modules}
-    old = {new: m for m, new in named.items() if new and (new != m)}
-    candidates = sorted({new for new in named.values() if new})
+    places = {m: p for m in modules if not (p := place(m, source, target)).odoo}
+    old = {p.name: m for m, p in places.items()}
+    candidates = sorted(old)
     with ThreadPoolExecutor(max_workers=PYPI_WORKERS) as pool:
         releases = list(pool.map(ask, candidates))
     apps = []
     for module, found in zip(candidates, releases, strict=True):
-        version, was = oca_release(found, target), old.get(module, "")
+        version, before = oca_release(found, target), old[module]
+        was = before if before != module else ""
         if version:
             apps.append(App(module, "oca", state="found", source="oca", version=version, was=was))
-        else:
-            apps.append(App(module, "other", detail=NEEDS_CODE.format(target=target), was=was))
+            continue
+        since = places[before].dropped
+        detail = DROPPED if since else NEEDS_CODE
+        apps.append(App(module, "other", detail=detail.format(since=since, target=target), was=was))
     return apps
 
 
@@ -177,13 +194,12 @@ def odoo_modules_not_analysed(modules: dict[str, str], source: str, target: str)
     They do not block the upgrade; the tool shows them as watched by the AI.
     One entry per module, for its first such hop.
     """
-    hops = _hops(source, target) if source != target else []
+    hops = _hops(source, target)
     found = []
     for module in sorted(modules):
-        if app_name(module, hops):
+        if not place(module, source, target).odoo:
             continue
-        verdict = trace(module, hops)
-        step = next((s for s in verdict.steps if s.status == "not analysed"), None)
+        step = next((s for s in trace(module, hops).steps if s.status == NOT_ANALYSED), None)
         if step:
             found.append({"module": module, "hop": step.hop})
     return found

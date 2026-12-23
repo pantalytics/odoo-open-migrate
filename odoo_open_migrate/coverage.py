@@ -12,14 +12,23 @@ appears on the target version.
 with the URL and commit they came from. Beside them it keeps `renamed`: the
 modules a hop renames to one that is not Odoo's, from the same commit's
 `openupgrade_scripts/apriori.py`. Odoo drops such a module, or OCA renames its
-own; its code then comes from OCA. This module parses the page and
-reads the data files; it never fetches anything itself.
+own; its code then comes from OCA. `moved` holds Odoo's own modules that
+apriori.py renames or merges while the page has no row for them.
+
+The page does not name every module of Odoo Community (payment_ogone on 17.0,
+l10n_sk_peppol on 18.0). What Odoo Community has on a version is read from
+Odoo's own repository into `data/odoo-<series>.json` (`load_odoo`).
+
+This module parses the page and reads the data files; it never fetches
+anything itself.
 """
 
 import ast
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
+from functools import cache
 from importlib import resources
 
 COVERED = ("Done", "Nothing to do")
@@ -78,15 +87,30 @@ def parse_rst(text: str) -> dict[str, Row]:
     return rows
 
 
-def parse_renamed(apriori: str, rows: dict[str, Row]) -> dict[str, str]:
-    """`renamed_modules` of an apriori.py (read, never run), to names not in `rows`."""
-    for node in ast.parse(apriori).body:
+def _apriori(text: str, name: str) -> dict[str, str]:
+    """One of apriori.py's tables; the file is read, never run."""
+    for node in ast.parse(text).body:
         if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "renamed_modules" for t in node.targets
+            isinstance(t, ast.Name) and t.id == name for t in node.targets
         ):
-            renamed = ast.literal_eval(node.value)
-            return {old: new for old, new in sorted(renamed.items()) if new not in rows}
-    raise ValueError("no renamed_modules found: not an OpenUpgrade apriori.py")
+            return ast.literal_eval(node.value)
+    raise ValueError(f"no {name} found: not an OpenUpgrade apriori.py")
+
+
+def parse_renamed(apriori: str, rows: dict[str, Row]) -> dict[str, str]:
+    """`renamed_modules` of an apriori.py, to names not in `rows`."""
+    renamed = _apriori(apriori, "renamed_modules")
+    return {old: new for old, new in sorted(renamed.items()) if new not in rows}
+
+
+def parse_moved(apriori: str, rows: dict[str, Row], odoo: Collection[str]) -> dict[str, str]:
+    """What apriori.py renames or merges of `odoo`'s own modules that have no row."""
+    moves = _apriori(apriori, "renamed_modules") | _apriori(apriori, "merged_modules")
+    return {
+        old: new
+        for old, new in sorted(moves.items())
+        if old in odoo and old not in rows and new in rows
+    }
 
 
 @dataclass(frozen=True)
@@ -98,12 +122,51 @@ class Hop:
     fetched: str
     rows: dict[str, Row]
     renamed: dict[str, str] = field(default_factory=dict)
+    moved: dict[str, str] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
         return f"{self.source}.0 to {self.target}.0"
 
+    def becomes(self, module: str) -> str:
+        """The name `module` has after this hop: its own, or where it was renamed or merged to."""
+        if new := self.renamed.get(module) or self.moved.get(module):
+            return new
+        row = self.rows.get(module)
+        return (row.moved_to if row and row.removed else None) or module
 
+
+@dataclass(frozen=True)
+class OdooModules:
+    """Odoo Community's own modules on one version, by its repository."""
+
+    modules: frozenset[str]  # on the branch now: the version has code for these
+    removed: frozenset[str]  # on the branch after its release, and no longer
+
+    @property
+    def ever(self) -> frozenset[str]:
+        return self.modules | self.removed
+
+
+@cache
+def load_odoo(major: int) -> OdooModules:
+    path = resources.files("odoo_open_migrate") / "data" / f"odoo-{major}.0.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise LookupError(f"no list of Odoo Community's modules on {major}.0") from None
+    return OdooModules(frozenset(raw["modules"]), frozenset(raw["removed"]))
+
+
+@cache
+def odoo_modules(major: int) -> frozenset[str]:
+    """Every name that is Odoo Community's own on `major`.0: on its branch now or since its
+    release, or on OpenUpgrade's list for the version."""
+    listed = {name for name, row in load_hop(major).rows.items() if not row.new}
+    return load_odoo(major).ever | listed
+
+
+@cache
 def load_hop(source: int) -> Hop:
     """The table for the hop from `source`.0 to the next major."""
     path = resources.files("odoo_open_migrate") / "data" / f"{source}-{source + 1}.json"
@@ -116,4 +179,4 @@ def load_hop(source: int) -> Hop:
         for name, r in raw["modules"].items()
     }
     head = (raw["source_url"], raw["commit"], raw["fetched"])
-    return Hop(source, source + 1, *head, rows, raw["renamed"])
+    return Hop(source, source + 1, *head, rows, raw["renamed"], raw["moved"])

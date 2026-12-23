@@ -15,6 +15,7 @@ from odoo_open_migrate.community.coverage import App, table
 from odoo_open_migrate.compare import Compare
 from odoo_open_migrate.compare_enterprise import came_along, went_along
 from odoo_open_migrate.job import JobStore
+from odoo_open_migrate.modules import community_modules
 from odoo_open_migrate.pipeline import Pipeline, PipelineError
 from odoo_open_migrate.runner import RunError
 from odoo_open_migrate.runner.fake import FakeRunner
@@ -322,3 +323,36 @@ def test_rows_that_stood_on_enterprise_went_with_it(tmp_path):
     assert went_along(c, "res.partner", {7, 9}) == set()
     assert came_along(c, "mail.alias", {7, 9}) == {7}
     assert went_along(Compare(c.runner, tmp_path), "mail.alias", {7, 9}) == set()
+
+
+# -- Odoo's own list -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "series, name",
+    [
+        ("16.0", "account_peppol"),
+        ("16.0", "payment_worldline"),
+        ("16.0", "account_add_gln"),
+        ("16.0", "hw_l10n_eg_eta"),  # dropped within the version
+        ("17.0", "payment_ogone"),
+        ("17.0", "l10n_mr"),
+        ("17.0", "website_sale_mrp"),
+        ("17.0", "account_peppol_response"),
+        ("17.0", "l10n_it_xml_export"),  # went to Enterprise within the version
+        ("18.0", "l10n_sk_peppol"),
+        ("18.0", "l10n_pl_edi_batch"),
+        ("19.0", "l10n_id_pajakio"),
+    ],
+)
+def test_a_module_openupgrade_does_not_list_is_not_enterprises(tmp_path, series, name):
+    path = tmp_path / "b.zip"
+    path.write_bytes(enterprise_zip(series, (*MODULES, (9, name, *MODULES[0][2:]))))
+    found = backup_dump.enterprise(path, community_modules(series))
+    assert found.modules == ["helpdesk", "web_enterprise"]
+
+
+def test_a_module_that_went_to_enterprise_is_enterprises_when_it_says_so():
+    community = community_modules("17.0")
+    theirs = backup_dump._enterprise("l10n_it_xml_export", "OEEL-1", "Odoo S.A.", community)
+    assert theirs is True

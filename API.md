@@ -86,10 +86,13 @@ A refused zip answers `{"refused": "<reason>", "detail": "<sentence>"}`.
 | `saas_series` | An Odoo Online series between two majors (`saas~17.2`) | no |
 
 Per module and hop the status is OpenUpgrade's word (`Done`,
-`Nothing to do`), `not analysed` (the row is there and empty), or `unknown`
-(the module is not on OpenUpgrade's list: the customer's own, a third
-party's). A module OpenUpgrade merged or renamed
-("Merged into account.") is followed under its new name on the next hop.
+`Nothing to do`) or one of ours: `not analysed` (Odoo's own, and OpenUpgrade
+has an empty row for it or none), `dropped` (Odoo's own until this hop; the
+next version has no code for it under any name), or `unknown` (not Odoo's:
+the customer's own, a third party's). What is Odoo's own is read from Odoo
+Community's repository, per version (`data/odoo-<series>.json`). A module
+OpenUpgrade merged or renamed ("Merged into account.") is followed under its
+new name on the next hop.
 
 ### Refusals and stops
 
@@ -732,6 +735,16 @@ result gets back on exactly the rows that were on in the backup. The job's
   `failed` with `same_version` at upload; that refusal is gone, the check's
   path of that name stays and is ready). New: the step `Same version` in
   `hops`. The platform change that follows is under "Same version".
+
+- 2026-12-23, Odoo's own modules: which modules are Odoo Community's is read
+  from Odoo's repository, no longer from OpenUpgrade's lists alone. The
+  check has a new step status `dropped`; it was `not analysed`,
+  `Nothing to do` or `unknown`. A module Odoo dropped before the target is
+  now in the job's `apps` (code to add, or left out) and its `detail` says
+  which version dropped it; it stayed `to upgrade` and failed quality check
+  8. A module of Odoo's that OpenUpgrade does not list needs no code any more
+  and is in `report.not_analysed`. *Platform change that follows.* None: the
+  shapes are the same; a list of step statuses there gets `dropped`.
 
 - 2026-12-23, Enterprise in, Community out: an Enterprise backup of 16.0 to
   19.0 is taken (it was `enterprise_not_yet`). New: the hops `Enterprise to

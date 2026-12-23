@@ -2,7 +2,8 @@ import json
 
 from odoo_open_migrate.__main__ import main
 from odoo_open_migrate.backup import read
-from odoo_open_migrate.check import as_dict, check
+from odoo_open_migrate.check import as_dict, check, trace
+from odoo_open_migrate.coverage import load_hop
 from odoo_open_migrate.stops import NO_FILESTORE
 
 
@@ -40,6 +41,21 @@ def test_a_merged_module_is_followed_under_its_new_name(make_zip, manifest):
     verdict = next(m for m in result.modules if m.module == "account_sequence")
     assert [s.module for s in verdict.steps] == ["account_sequence", "account", "account"]
     assert verdict.covered
+
+
+def test_odoos_own_module_without_a_row_is_not_unknown():
+    hops = [load_hop(17), load_hop(18)]
+    steps = [(s.module, s.status) for s in trace("payment_ogone", hops).steps]
+    assert steps == [("payment_ogone", "not analysed"), ("payment_worldline", "not analysed")]
+    assert trace("my_own", hops).first_gap.status == "unknown"
+
+
+def test_a_module_odoo_dropped_is_a_gap_whatever_its_row_says():
+    """OpenUpgrade has `Nothing to do` for membership: 19.0 has no code for it."""
+    gap = trace("membership", [load_hop(18)]).first_gap
+    assert gap.status == "dropped" and "19.0 does not have it" in gap.note
+    gap = trace("spreadsheet_dashboard_purchase", [load_hop(17)]).first_gap
+    assert "spreadsheet_dashboard_purchase_oca is not Odoo's" in gap.note
 
 
 def test_enterprise_goes_to_community_without_its_own_modules(make_zip):

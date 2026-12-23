@@ -4,7 +4,7 @@
  "page": "https://oca.github.io/OpenUpgrade/coverage_analysis/modules160-170.html",
  "branch": "17.0",
  "commit": "648a8d35620bcb7ebd306f77dee480de23c1330f",
- "fetched": "2026-12-17",
+ "fetched": "2026-12-23",
  "modules": {
   "account": {
    "status": "Done",
@@ -2439,5 +2439,6 @@
   "l10n_es_pos": "l10n_es_pos_oca",
   "mail_activity_unlink_log": "mail_activity_cancel_tracking",
   "mail_template_attachment_i18n": "mail_template_attachment_per_lang"
- }
+ },
+ "moved": {}
 }

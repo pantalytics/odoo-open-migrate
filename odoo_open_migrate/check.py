@@ -26,7 +26,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from .backup import ENTERPRISE, Backup
-from .coverage import Hop, load_hop
+from .coverage import Hop, load_hop, load_odoo, odoo_modules
 from .hops import NEWEST, OLDEST
 from .stops import NO_FILESTORE
 
@@ -39,6 +39,9 @@ TO_COMMUNITY = "enterprise_to_community"
 TOO_NEW = "too_new"
 TOO_OLD = "too_old"
 SAAS_SERIES = "saas_series"
+
+# A step's status beside OpenUpgrade's own words (`coverage.COVERED`).
+NOT_ANALYSED, DROPPED, UNKNOWN = "not analysed", "dropped", "unknown"
 
 READY_PATHS = (SAME_VERSION, OPENUPGRADE, TO_COMMUNITY)
 
@@ -83,18 +86,30 @@ class Check:
 
 
 def trace(module: str, hops: list[Hop]) -> ModuleVerdict:
-    """Follow one module through every hop, under the name it has on each."""
+    """Follow one module through every hop, under the name it has on each.
+
+    A module without a row is `not analysed` when it is Odoo Community's own on that version,
+    `unknown` otherwise. One of Odoo's own that the next version has no code for, under any
+    name, is `dropped` there, whatever OpenUpgrade's row says of its tables.
+    """
     steps: list[Step] = []
     name = module
     for hop in hops:
-        row = hop.rows.get(name)
-        if row is None:
-            steps.append(Step(hop.name, name, "unknown", "not in OpenUpgrade's list", False))
-            continue
-        status = row.status or "not analysed"
-        steps.append(Step(hop.name, name, status, row.note, row.covered))
-        if row.removed and row.covered and row.moved_to:
-            name = row.moved_to
+        row, after = hop.rows.get(name), hop.becomes(name)
+        odoo = name in odoo_modules(hop.source)
+        if odoo and after not in load_odoo(hop.target).modules:
+            gone = f"Odoo {hop.target}.0 does not have it"
+            gone += f", {after} is not Odoo's" if after != name else ""
+            note = f"{gone}. {row.note if row else ''}".strip()
+            steps.append(Step(hop.name, name, DROPPED, note, False))
+        elif row:
+            status = row.status or NOT_ANALYSED
+            steps.append(Step(hop.name, name, status, row.note, row.covered))
+        elif odoo:
+            steps.append(Step(hop.name, name, NOT_ANALYSED, "not in OpenUpgrade's list", False))
+        else:
+            steps.append(Step(hop.name, name, UNKNOWN, "not in OpenUpgrade's list", False))
+        name = after
     return ModuleVerdict(module, all(s.covered for s in steps), steps)
 
 

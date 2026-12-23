@@ -101,6 +101,52 @@ def test_on_the_target_only_the_targets_own_modules_are_odoos():
     assert [(a.module, a.state) for a in apps] == [("hr_contract", "needs_code")]
 
 
+def not_asked(name):
+    raise AssertionError(f"{name} is Odoo's own")
+
+
+@pytest.mark.parametrize("source, name", [("18.0", "l10n_sk_peppol"), ("17.0", "l10n_mr")])
+def test_odoos_own_module_openupgrade_does_not_list_needs_no_code(source, name):
+    installed = {"base": source, name: source}
+    assert sort_apps(installed, source, "19.0", pypi=not_asked) == []
+    hop = f"{source} to {int(source[:2]) + 1}.0"
+    assert odoo_modules_not_analysed(installed, source, "19.0") == [{"module": name, "hop": hop}]
+    assert sort_apps({name: "19.0"}, "19.0", "19.0", pypi=not_asked) == []
+
+
+def test_a_move_openupgrade_makes_without_a_row_is_followed():
+    """17.0 to 18.0 renames payment_ogone to payment_worldline; its page does not say so."""
+    installed = {"payment_ogone": "17.0", "account_debit_note_sequence": "17.0"}
+    assert sort_apps(installed, "17.0", "19.0", pypi=not_asked) == []
+    found = odoo_modules_not_analysed(installed, "17.0", "19.0")
+    assert {f["module"] for f in found} == set(installed)
+
+
+@pytest.mark.parametrize(
+    "name, source, since",
+    [
+        ("payment_alipay", "17.0", "18.0"),  # not on OpenUpgrade's page
+        ("pos_mercury", "16.0", "18.0"),  # on it, as removed, going nowhere
+        ("hr_contract", "19.0", "19.0"),  # still installed on the target
+    ],
+)
+def test_a_module_odoo_dropped_asks_for_code_and_says_why(name, source, since):
+    (app,) = sort_apps({name: source}, source, "19.0", pypi=lambda n: [])
+    assert (app.module, app.kind, app.state) == (name, "other", "needs_code")
+    assert app.detail.startswith(f"Odoo {since} does not have it any more")
+    assert odoo_modules_not_analysed({name: source}, source, "19.0") == []
+    assert sort_apps({name: source}, source, "19.0", pypi=lambda n: ["19.0.1.0.0"])[0].kind == "oca"
+
+
+def test_every_module_of_odoo_has_a_place_on_every_way():
+    """Odoo's code on the target, or a named version that dropped it: never `not Odoo's`."""
+    for source in (16, 17, 18, 19):
+        for target in range(source, 20):
+            for name in modules.community_modules(f"{source}.0"):
+                found = modules.place(name, f"{source}.0", f"{target}.0")
+                assert found.odoo or found.dropped, (name, source, target)
+
+
 def test_oca_release_takes_newest_final_of_the_series():
     assert oca_release(["19.0.1.0.9", "19.0.1.0.10", "190.0.1"], "19.0") == "19.0.1.0.10"
     assert oca_release(["19.0.2.0.0.99.dev1"], "19.0") == ""
