@@ -16,7 +16,7 @@ Where it goes:
 - `sign_template_tag` to `pan.sign.tag`.
 
 A template is only for the people it was for; when that cannot be told, for its responsible.
-sign_oca's own hash chain stays empty on old signatures: it did not see them.
+sign_oca's own hash chain stays empty on old signatures. Rights: who had Sign's gets the same.
 
 Not carried: requests by public link (they have no signer), the separate values and signature
 images signers filled in (they are in the signed PDF), the mail subject, the page to go to
@@ -43,6 +43,8 @@ KNOWN = {"name": "sign_oca.sign_field_name", "email": "sign_oca.sign_field_email
          "phone": "sign_oca.sign_field_phone", "signing_date": "pan_sign.sign_field_date"}
 KIND = {"signature": "sign_oca.sign_field_signature", "check": "sign_oca.sign_field_check",
         "text": "sign_oca.sign_field_text"}
+RIGHTS = {"sign.group_sign_user": "sign_oca.sign_oca_group_user",
+          "sign.group_sign_manager": "sign_oca.sign_oca_group_admin"}
 
 env = env(
     context=dict(
@@ -114,12 +116,9 @@ class Users:
         self.company = {u.id: u.company_id.id for u in users}
         self.internal = set(users.filtered(lambda u: not u.share).ids)
         self.active = set(users.filtered("active").ids) & self.internal
-        self.met = set()  # who made or may use something: they get the app
 
     def responsible(self, *uids):
-        uid = next((u for u in uids if u in self.internal and u != 1), 1)
-        self.met.add(uid)
-        return uid
+        return next((u for u in uids if u in self.internal and u != 1), 1)
 
 
 users = Users()
@@ -228,7 +227,6 @@ class Templates:
                     continue
                 owner = users.responsible(row.get("user_id"), row.get("create_uid"))
                 allowed = {u for u in people.get(row["id"], []) if u in users.internal} | {owner}
-                users.met |= allowed
                 data, items, offset = None, [], 0
                 if len(found) > 1:
                     pdfs = [env["ir.attachment"].browse(a).raw for a, _items in found]
@@ -463,16 +461,20 @@ class Requests:
         kept.carried("sign_log", [e["id"] for e in events])
 
 
+def load_rights():
+    for row in kept.rows("res_groups_users_rel", order="uid"):
+        if row["group_name"] in RIGHTS and row["uid"] in users.active - {1}:
+            env.ref(RIGHTS[row["group_name"]]).write({"user_ids": [Command.link(row["uid"])]})
+
+
 def main():
+    load_rights()
     if not (todo("sign_template") or todo("sign_request")):
         return
-    tags = load_tags()
-    roles = load_roles()
+    tags, roles = load_tags(), load_roles()
     templates = Templates(roles, tags)
     templates.load()
     Requests(templates, roles, tags).load()
-    env.ref("sign_oca.sign_oca_group_user").write(
-        {"user_ids": [Command.link(u) for u in sorted((users.met & users.active) - {1})]})
     for key, text in NOTES.items():
         if seen[key]:
             kept.note("Sign: " + text.format(seen[key]))

@@ -91,11 +91,15 @@ assert {i.field_id.name: i.page for i in both.item_ids} == {"Signature": 1, "IBA
 assert File.browse(7003).res_model == "res.partner"
 
 # who sees what
-assert rowan.has_group("sign_oca.sign_oca_group_user") and sky.has_group(
-    "sign_oca.sign_oca_group_user"
-)
+lee = env["res.users"].browse(9003)
+assert rowan.has_group("sign_oca.sign_oca_group_user")
+assert not rowan.has_group("sign_oca.sign_oca_group_manager")
+assert sky.has_group("sign_oca.sign_oca_group_admin")
+assert not lee.has_group("sign_oca.sign_oca_group_user")
+assert not Request.with_user(lee).search([])
+assert done.with_user(rowan).read(["state", "pan_signed_attachment_id"])
 assert set(Request.with_user(rowan).search([]).ids) == {done.id, wait.id}
-assert set(Request.with_user(sky).search([]).ids) == {request("Stopped").id}
+assert len(Request.with_user(sky).search([])) == 4
 assert env["sign.oca.template"].with_user(rowan).search([]) == lease
 assert env["sign.oca.template"].with_user(sky).search([]) == lease | both
 

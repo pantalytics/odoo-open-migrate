@@ -11,6 +11,18 @@ INSERT INTO res_groups_users_rel (gid, uid)
 SELECT d.res_id, u.id FROM ir_model_data d, res_users u
  WHERE d.module = 'base' AND d.name = 'group_user' AND u.id IN (9001, 9002);
 
+-- Sky managed Sign, Rowan used it, Lee works here without it.
+INSERT INTO res_partner (id, name, email, active, type, is_company, commercial_partner_id, complete_name)
+VALUES (9003, 'Lee Clerk', 'lee@sign.example.com', true, 'contact', false, 9003, 'Lee Clerk');
+INSERT INTO res_users (id, login, partner_id, company_id, active, share, notification_type) VALUES (9003, 'lee', 9003, 1, true, false, 'email');
+INSERT INTO res_company_users_rel (cid, user_id) VALUES (1, 9003);
+INSERT INTO res_groups_users_rel (gid, uid)
+SELECT d.res_id, 9003 FROM ir_model_data d WHERE d.module = 'base' AND d.name = 'group_user';
+CREATE TABLE oom_enterprise.e_res_groups_users_rel (uid int, gid int, group_name text);
+INSERT INTO oom_enterprise.e_res_groups_users_rel VALUES
+ (9001, 801, 'sign.group_sign_user'), (9002, 802, 'sign.group_sign_manager'), (9003, 803, 'sign.group_unknown');
+SELECT oom_enterprise.keep('res_groups_users_rel', 'pairs');
+
 CREATE TABLE oom_enterprise.e_sign_template_tag (id int, name jsonb, color int);
 INSERT INTO oom_enterprise.e_sign_template_tag VALUES (1, '{"en_US": "HR", "nl_NL": "Personeel"}', 2), (2, '{"en_US": "NDA"}', 0);
 SELECT oom_enterprise.keep('sign_template_tag');
