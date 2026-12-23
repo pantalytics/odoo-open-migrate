@@ -227,7 +227,7 @@ an issuer that does not answer is `503 idp_unreachable`.
 job). Every job route and every `migrate_*` tool sees only the caller's own
 jobs; another person's job is `404 no_job`, the same answer as for a job
 that is not there. `GET /api/me` says who is signed in, and how (`mode`: `oidc`, `password`, `local`). A person has at
-most 3 jobs that are not `done` or `failed` (uploads still coming in
+most 3 jobs that are not `done`, `needs_review` or `failed` (uploads still coming in
 count); a fourth upload is `409 too_many_jobs` until one finishes or is
 removed (`DELETE /api/jobs/{id}`).
 
@@ -275,7 +275,12 @@ kept 10 minutes.
 
 `uploaded` → `needs_code` (apps not from Odoo or OCA wait for code) →
 `ready` → `running` → `needs_fix` (a hop failed; the AI may propose a fix)
-→ `running` again after a yes → `done`. Or `failed` (refused, or a step no
+→ `running` again after a yes → `done`, or `needs_review`: every hop passed
+and both results are there, but a quality check failed or did not finish.
+`problems` on the job and in the report names those checks: `[{"n", "name",
+"detail", "failed"}]`, `failed` false for one that did not finish (`[]` on a
+job in `done`). A program treats `needs_review` as finished and shows
+`problems` before it offers the result. Or `failed` (refused, or a step no
 fix can help; `error.reason` says which) or `gave_up` (5 fixes on one hop
 did not help; a person takes over). A job left `running` when the worker
 process restarted is `failed` with `worker_restarted` once it is back (the
@@ -297,7 +302,13 @@ when a hop had passed and the worker did not restart since, `running`
 again from where it broke (`report.snapshots_kept` says how: `snapshot`
 takes the snapshot that broke again, `rollback` goes back to the snapshot
 of the hop that broke, `finish` only checks and packs again when every hop
-had passed). A broken rollback keeps nothing: its retry starts afresh. A run that cannot get an
+had passed). A broken rollback keeps nothing: its retry starts afresh.
+
+A job on `needs_fix` has `retryable: true` too: what stopped the step can have
+been passing, or a fault of this tool that is mended by now. `retry` then
+answers `running` and runs that step again from its snapshot with the fixes
+already approved. It counts no try, and a proposal keeps waiting for its yes;
+while the AI looks it is `409 ai_busy`. A run that cannot get an
 app's code ends `failed` before the restore: `oca_fetch_failed` (the OCA
 release on PyPI could not be fetched or checked; the code is fetched when
 the run starts, not when the target is picked) or `code_missing` (an app
@@ -351,14 +362,14 @@ gVisor) stays the boundary; this gate is in front of it.
 | `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
 | `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
 | `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed`; `checking`, `check_not_passed` as above |
-| `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states) |
+| `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states); from `needs_fix` always `running` |
 | `POST /api/jobs/{id}/fixes/{fix}/approve` | | the job, `running`: the fix joins the recipe and the hop runs again from its snapshot |
 | `POST /api/jobs/{id}/fixes/{fix}/reject` | | the job, still `needs_fix`; the proposal is gone |
 | `POST /api/jobs/{id}/chat` | `{"text": "..."}` | `{"answer": "...", "job": {...}}`. When the person asks for a change and the AI proposes one, it is the job's `proposal`, waiting for approve or reject. Only on a job in `needs_fix`, `failed` or `gave_up` (`wrong_state`); one chat at a time (`ai_busy`) |
 | `GET /api/jobs/{id}/report` | | `{"job", "state", "error", "report"}` |
 | `GET /api/jobs/{id}/log?hop=16.0 to 17.0&lines=200` | | `text/plain`: the last lines (at most 2000) of a hop's log (default: the hop the job is at), quoted values taken out line by line; `no_log` when there is none |
-| `GET /api/jobs/{id}/result` | | the upgraded zip (`<name>-odoo19.zip`), once `done` |
-| `POST /api/jobs/{id}/handover` | | a signed link to the upgraded zip, for the program that builds a server from it ("Signed links"); only the job's owner, only once `done` (`409 wrong_state`) |
+| `GET /api/jobs/{id}/result` | query `mode`: `test` (when left out) or `live` | the upgraded zip (`<name>-odoo19-test.zip`, `<name>-odoo19-live.zip`), once `done` or `needs_review` ("Test copy or go live"); `422 bad_mode` for another word |
+| `POST /api/jobs/{id}/handover` | query `mode`: `test` or `live`, required (`422 mode_needed`) | a signed link to the upgraded zip, for the program that builds a server from it ("Signed links"); only the job's owner, only once `done` or `needs_review` (`409 wrong_state`) |
 | `PUT /api/links/upload/{token}` | the backup zip itself, no multipart | `201`, "Signed links" |
 | `GET /api/links/result/{token}` | | the upgraded zip, "Signed links" |
 
@@ -380,20 +391,35 @@ The job, as `GET /api/jobs/{id}` answers it:
              "agent": {"busy": false, "calls": [{"tool": "query", "sql": "SELECT ...", "is_error": false}]},
              "approvals": [{"fix": "a1b2c3d4", "door": "screen", "sub": "<sub>", "at": "<iso time>"}],
              "check": {"ok": true, "checked_at": "<iso time>"},
-             "result": {"size": 734003200, "sha256": "<64 hex>"},
+             "result": {"test": {"size": 734003200, "sha256": "<64 hex>"}, "live": {"...": "..."}},
              "run_seconds": 1624.8, "checks": [{"n": 7, "name": "...", "ok": true, "detail": ""}]},
   "chat": [{"role": "person", "text": "..."}, {"role": "ai", "text": "..."}],
   "proposal": {"id": "a1b2c3d4", "hop": "17.0 to 18.0", "when": "pre", "kind": "sql",
-               "body": "...", "why": "...", "by": "agent", "approved": false},
+               "body": "...", "why": "...", "by": "agent", "approved": false,
+               "effect": "...", "runs": "..."},
+  "problems": [],
   "fixes": [], "ai": true, "targets": ["19.0", "18.0", "17.0"], "retryable": false,
   "checking": false, "delete_at": "<iso time>",
   "ai_cost_eur": 0.0, "created_at": "...", "updated_at": "..."
 }
 ```
 
+`apps[].kind` is `oca` (its release on PyPI), `theme` (one of Odoo's own
+website themes, from https://github.com/odoo/design-themes at a pinned
+commit; `source` is that repository `@` the commit) or `other` (the person
+gives its code). The first two are `found` from the start and fetched when the
+run starts; a theme that cannot be fetched then is `open_app_fetch_failed`.
+
 `apps[].was` is the app's name in the backup when a hop renames it
 (`spreadsheet_dashboard_purchase` is OCA's `spreadsheet_dashboard_purchase_oca`
 from 18.0 on); `module` is then the new name, the one its code must have.
+A fix, in `proposal`, `fixes` and the answer of `migrate_propose_fix`, says
+what it does: `effect` is a sentence made from the fix itself, not from the
+AI's `why` ("Uninstalls sale, and every app that needs it, and deletes their
+data."), and `runs` the exact text that runs (`""` for a `skip`). Both are
+for the person who says yes. A fix with a character that a screen does not
+show, or shows in another order (zero width, bidi, a blank that is not a
+space), is refused with `hidden_text`.
 `proposal` is the newest fix not yet approved for the hop the job stopped
 at. `report.agent.busy` is true while the AI is still looking; on a failed
 look it has `reason` and `detail` (`ai_cap`, `ai_steps`, `ai_refused`,
@@ -480,7 +506,7 @@ go, Odoo 19.0 loads the database once with the code of every app, and only the
 apps not from Odoo are updated, to the code given; Odoo's own are not, so
 what the customer changed in a standard view stays. An installed app without
 code stops the step (`needs_fix`, the log says `no code for: <app>`). The
-report, checks 1 to 8, `report.schedules`, `report.result`, the result zip and
+report, checks 1 to 8, `report.result`, both result zips and
 the handover are the same as after an upgrade. There is no
 `report.community`, `source` and `target` are both `19.0`.
 
@@ -532,14 +558,43 @@ fetched (a retry can help); `open_app_missing`: it has no pin, or the module
 is not in it. `left_behind_refused`: what the last step left as its zip is
 not one regular file, or over 100 GiB; it is never copied or served then.
 
-**Handover link**, from `POST /api/jobs/{id}/handover` or
+**Test copy or go live.** A run ends with the finished database twice, and the
+person chooses at the end, as often as wanted, without another run:
+
+- `test`, a test copy, what the doors for a person give when nothing is said.
+  Odoo's own `neutralize` ran on it (the `data/neutralize.sql` of every
+  installed module, the open apps' and the customer's included), then ours for
+  what that leaves (`runner/testcopy.sql`): mail servers, incoming mail,
+  scheduled actions, payment providers (also off the website) and webhooks are
+  off, the passwords and keys of those are out, and Odoo shows its own banner,
+  on the login page too. A copy on which something is still on is never handed
+  out: the run ends `failed` with `test_copy_failed`.
+- `live`, to go live with: as it was in the backup. What starts again in it is
+  in `report.result.live.starts`.
+
+`report.result` is `{"test": {"size", "sha256"}, "live": {"size", "sha256",
+"starts", "was_test_copy"}}`. `starts` counts `mail_servers`, `incoming_mail`,
+`scheduled_actions`, `payment_providers`, `webhooks` and `waiting_emails` (a
+kind whose app is not installed is left out). `was_test_copy`: the backup was
+marked as a test copy by Odoo itself, and the live result still is.
+
+Both are the whole database, so both are secret. In the test copy too: the
+users' password hashes, two-factor secrets and API key hashes, sign-up and
+portal links, `database.secret`, saved payment tokens, keys of apps that have
+no `neutralize.sql`, and what somebody typed into a system parameter. In the
+live result: everything the backup had.
+
+**Handover link**, from `POST /api/jobs/{id}/handover?mode=` or
 `migrate_handover`: for the program that fills a new Odoo server with the
 result. It answers:
 
 ```json
 {
   "url": "https://migrate.example.com/api/links/result/<token>",
-  "filename": "acme-odoo19.zip",
+  "filename": "acme-odoo19-live.zip",
+  "mode": "live",
+  "starts": {"mail_servers": 1, "scheduled_actions": 34, "payment_providers": 2},
+  "problems": [],
   "size": 734003200,
   "sha256": "<64 hex, or null>",
   "version": "19.0",
@@ -553,15 +608,19 @@ result. It answers:
 }
 ```
 
-`GET url` streams exactly that job's result zip, and nothing else. It is
+`mode` is `test` or `live`, always said by the caller: a server is built from
+one of the two on purpose (`422 mode_needed`). `starts` is what starts again
+(`{}` for `test`), `problems` the checks that failed or did not finish.
+
+`GET url` streams exactly that zip of that job, and nothing else. It is
 valid 2 hours and **not** single use: building a server takes a while and a
 download may be tried again (`Range` works). Every other method is `405`.
 It dies earlier when the job is removed (`404 no_job`), by hand or at its
 `delete_at`; `expires_at` is the earlier of the two. A download that already
-runs is finished. `sha256` is made when the zip is packed (`report.result`,
-`{"size", "sha256"}`); `null` for a job from before that. `apps` are the
+runs is finished. `sha256` is made when the zip is packed. `apps` are the
 apps not from Odoo that are in the database: the new server needs their
-code. After an Enterprise backup the open apps are among them, `kind` `open`
+code. One of Odoo's own website themes is among them with `kind` `theme` and
+`source` its repository at a commit. After an Enterprise backup the open apps are among them, `kind` `open`
 and `source` a repository at a commit; `enterprise` names the Enterprise
 modules the backup had and the result does not (`[]` for a Community backup); `python` is what they need installed;
 `left_behind` (else `null`) is a second link, to the zip with what is not in
@@ -638,15 +697,15 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_upload_link` | `filename` (default `backup.zip`) | a link and a `curl` line with which the person sends a backup from their own computer ("Signed links"); `too_many_jobs` as for the route |
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
-| `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
+| `migrate_add_code` | `job`, `module`, `github` or `leave_out` (uninstalls the app and deletes its data) | `.../apps/{module}` |
 | `migrate_start` | `job`, `target` (optional, the version expected) | `.../start`. While the backup is checked it is `checking` (poll `migrate_status` until `checking` is false, then start again); `check_not_passed` when the check failed |
-| `migrate_retry` | `job` | `.../retry` |
+| `migrate_retry` | `job` | `.../retry`, on `failed` with `retryable` and on `needs_fix` |
 | `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log, redacted line by line (quoted values out, names kept) |
 | `migrate_query` | `job`, `sql`, `db` (`work` or `ref`) | one read-only `SELECT` or `WITH` statement, the same rule as the AI's (`runner/readonly.py`); at most 20 rows, each value cut at 200 characters; not while `running` |
 | `migrate_propose_fix` | `job`, `when` (`pre`/`post`), `kind` (`sql`/`uninstall`/`rename`/`skip`), `body`, `why` | a fix for the hop the job stopped at, not yet approved |
 | `migrate_approve_fix` | `job`, `fix_id` | `.../fixes/{fix}/approve`, only after the person said yes; recorded with `door: mcp` |
 | `migrate_report` | `job` | `.../report`, the same `{job, state, error, report}` |
-| `migrate_handover` | `job` | `.../handover`, the same answer and refusals |
+| `migrate_handover` | `job`, `mode` (`test` or `live`, required: ask the person) | `.../handover`, the same answer and refusals |
 | `migrate_delete` | `job` | `DELETE /api/jobs/{id}`, the same answer and refusals |
 
 ## Worker HTTP API for the platform (planned)
@@ -727,6 +786,8 @@ Everything under "Refusals and stops", plus:
 | `job_from_older_version` | The job's database was made by an older version of the worker. Start the upgrade again |
 | `dump_bad_copy` | `dump.sql` holds a COPY that is not pg_dump's `COPY <table> (<columns>) FROM stdin;` on its own line (`TO PROGRAM`, `FROM PROGRAM`, a server file). Nothing of it ran |
 | `hop_failed` | An OpenUpgrade hop exited non-zero; `hop` says which |
+| `test_copy_failed` | Every hop passed, but the test copy could not be made quiet: Odoo's `neutralize` failed, or something could still send or charge afterwards; the sentence says what. Neither result is handed out |
+| `result_from_older_version` | Finished before there was a choice between a test copy and going live; its one zip is gone. Retryable: the run starts afresh from the backup |
 | `no_subscription_code` | Enterprise database without `database.enterprise_code` in `ir_config_parameter`; Odoo's service would refuse it |
 | `odoo_refused` | Odoo's upgrade service did not accept the request (subscription, contract, or its own error, quoted) |
 | `odoo_failed` | Odoo's upgrade service accepted the request and reported a failed upgrade |
@@ -736,11 +797,10 @@ Everything under "Refusals and stops", plus:
 
 From the restore on, every `ir_cron`, `ir_mail_server` and `fetchmail_server`
 row is off, before any Odoo process starts on the database, and Odoo runs with
-`--workers=0 --max-cron-threads=0`. A test run's result keeps them off (and
-`database.is_neutralized` set, so Odoo shows its banner); a production run's
-result gets back on exactly the rows that were on in the backup. The job's
-`report.schedules` says which: `{"off_during_run": true, "in_result": "off" |
-"as_in_backup", "switched_back_on": {"ir_cron": <n>, ...} | null}`.
+`--workers=0 --max-cron-threads=0`, on a network without a way out and with a
+mail server that is not there. At the end exactly the rows that were on in the
+backup are on again, in the result to go live with; the test copy is made from
+that one and has them off ("Test copy or go live").
 
 ### What the worker never does
 
@@ -751,6 +811,43 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-23, what a fix does: a fix has `effect` and `runs`, and
+  `hidden_text` refuses one with characters nobody sees. *Platform change that
+  follows.* Where the platform shows a proposal, show `effect` and `runs`
+  beside `why`, before the yes.
+
+- 2026-12-23, test copy or go live: every run ends in two results. New: `mode`
+  on `GET /api/jobs/{id}/result` (default `test`), on
+  `POST /api/jobs/{id}/handover` and on `migrate_handover` (required there,
+  `mode_needed`, `bad_mode`), the handover's `mode`, `starts` and `problems`,
+  the file names `-test` and `-live`, the reasons `test_copy_failed` and
+  `result_from_older_version`. Changed: `report.result` is `{"test", "live"}`.
+  Gone: `report.schedules`. Until now there was one zip, with mail servers and
+  scheduled actions off but payment providers and webhooks as they were.
+  *Platform change that follows.* Where a server is made from a job, ask the
+  member which of the two (a new customer server: `live`, a staging: `test`),
+  show `starts` before `live`, and send `mode`; without it the call is now
+  `422 mode_needed`. A test copy must not be switched on afterwards by the
+  platform's own set-up: it leaves mail servers and scheduled actions alone.
+
+- 2026-12-23, a check that failed: a job whose quality check failed or did not
+  finish ends as `needs_review`, no longer as `done`; `problems` names the
+  checks. *Platform change that follows.* Treat `needs_review` as finished:
+  stop polling, show `problems` in place of "ready", and take the result only
+  after the member said so.
+
+- 2026-12-23, try again: `POST /api/jobs/{id}/retry` and `migrate_retry` also
+  take a job on `needs_fix`, whose `retryable` is now `true` (it was always
+  `false`). *Platform change that follows.* A screen or a text there that
+  offers a retry on `failed` only offers it on `retryable`, whatever the
+  state.
+
+- 2026-12-23, Odoo's own themes: an app has the new `kind` `theme` with
+  `state` `found`; it was `other` with `needs_code`, and Odoo's own code for it
+  was refused (`wrong_version`). *Platform change that follows.* A server built
+  from the handover attaches the repository of such an app at its commit, the
+  way it does for `kind` `open`.
 
 - 2026-12-23, what Enterprise leaves behind: `report.community` also has
   `links`, `files_missing` and `ratings`, `notes` is written down, `views`

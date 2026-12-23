@@ -10,7 +10,7 @@ recipe's approved fixes) happens in a background thread (`runsteps.py`).
 One run at a time per worker; every change to a job happens under that
 job's lock. The agent's steps are in `agentsteps.py`, the upload's in
 `uploadsteps.py`, an Enterprise backup's and the one step of a backup that is
-on the target already in `enterprisesteps.py`.
+on the target already in `enterprisesteps.py`, the results in `resultsteps.py`.
 """
 
 import re
@@ -29,8 +29,10 @@ from .agentsteps import AgentSteps, ai_working
 from .checksteps import MAX_CHECKS, CheckSteps, checking
 from .enterprisesteps import RESULT_IS_COMMUNITY, EnterpriseSteps
 from .expiry import ExpirySteps, delete_at
-from .job import Error, Job, JobStore, NoJob, PipelineError, is_file, now
+from .fixeffect import shown
+from .job import Error, Job, JobStore, NoJob, PipelineError, now
 from .recipe import BadFix, Fix
+from .resultsteps import ResultSteps, problems
 from .runner import RunError, Runner, logtail, readonly
 from .runner.logtail import redact
 from .runsteps import RETRYABLE, RunSteps, wall_clock
@@ -57,7 +59,9 @@ def _targets(job: Job, major: int) -> list[int]:
     return hops_mod.targets(major, job.edition == backup_mod.ENTERPRISE)
 
 
-class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, EnterpriseSteps):
+class Pipeline(
+    UploadSteps, CheckSteps, RunSteps, ResultSteps, AgentSteps, ExpirySteps, EnterpriseSteps
+):
     def __init__(self, store: JobStore, runner: Runner, agent=None, *, clock=wall_clock):
         self.store = store
         self.runner = runner
@@ -137,24 +141,27 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, Enter
         data = job.to_dict()
         recipe = self.store.recipe(job_id)
         data["proposal"] = next(
-            (f.__dict__ for f in reversed(recipe.pending()) if f.hop == job.hop), None
+            (shown(f) for f in reversed(recipe.pending()) if f.hop == job.hop), None
         )
-        data["fixes"] = [f.__dict__ for f in recipe.fixes]
+        data["fixes"] = [shown(f) for f in recipe.fixes]
         data["ai"] = self.agent is not None
         major = re.search(r"(\d+)\.", job.source)
         open_ = job.state in ("uploaded", "needs_code", "ready") and major
         data["targets"] = [f"{t}.0" for t in _targets(job, int(major[1]))] if open_ else []
         reason = job.error.reason if job.error else ""
-        data["retryable"] = job.state == "failed" and reason in RETRYABLE
+        data["retryable"] = job.state == "needs_fix" or (
+            job.state == "failed" and reason in RETRYABLE
+        )
         data["checking"] = checking(job)
+        data["problems"] = problems(job.report.get("checks", []))
         data["delete_at"] = delete_at(job)
         return data
 
     def report(self, job_id: str) -> dict:
-        """`{job, state, error, report}`: the same for the API and MCP."""
+        """`{job, state, problems, error, report}`: the same for the API and MCP."""
         data = self.view(job_id)
-        return {"job": data["id"], "state": data["state"], "error": data["error"]} | {
-            "report": data["report"]
+        return {"job": data["id"], "state": data["state"]} | {
+            k: data[k] for k in ("problems", "error", "report")
         }
 
     # -- 2. target -----------------------------------------------------------
@@ -194,7 +201,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, Enter
                 raise PipelineError(exc.reason, exc.detail, 503) from None
             # Code given was for the old target and goes; an app left out stays out.
             out = {a.was or a.module for a in job.apps if a.state == "left_out"}
-            given = sorted(a.module for a in job.apps if a.state == "found" and a.kind != "oca")
+            given = sorted(a.module for a in job.apps if a.state == "found" and a.kind == "other")
             apps = [sources_mod.leave_out(a) if (a.was or a.module) in out else a for a in apps]
             job.report.pop("code_reset", None)
             if job.target:
@@ -411,10 +418,3 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, Enter
         except RunError as exc:
             raise PipelineError(exc.reason, exc.detail, 422) from None
         return capped(rows)
-
-    def result(self, job_id: str) -> Path:
-        job = self._job(job_id, "done")
-        path = self.job_dir(job.id) / "result.zip"
-        if not is_file(path):
-            raise PipelineError("no_result", "the result zip is gone", 404)
-        return path

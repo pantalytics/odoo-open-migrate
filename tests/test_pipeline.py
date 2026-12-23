@@ -121,9 +121,9 @@ def test_app_code_goes_to_the_last_hop_only(make, monkeypatch):
     p, given = make(), {}
     hop = p.runner.hop
 
-    def spy(job_dir, label, pre, post, addons, neutralize):
+    def spy(job_dir, label, pre, post, addons):
         given[label[1]] = [path.name for path in addons]
-        return hop(job_dir, label, pre, post, addons, neutralize)
+        return hop(job_dir, label, pre, post, addons)
 
     monkeypatch.setattr(p.runner, "hop", spy)
     p.wait(p.start(ready_job(p).id).id)
@@ -138,31 +138,14 @@ def test_a_clean_run_is_done_with_checks_and_a_19_zip(make):
     assert job.state == "done", job.error
     assert job.done_hops == job.hops
     assert [c["n"] for c in job.report["checks"]] == [7, 8, 12]
-    with zipfile.ZipFile(p.result(job.id)) as zf:
-        assert json.loads(zf.read("manifest.json"))["major_version"] == "19.0"
-        assert "dump.sql" in zf.namelist()
+    for mode in ("test", "live"):
+        with zipfile.ZipFile(p.result(job.id, mode)) as zf:
+            assert json.loads(zf.read("manifest.json"))["major_version"] == "19.0"
+            assert "dump.sql" in zf.namelist()
     # the left-out app is uninstalled before the first hop, as the person's fix
     fix = p.store.recipe(job.id).fixes[0]
     assert (fix.kind, fix.body, fix.by, fix.approved) == ("uninstall", "x_theme", "person", True)
     assert p.runner.calls[-1] == ("cleanup",)
-    # a test run (the only mode the doors start today) keeps crons and mail off in the result
-    assert ("reactivate",) not in p.runner.calls
-    assert job.report["schedules"] == {
-        "off_during_run": True, "in_result": "off", "switched_back_on": None
-    }  # fmt: skip
-
-
-def test_a_production_run_switches_back_on_what_was_on_before_packing(make):
-    p = make()
-    job = ready_job(p)
-    saved = p.store.get(job.id)
-    saved.mode = "production"
-    p.store.save(saved)
-    p.start(job.id)
-    job = p.wait(job.id)
-    assert job.state == "done", job.error
-    assert p.runner.calls.index(("reactivate",)) < p.runner.calls.index(("pack", "19.0"))
-    assert job.report["schedules"]["in_result"] == "as_in_backup"
 
 
 def test_a_job_refused_at_the_upload_keeps_no_zip(make, tmp_path):

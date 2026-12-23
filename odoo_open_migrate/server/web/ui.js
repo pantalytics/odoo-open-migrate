@@ -6,7 +6,7 @@
 const ui = {
   job: null, jobJson: null, busy: false, alert: null, upload: null, fresh: false,
   menu: null, menuFocus: false, focusNext: null, chat: false, dialog: false, downloading: false,
-  folds: {}, logs: {}, drafts: {}, rowError: {}, recent: null, removing: null, support: null,
+  mode: "test", folds: {}, logs: {}, drafts: {}, rowError: {}, recent: null, removing: null, support: null,
 };
 
 // -- elements ----------------------------------------------------------------------
@@ -30,6 +30,7 @@ const SVG = {
   check: '<path d="M5 13l4 4L19 7"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
   cross: '<path d="M6 6l12 12M18 6L6 18"/>',
+  alert: '<path d="M12 4L2.5 20h19z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
 };
 
@@ -207,7 +208,7 @@ function appBadge(app, target) {
 
 const STATE_BADGE = {
   uploaded: ["warn", "Pick a version"], needs_code: ["warn", "Needs code"], ready: ["warn", "Ready to start"],
-  running: ["", "Upgrading"], needs_fix: ["warn", "Paused"], done: ["ok", "Done"], failed: ["bad", "Failed"], gave_up: ["bad", "Stopped"],
+  running: ["", "Upgrading"], needs_fix: ["warn", "Paused"], done: ["ok", "Done"], needs_review: ["bad", "Check failed"], failed: ["bad", "Failed"], gave_up: ["bad", "Stopped"],
 };
 // A job paused with no fix to offer and no AI to ask has stopped, as far as the person is concerned.
 function stateBadge(j) {

@@ -89,7 +89,10 @@ OpenUpgrade 20 (paused). U8 works because the factory has its own MCP.
 4. **Compare**: old against new (section 5).
 5. **Pack**: the new zip and the report, to the links.
 
-`mode=test` neutralizes (no mail, no crons) and is free to repeat (U3).
+Every run ends in two zips of the same database, and the person chooses at the
+end (API.md "Test copy or go live"): a test copy, on which Odoo's own
+`neutralize` ran (no mail, no crons, no payments, no webhooks; U3), and one to
+go live with. In the platform's own door (section on the worker API),
 `mode=production` replays the recipe of a passed test without the agent;
 if it needs the agent, it is not a production run (U4).
 
@@ -134,6 +137,7 @@ Rutger 2026-12-21):
    Odoo 19. Other target versions sit in the menu on that button; the edition
    is read from the backup, not asked.
 3. **New code, only when needed.** Apps not from Odoo or OCA are listed
+   (Odoo's own website themes are Odoo's: the tool fetches those itself)
    (2 apps need new code). Each has Add code: upload a zip, link a GitHub
    repository (a small dialog), or leave the app out; each choice can be
    changed. Start upgrade once each has one. While the backup is checked after
@@ -146,8 +150,10 @@ Rutger 2026-12-21):
    the start page.
 5. **A question, only when needed.** When the AI has a fix, the run pauses:
    the title is the fix in one plain sentence, the fix itself is shown, with
-   Apply fix and Ask the AI; the raw error is in Show the log. Without a fix
-   or without AI: Download log and Upload another backup.
+   Apply fix, Ask the AI and Try again; the raw error is in Show the log.
+   Without a fix or without AI: Try again, Download log and Upload another
+   backup. Try again runs the step once more from its snapshot, for a cause
+   that has passed or that we have mended.
 6. **Done.** Download Odoo 19 backup; the checks are folded (8 run in v1,
    9 and 10 later), with the apps that were left out. Moving the live Odoo is
    a fresh backup through the same recipe.
@@ -219,7 +225,7 @@ The tool screen for this step only appears when there are such modules.
 | Our own steps after OpenUpgrade | listed in deviations.md, offered upstream | a general mistake is fixed once, not per job |
 | What the agent may change | only the job's recipe | never OpenUpgrade, Odoo or the source zip |
 | Data | stays in the job; only ids, model names and counts in logs and analytics | customer data never leaves the job |
-| Mail | test runs neutralized, always | a copy of a live Odoo must not send |
+| Mail | a test copy is what you get unless you choose to go live | a copy of a live Odoo must not send |
 | Not in v1 | 20, Apps store fetching, copy-across route | later, on demand |
 
 ## 5. Quality test: when is a zip good

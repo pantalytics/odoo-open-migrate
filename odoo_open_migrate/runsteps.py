@@ -6,7 +6,8 @@ is released, so a slow AI never holds up the next job's run.
 
 A run ends in one of four ways:
 
-- `done`: the checks ran, the zip is packed, the job's containers are gone.
+- `done`, or `needs_review` when a check failed: the checks ran, both zips are
+  packed (resultsteps.py), the job's containers are gone.
 - `needs_fix`: the job keeps its containers and snapshots for the rerun.
 - `gave_up`: the tries are spent; the containers are removed.
 - `failed`: a step broke. The containers are removed, except when the reason
@@ -20,16 +21,15 @@ spent waiting for a person in `needs_fix` does not count. Past it the run
 stops with `too_long`, checked before and after every hop.
 """
 
-import hashlib
 import logging
 import threading
 import time
 import traceback
 from pathlib import Path
 
-from . import compare as compare_mod
 from . import deviations
 from . import oca as oca_mod
+from . import themes as themes_mod
 from .agentsteps import ai_working
 from .community import steps
 from .job import MAX_FIXES_PER_HOP, Error, Job, PipelineError
@@ -50,6 +50,7 @@ RETRYABLE = frozenset(
         "worker_restarted",
         "snapshot_failed",
         "restore_failed",
+        "result_from_older_version",  # resultsteps.py: run it again from its backup
         "check_timed_out",  # the check after upload (checksteps.py): checked again
     }
 )
@@ -110,7 +111,7 @@ class RunSteps:
         for job in self.store.all():
             if job.state in KEEP_STATES:
                 continue
-            if job.report.pop("snapshots_kept", None) is not None:
+            if self._old_result(job) or job.report.pop("snapshots_kept", None) is not None:
                 self.store.save(job)
             self._cleanup(job.id)
 
@@ -128,13 +129,18 @@ class RunSteps:
 
     def retry(self, job_id: str) -> Job:
         """A run that failed for a reason a retry can cure: on from where it broke when the
-        snapshots were kept (`RESUME`), else back to `ready` for a fresh start."""
+        snapshots were kept (`RESUME`), else back to `ready` for a fresh start.
+
+        A paused job (`needs_fix`) runs its hop again from its snapshot with the fixes it has:
+        what stopped it can have been passing, or a fault of ours that is mended by now. No
+        try is counted, and a proposal keeps waiting for its yes."""
         with self.lock(job_id):
-            job = self._job(job_id, "failed")
+            job = self._job(job_id, "failed", "needs_fix")
             if ai_working(job):
                 raise PipelineError("ai_busy", "The AI is still answering. Try again in a moment.")
+            paused = job.state == "needs_fix"
             reason = job.error.reason if job.error else ""
-            if reason not in RETRYABLE:
+            if not paused and reason not in RETRYABLE:
                 raise PipelineError(
                     "not_retryable", "This failure does not go away by trying again."
                 )
@@ -143,8 +149,10 @@ class RunSteps:
                 self.store.save(job)
                 self._spawn_check(job_id)
                 return job
-            how = job.report.pop("snapshots_kept", None)
-            kept = how in RESUME.values() and bool(job.done_hops)
+            how = RESUME["hop"] if paused else job.report.pop("snapshots_kept", None)
+            kept = paused or (how in RESUME.values() and bool(job.done_hops))
+            if paused:
+                self._agent_state(job, busy=False)
             job.error = None
             n = len(job.done_hops)
             if kept:
@@ -215,8 +223,9 @@ class RunSteps:
             paths.append(code / app.module)
         return paths
 
-    def _fetch_oca(self, job_id: str) -> None:
-        """Fetch each OCA app's release from PyPI before the restore (oca.py).
+    def _fetch_apps(self, job_id: str) -> None:
+        """Fetch each OCA app's release from PyPI (oca.py) and Odoo's own themes (themes.py)
+        before the restore.
 
         On the first run only: a rerun from a snapshot keeps the code it had.
         """
@@ -228,6 +237,11 @@ class RunSteps:
                 oca_mod.fetch(self.job_dir(job_id), app, job.target)
             except oca_mod.FetchFailed as exc:
                 raise RunError(exc.reason, exc.detail) from None
+        found = [a for a in job.apps if a.kind == "theme" and a.state == "found"]
+        try:
+            themes_mod.fetch(self.job_dir(job_id), found)
+        except themes_mod.FetchFailed as exc:
+            raise RunError(exc.reason, exc.detail) from None
 
     def _run_hops(self, job_id: str, start_at: int, how: str, deadline: float, at: dict) -> bool:
         """Run from hop `start_at`; True when a hop failed and the AI should look.
@@ -238,7 +252,7 @@ class RunSteps:
         """
         job_dir = self.job_dir(job_id)
         if how == "restore":
-            self._fetch_oca(job_id)
+            self._fetch_apps(job_id)
             self.runner.restore(job_dir, job_dir / "backup.zip")
         elif how == "rollback":
             self.runner.rollback(job_dir, start_at)
@@ -261,7 +275,6 @@ class RunSteps:
                     recipe.for_hop(label, "pre"),
                     recipe.for_hop(label, "post"),
                     addons if label == steps.versions(job.hops)[-1] else [],
-                    job.mode == "test",
                 )
             with self.lock(job_id):
                 job = self.store.get(job_id)
@@ -310,44 +323,6 @@ class RunSteps:
             self._cleanup(job_id)
             return False
         return self.agent is not None
-
-    def _finish(self, job_id: str) -> None:
-        job = self._set(job_id, hop="")
-        job_dir = self.job_dir(job_id)
-        logs = [Path(h["log"]) for h in job.report.get("hops", []) if h["ok"]]
-        checks = compare_mod.quality(
-            self.runner,
-            job_dir,
-            logs,
-            self.enterprise_modules(job),
-            hops=job.hops,
-            target=job.target,
-            addons=self._addons(job),
-        )
-        # Crons and mail servers were off for the whole run; a production result gets back
-        # what was on in the backup, a test result stays neutralized.
-        test = job.mode == "test"
-        back_on = None if test else self.runner.reactivate(job_dir)
-        result = job_dir / "result.zip"
-        self.runner.pack(job_dir, result, job.target)
-        with result.open("rb") as fh:
-            packed = {
-                "size": result.stat().st_size,
-                "sha256": hashlib.file_digest(fh, "sha256").hexdigest(),
-            }
-        with self.lock(job_id):
-            job = self.store.get(job_id)
-            job.report["checks"] = checks
-            job.report["result"] = packed
-            job.report["schedules"] = {
-                "off_during_run": True,
-                "in_result": "off" if test else "as_in_backup",
-                "switched_back_on": back_on,
-            }
-            self._community_done(job)
-            job.state = "done"
-            self.store.save(job)
-        self._cleanup(job_id)
 
 
 def wall_clock() -> float:

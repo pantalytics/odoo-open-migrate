@@ -306,7 +306,7 @@ def sales():
             {
                 "partner_id": K["p"][i].id,
                 "client_order_ref": f"PO{i}",
-                "pricelist_id": K["pl"].id if i % 2 else False,
+                "pricelist_id": K["pl"].id if i % 2 or SERIES < 17 else False,
                 "payment_term_id": K["term"].id,
                 "order_line": [
                     Command.create(
@@ -331,6 +331,10 @@ def sales():
 @part
 def invoices():
     K["inv"] = env["account.move"]
+    if not env["account.journal"].search(
+        [("type", "=", "sale"), ("company_id", "=", env.company.id)]
+    ):
+        env.ref("l10n_nl.l10nnl_chart_template").try_loading(company=env.company)  # 16.0
     for so in K["so"][:4]:
         for l in so.order_line.filtered("product_id"):
             l.qty_delivered = l.product_uom_qty
@@ -484,6 +488,7 @@ def recurring_task():
         repeat_interval=1,
         repeat_unit="week",
         repeat_type="forever",
+        **({"mon": True} if SERIES < 17 else {}),
         date_deadline=today,
     )
 

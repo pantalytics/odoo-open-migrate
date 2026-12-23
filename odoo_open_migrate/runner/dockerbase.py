@@ -404,13 +404,14 @@ class DockerBase(Checkouts):
         mounts: tuple[str, ...] = (),
         addons: tuple[Path, ...] = (),
         input: str = "",
+        db: str = "work",
     ) -> int:
         """`odoo <args>` in `image` on the job's network, output to the log; the exit code."""
         n = self.names(job_dir)
         # The images do not agree on the odoo user's uid (101 on 16 and 17, 100 on 18 and 19).
-        # Only what Odoo writes to is handed over: work's filestore, its sessions and addons
+        # Only what Odoo writes to is handed over: `db`'s filestore, its sessions and addons
         # folders, and the two folders it creates them in; not ref nor the snapshots.
-        mine = f"{FILESTORE}/work {DATA}/sessions {DATA}/addons"
+        mine = f"{FILESTORE}/{db} {DATA}/sessions {DATA}/addons"
         chown = (
             f"mkdir -p {mine} && chown odoo:odoo {DATA} {FILESTORE} && chown -R odoo:odoo {mine}"
         )
@@ -483,14 +484,14 @@ class DockerBase(Checkouts):
             ) from None
         return ["--add-host", f"{db}:{address}"]
 
-    def db_args(self, job_dir: Path) -> list[str]:
+    def db_args(self, job_dir: Path, name: str = "work") -> list[str]:
         db = self.names(job_dir)["db"]
         return [
             f"--db_host={db}",
             f"--db_user={OWNER}",
             f"--db_password={OWNER}",
             "-d",
-            "work",
+            name,
             f"--data-dir={DATA}",
             # One process, no cron thread: nothing of the customer's runs on its own.
             "--workers=0",

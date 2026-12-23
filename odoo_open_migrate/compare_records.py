@@ -7,6 +7,7 @@ upgrade keeps a record's id, so the ids tell which records really went and
 which are new.
 """
 
+from . import compare_expected
 from .compare_data import HOP_MAKES, KEPT_ASIDE, MADE_OF, MADE_WITH_PARENT, PARENTS
 from .compare_enterprise import came_along, went_along
 
@@ -16,13 +17,21 @@ BUCKET = 20_000  # ids in one range that is looked into
 
 
 def explain(cmp, model: str) -> str | None:
-    """Why the records of `model` differ without a loss, in a few words; None when it is one."""
+    """Why the records of `model` differ without a loss, in a few words; None when it is one.
+    `Expected` when an open app is meant to make the difference (compare_expected.py)."""
     ref, work = _customer_ids(cmp, model)
     if ref == work or max(len(ref - work), len(work - ref)) > MOST:
         return None  # the counts said there is a difference: not seeing it explains nothing
+    if compare_expected.renumbered(cmp, model):
+        ref, work = (_all_customer_ids(cmp, db, model) for db in ("ref", "work"))
+        words = compare_expected.rewritten(cmp, model, ref, work, _present)
+        return compare_expected.Expected(words) if words else None
     gone = (ref - work) - _present(cmp, "work", model, ref - work)
     made = (work - ref) - _present(cmp, "ref", model, work - ref)
-    why = []
+    became, why = compare_expected.turned(cmp, model, gone, _present)
+    own, words = compare_expected.added(cmp, model, made)
+    gone, made, why = gone - became, made - own, why + words
+    kind = compare_expected.Expected if why else str
     if gone:
         aside = _kept_aside(cmp, model, gone)
         with_parent = _went_with_parent(cmp, model, gone - aside)
@@ -46,7 +55,7 @@ def explain(cmp, model: str) -> str | None:
             why.append(f"{len(made)} made for a record in an open app")
         else:
             return None
-    return ", ".join(why) or "the same records, a module's xml id came or went"
+    return kind(", ".join(why) or "the same records, a module's xml id came or went")
 
 
 def _table(model: str) -> str:
@@ -65,7 +74,7 @@ def _customer_ids(cmp, model: str) -> tuple[set[int], set[int]]:
     """The customer's ids on each side, of the ranges of ids that differ."""
     table, sides = _table(model), ("ref", "work")
     sql = (
-        f"SELECT t.id / {BUCKET} AS b, bit_xor(hashtextextended('', t.id))::text AS h "
+        f"SELECT t.id / {BUCKET} AS b, CAST(bit_xor(hashtextextended('', t.id)) AS text) AS h "
         f'FROM "{table}" t WHERE {{0}} GROUP BY 1'
     )
     a, b = ({r["b"]: r["h"] for r in cmp.q(d, sql.format(cmp.customers(d, model)))} for d in sides)
@@ -76,6 +85,11 @@ def _customer_ids(cmp, model: str) -> tuple[set[int], set[int]]:
             sql = f'SELECT t.id FROM "{table}" t WHERE {where} AND {cmp.customers(db, model)}'
             ids |= _ids(cmp.q(db, sql))
     return out
+
+
+def _all_customer_ids(cmp, db: str, model: str) -> set[int]:
+    sql = f'SELECT t.id FROM "{_table(model)}" t WHERE {cmp.customers(db, model)} LIMIT {MOST}'
+    return _ids(cmp.q(db, sql))
 
 
 def _present(cmp, db: str, model: str, ids: set[int]) -> set[int]:

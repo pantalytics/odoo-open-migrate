@@ -62,6 +62,7 @@ function milestones(prev, j) {
   else if (j.state === "needs_fix" && prev.state !== "needs_fix") announce(`Paused at ${hopWords(hop)}`);
   else if (j.state === "needs_fix" && j.proposal && !prev.proposal) announce("The AI proposes a fix");
   else if (j.state === "done" && prev.state !== "done") announce(`Your ${odoo(j.target)} is ready`);
+  else if (j.state === "needs_review" && prev.state !== "needs_review") announce(`Your ${odoo(j.target)} needs a look: ${j.problems.map((c) => c.name).join(", ")}`);
 }
 
 // A new answer from the API. The same answer again does no DOM work at all.
@@ -74,7 +75,7 @@ function setJobData(j) {
   if (json === ui.jobJson) { pushNext = false; return poll(); }
   milestones(ui.job, j);
   if (ui.job && ui.job.state !== j.state) { ui.menu = null; ui.chat = false; ui.logs = {}; }
-  if (!ui.job || ui.job.id !== j.id) { ui.folds = {}; ui.rowError = {}; ui.drafts = {}; }
+  if (!ui.job || ui.job.id !== j.id) { ui.mode = "test"; ui.folds = {}; ui.rowError = {}; ui.drafts = {}; }
   ui.job = j; ui.jobJson = json;
   render();
 }
@@ -133,7 +134,7 @@ async function send(j, text) {
 
 // The download starts once the server answers with the file; until then the button is busy.
 async function download(j) {
-  const url = `/api/jobs/${j.id}/result`;
+  const url = `/api/jobs/${j.id}/result?mode=${ui.mode}`;
   ui.downloading = true; ui.alert = null; render();
   const ctl = new AbortController();
   try {

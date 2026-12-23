@@ -42,6 +42,22 @@ def test_try_again_follows_the_servers_retryable():
     assert "Try again" not in shown["buttons"]
 
 
+def test_a_paused_job_offers_try_again_beside_a_fix_and_without_one():
+    fix = {"id": "f1", "hop": HOPS[0], "when": "pre", "kind": "sql", "body": "x", "why": "y"}
+    paused = {"state": "needs_fix", "reason": "hop_failed", "runs": 1, "retryable": True}
+    alone, beside = render(job(**paused), job(**paused, proposal=fix))
+    assert "Try again" in alone["buttons"]
+    assert beside["buttons"].index("Apply fix") < beside["buttons"].index("Try again")
+    looking = job(**paused, ai=True)
+    looking["report"]["agent"] = {"busy": True}
+    assert "Try again" not in render(looking)[0]["buttons"]
+
+
+def test_a_refused_zip_of_other_data_has_a_title_of_its_own():
+    shown = render(job(reason="left_behind_refused", hop="Community to open apps"))[0]
+    assert "The other data could not be saved" in shown["text"]
+
+
 def test_no_log_to_download_before_a_hop_ran_only_the_errors_lines():
     shown = render(job(reason="pack_failed"))[0]
     assert not [a for a in shown["links"] if a["text"] == "Download log"]
@@ -236,3 +252,77 @@ def test_an_upload_that_waits_for_the_connection_says_so():
     waiting = upload(waiting=True)
     assert "Connection lost. Trying again..." in waiting["text"] and " of " not in waiting["text"]
     assert "Cancel upload" in waiting["buttons"]
+
+
+# -- the done screen: test copy or go live, and a check that failed --------------------------
+
+LIVE = {
+    "starts": {"mail_servers": 1, "scheduled_actions": 12, "payment_providers": 2, "webhooks": 0},
+    "was_test_copy": False,
+}
+
+
+def finished(state="done", problems=(), live=None, **more) -> dict:
+    report = {"checks": [], "result": {"test": {}, "live": LIVE | (live or {})}}
+    return job(state=state, report=report, problems=list(problems), **more)
+
+
+def test_the_done_screen_asks_test_copy_or_go_live_and_test_is_the_default():
+    shown = render(finished())[0]
+    assert "Test copy" in shown["text"] and "Go live" in shown["text"]
+    assert "Mail, scheduled actions, payments and webhooks are off" in shown["text"]
+    assert "Download test copy" in shown["buttons"]
+    live = render(finished(), ui={"mode": "live"})[0]
+    assert "Download to go live" in live["buttons"]
+
+
+def test_going_live_says_what_starts_again():
+    text = render(finished())[0]["text"]
+    assert "1 mail server, 12 scheduled actions and 2 payment providers" in text
+    assert "webhooks." not in text.partition("starts again")[2]
+    text = render(finished(live={"was_test_copy": True}))[0]["text"]
+    assert "Your backup was a test copy already" in text
+    text = render(finished(live={"starts": {}}))[0]["text"]
+    assert "Nothing was on, so nothing starts again" in text
+
+
+def test_a_failed_check_is_in_the_title_the_icon_and_the_first_line():
+    bad = {"n": 2, "name": "Trial balance", "detail": "2 months differ", "failed": True}
+    slow = {"n": 5, "name": "Attachments", "detail": "check_timeout", "failed": False}
+    failed, unsure = render(finished("needs_review", [bad, slow]), finished("needs_review", [slow]))
+    for shown in (failed, unsure):
+        assert shown["screen"] == "done"
+        assert "is ready" not in shown["text"] and "Check your Odoo" in shown["text"]
+        assert "ico-ok" not in shown["icons"]
+    assert "1 check failed: Trial balance" in failed["text"] and "ico-bad" in failed["icons"]
+    assert "Not checked to the end: Attachments" in unsure["text"]
+    assert "ico-ok" in render(finished())[0]["icons"]
+
+
+# -- a fix says what it does -----------------------------------------------------------------
+
+
+def paused(**fix) -> dict:
+    base = {"id": "f1", "hop": HOPS[0], "when": "pre", "kind": "sql", "body": "x", "why": "y"}
+    fix = base | fix
+    return job(state="needs_fix", reason="hop_failed", ai=True, proposal=fix)
+
+
+def test_a_fix_shows_its_kind_its_effect_and_what_runs():
+    effect = "Uninstalls sale, and every app that needs it, and deletes their data."
+    shown = render(paused(kind="uninstall", body="sale", effect=effect, runs="THE SCRIPT"))[0]
+    assert effect in shown["text"] and "THE SCRIPT" in shown["text"]
+    assert "Odoo's own uninstall of an app, run before this step." in shown["text"]
+
+
+def test_a_long_blank_stretch_in_a_fix_is_named():
+    down = render(paused(effect="e", runs="UPDATE a;" + "\n" * 60 + "DELETE FROM b"))[0]["text"]
+    assert "[59 blank lines]" in down and "DELETE FROM b" in down
+    right = render(paused(effect="e", runs="UPDATE a;" + " " * 300 + "DELETE FROM b"))[0]["text"]
+    assert "[300 spaces]" in right and "DELETE FROM b" in right
+
+
+def test_leaving_an_app_out_says_that_its_data_goes():
+    apps = [{"module": "x_a", "kind": "other", "state": "needs_code", "source": "", "detail": ""}]
+    shown = render(job(state="needs_code", targets=["19.0"], apps=apps), ui={"menu": "app-x_a"})
+    assert "Leave out this app Deletes its data" in shown[0]["text"]

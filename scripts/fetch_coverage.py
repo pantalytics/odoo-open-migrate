@@ -4,6 +4,7 @@
     python scripts/fetch_coverage.py 18           # only 18.0 to 19.0
     python scripts/fetch_coverage.py 18@<commit>  # the same, read at that OpenUpgrade commit
     python scripts/fetch_coverage.py odoo         # only Odoo's lists
+    python scripts/fetch_coverage.py themes       # only the names of Odoo's website themes
 
 For each hop it asks GitHub which commit the target branch of OCA/OpenUpgrade
 is on, downloads `docsource/modules<from>0-<to>0.rst` at that commit, parses
@@ -15,13 +16,15 @@ OpenUpgrade's page does not name every module of Odoo Community. The whole list 
 Odoo's own repository: per version `data/odoo-<series>.json` holds the folders under
 `addons/` and `odoo/addons/` on that branch, with the commit, and under `removed` the
 modules the branch had after its release and has no longer. Only names are read, with a
-clone that fetches no file contents.
+clone that fetches no file contents. Odoo's website themes have a repository of their own:
+`data/themes.json` holds their names per version, with the commit their code is fetched at.
 
 Run it by hand and commit the result; nothing fetches at run time.
 """
 
 import datetime
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,6 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from odoo_open_migrate.coverage import load_odoo, parse_moved, parse_renamed, parse_rst  # noqa: E402
+from odoo_open_migrate.themes import REPO as THEMES  # noqa: E402
 
 REPO = "https://github.com/OCA/OpenUpgrade"
 RAW = "https://raw.githubusercontent.com/OCA/OpenUpgrade/{commit}/docsource/modules{a}0-{b}0.rst"
@@ -98,6 +102,30 @@ def fetch_odoo(major: int) -> Path:
     return path
 
 
+def fetch_themes() -> Path:
+    """Odoo's own website themes per version: the folders with a manifest, and the commit."""
+    series = {}
+    for major in SERIES:
+        with tempfile.TemporaryDirectory() as folder:
+            clone = ["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", "--depth=1"]
+            subprocess.run([*clone, "--branch", f"{major}.0", THEMES, folder], check=True)
+            files = git(folder, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+            names = sorted(
+                f.split("/")[0] for f in files if re.fullmatch(r"\w+/__manifest__\.py", f)
+            )
+            commit = git(folder, "rev-parse", "HEAD").strip()
+        series[f"{major}.0"] = {"commit": commit, "modules": names}
+        print(f"Odoo's themes {major}.0: {len(names)}, {commit[:12]}")
+    data = {
+        "source_url": THEMES,
+        "fetched": datetime.date.today().isoformat(),
+        "series": series,
+    }
+    path = ROOT / "odoo_open_migrate" / "data" / "themes.json"
+    path.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    return path
+
+
 def fetch(source: int, commit: str = "") -> Path:
     target = source + 1
     commit = commit or branch_commit(f"{target}.0")
@@ -138,8 +166,10 @@ def main(argv: list[str]) -> None:
     if "odoo" in asked:  # first: the hops' tables are read against them
         for major in SERIES:
             fetch_odoo(major)
+    if "themes" in asked or "odoo" in asked:
+        fetch_themes()
     for word in asked:
-        if word != "odoo":
+        if word not in ("odoo", "themes"):
             source, _, commit = word.partition("@")
             fetch(int(source), commit)
 

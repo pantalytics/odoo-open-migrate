@@ -41,7 +41,6 @@ class Runner(Protocol):
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
         addons: list[Path],
-        neutralize: bool,
     ) -> HopResult:
         """Run one hop on `work`: pre fixes, OpenUpgrade, post fixes."""
 
@@ -52,7 +51,6 @@ class Runner(Protocol):
         modules: list[str],
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
-        neutralize: bool,
     ) -> HopResult:
         """Take Enterprise's `modules` off `work`, on the series the backup is on."""
 
@@ -66,7 +64,6 @@ class Runner(Protocol):
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
         addons: list[Path],
-        neutralize: bool,
         update: bool,
     ) -> HopResult:
         """Install the open apps on `work` and put Enterprise's data in them."""
@@ -78,7 +75,6 @@ class Runner(Protocol):
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
         addons: list[Path],
-        neutralize: bool,
     ) -> HopResult:
         """Load `work`, on `target` already, and update the apps in `addons`."""
 
@@ -98,9 +94,12 @@ class Runner(Protocol):
         field that is gone (`gone`: model to fields). A view of the customer's own that does
         not fit is adjusted or switched off. RunError `query_failed` when it cannot look."""
 
-    def reactivate(self, job_dir: Path) -> dict[str, int]:
-        """Switch back on in `work` the crons and mail servers that were on in the backup
-        (the restore switched them off); how many per table. A production run, before pack."""
+    def copies(
+        self, job_dir: Path, live_zip: Path, test_zip: Path, version: str, addons: list[Path]
+    ) -> dict:
+        """Write `work` twice as an Odoo backup zip for `version`: as it was at the customer
+        (what the restore switched off is on again), and as a test copy that sends nothing.
+        `{"starts": {kind: how many start by themselves in the first}, "was_test_copy": bool}`"""
 
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         """Write `work` as an Odoo backup zip for `version`."""

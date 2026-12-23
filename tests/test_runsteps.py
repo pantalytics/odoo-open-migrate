@@ -22,11 +22,11 @@ class Runner(FakeRunner):
         self.cleaned.append(job_dir.name)
         super().cleanup(job_dir)
 
-    def hop(self, job_dir, hop, fixes_pre, fixes_post, addons, neutralize):
+    def hop(self, job_dir, hop, fixes_pre, fixes_post, addons):
         label = f"{hop[0]} to {hop[1]}"
         if label in self.broken:
             raise RunError(self.broken.pop(label), "it broke")
-        return super().hop(job_dir, hop, fixes_pre, fixes_post, addons, neutralize)
+        return super().hop(job_dir, hop, fixes_pre, fixes_post, addons)
 
 
 @pytest.fixture
@@ -183,7 +183,7 @@ def test_a_proposal_for_a_failure_the_job_left_behind_is_dropped(make):
 
 def test_an_uninstall_that_needs_an_earlier_fix_gets_it_first(make):
     class NeedsSql(Runner):
-        def hop(self, job_dir, hop, fixes_pre, fixes_post, addons, neutralize):
+        def hop(self, job_dir, hop, fixes_pre, fixes_post, addons):
             if hop[0] == "16.0":
                 sql_seen = False
                 for fix in fixes_pre:
@@ -193,7 +193,7 @@ def test_an_uninstall_that_needs_an_earlier_fix_gets_it_first(make):
                         log.parent.mkdir(exist_ok=True)
                         log.write_text("ERROR odoo: uninstall of x_theme needs a column\n")
                         return HopResult(False, 0.0, log, "ERROR odoo: needs a column")
-            return FakeRunner.hop(self, job_dir, hop, fixes_pre, fixes_post, addons, neutralize)
+            return FakeRunner.hop(self, job_dir, hop, fixes_pre, fixes_post, addons)
 
     p = make(NeedsSql(), Agent())
     job = ready_job(p)

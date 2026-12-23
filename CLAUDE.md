@@ -51,6 +51,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `enterprise_to_community`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
 | `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (the target has code for it in Odoo Community's repository) or an app; one Odoo dropped is an app too, OCA (a target release on PyPI) or other; an app a hop renames goes under its new name |
 | `odoo_open_migrate/oca.py` | An OCA app's release from PyPI when the run starts: the wheel for the exact version, SHA-256 checked, only `odoo/addons/<module>/` unpacked and verified; `oca_fetch_failed` otherwise |
+| `odoo_open_migrate/themes.py` | Odoo's own website themes (`data/themes.json`): their code from odoo/design-themes at a pinned commit when the run starts |
 | `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
 | `odoo_open_migrate/agent.py` | The AI that proposes one fix per failed hop and answers the chat; read-only tools, cost cap per job |
 | `odoo_open_migrate/agentsteps.py` | The pipeline's agent steps: its proposal and the chat, with its cost and turns copied onto the saved job |
@@ -78,8 +79,12 @@ write down what ran and what came out, on demo data.
 | `scripts/trial_hop.py` | The only way to run the hop to 20.0 (`hops.TRIAL`), which nobody can pick yet (docs/spikes/hop_19_20.md) |
 | `scripts/make_test_zip.py` | Makes a filled 18.0, 17.0, 16.0 or 19.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
+| `odoo_open_migrate/fixeffect.py` | What a fix does in one sentence, and the exact text that runs, for the person who says yes |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
+| `odoo_open_migrate/resultsteps.py` | The end of a run: the checks, `needs_review` when one failed, the two results (`test`, `live`) and which one a door gives |
+| `odoo_open_migrate/runner/packing.py`, `testcopy.sql` | The finished database as two zips: a test copy (Odoo's own `neutralize`, then ours, then a look that nothing is on) and one to go live with |
 | `odoo_open_migrate/compare.py`, `compare_records.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; check 1's look at the records themselves when a count differs; the per-hop rename and merge tables |
+| `odoo_open_migrate/compare_expected.py` | Check 1 after Enterprise: a difference an open app is meant to make, `expected` only when it adds up record by record |
 | `odoo_open_migrate/compare_stock.py`, `compare_files.py`, `compare_sql.py` | Quality check 4: stock quantities, the value of the moves and the cost prices; check 5: attachments; the SQL they share |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
 | `odoo_open_migrate/enterprisesteps.py` | The pipeline's part for an Enterprise backup: what is Enterprise, the two extra steps, `left_behind.zip` |

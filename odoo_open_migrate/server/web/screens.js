@@ -2,7 +2,8 @@
 // Uses ui.js; the actions (act, upload, refresh) are in app.js.
 "use strict";
 
-const otherApps = (j) => j.apps.filter((a) => a.kind !== "oca");
+// The apps a person gives code for: what we fetch ourselves (OCA's, Odoo's own themes) is not asked.
+const otherApps = (j) => j.apps.filter((a) => a.kind === "other");
 const UPLOAD_STOPS = new Set(["saas_series", "too_old", "too_new", "no_filestore"]);
 
 const AI_REASON = {
@@ -15,7 +16,7 @@ const STOP_TITLE = {
   saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
   too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted", container_killed: "Stopped halfway",
   oca_fetch_failed: "An OCA app could not be fetched", open_app_fetch_failed: "An open app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
-  restore_failed: "The backup did not restore", too_big: "Backup too big", empty_file: "Empty file",
+  restore_failed: "The backup did not restore", left_behind_refused: "The other data could not be saved", test_copy_failed: "The test copy could not be made", result_from_older_version: "Made by an older version", too_big: "Backup too big", empty_file: "Empty file",
 };
 
 const appsSub = (j) => `${odoo(j.source)} ${edition(j.edition)}, ${plural(j.modules, "app", "apps")}`;
@@ -190,7 +191,7 @@ function codeMenu(j, app, label, kind) {
   return menuButton(`app-${app.module}`, label, [
     { label: "Upload zip", run: () => pickFile(".zip", (f) => { const form = new FormData(); form.append("file", f); actApp(app.module, path, form); }) },
     { label: "Link GitHub repository", run: () => setTimeout(() => githubDialog(j, app), 0) },
-    { label: "Leave out this app", run: () => actApp(app.module, path, { leave_out: true }) },
+    { label: "Leave out this app", why: "Deletes its data", run: () => actApp(app.module, path, { leave_out: true }) },
   ], { kind, small: true, right: true });
 }
 
@@ -255,7 +256,7 @@ function careFold(j) {
   if (!n) return null;
   return fold("care", `${n} of ${j.modules} apps ${n === 1 ? "needs" : "need"} care`,
     h("ul", { class: "rows" },
-      apps.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, a.state === "left_out" ? "Left out of the upgrade" : a.source === "zip" ? "New code from a zip" : "New code from GitHub")), appBadge(a, j.target))),
+      apps.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, a.state === "left_out" ? "Left out of the upgrade, its data is deleted" : a.source === "zip" ? "New code from a zip" : "New code from GitHub")), appBadge(a, j.target))),
       gaps.map((g) => h("li", {}, h("span", { class: "what" }, h("b", {}, g.module), h("span", {}, `Odoo's own, no upgrade script for ${hopWords(g.hop)}`)), badge("", "Not analysed")))));
 }
 
@@ -290,11 +291,27 @@ function chat(j) {
     h("div", { class: "inline" }, input, btn("send", "Send", go, { kind: "outline" })));
 }
 
+const FIX_KIND = { sql: "SQL on the database", uninstall: "Odoo's own uninstall of an app", rename: "SQL that renames an app", skip: "One of our own steps left out" };
+
+// A fix as it runs, with every long blank stretch named: what comes after it is out of sight.
+function showBlanks(text) {
+  const out = [];
+  let from = 0;
+  for (const m of text.matchAll(/\n(?:[ \t]*\n){4,}|[ \t]{40,}/g)) {
+    const lines = m[0].split("\n").length - 2;
+    out.push(text.slice(from, m.index), h("mark", {}, lines > 0 ? `[${lines} blank lines]` : `[${m[0].length} spaces]`));
+    if (lines > 0) out.push("\n");
+    from = m.index + m[0].length;
+  }
+  return [...out, text.slice(from)];
+}
+
 function screenFix(j) {
   const err = j.error || {};
   const hop = hopWords(j.hop || err.hop);
   const fix = j.proposal;
   const agent = j.report.agent || {};
+  const retry = (kind) => j.retryable ? btn("retry", "Try again", () => act("POST", `/jobs/${j.id}/retry`), { kind }) : null;
   const title = fix ? sentence(fix.why) : `The upgrade stopped at ${hop}`;
   const out = [
     fix ? h("p", { class: "eyebrow" }, icon("pause", 14, "ico-warn", 2.4), `Paused at ${hop}`) : null,
@@ -304,16 +321,20 @@ function screenFix(j) {
     out.push(h("div", { class: "stack", role: "status" }, h("p", { class: "muted" }, "The AI is looking for a fix"),
       h("div", { class: "skeleton", "aria-hidden": "true" }, h("div"), h("div"))));
   } else if (fix) {
-    out.push(h("div", { class: "fix" }, h("p", { class: "muted" }, fix.kind === "skip" ? "The fix: leave out our own step" : `The fix, run ${fix.when === "post" ? "after" : "before"} this step`), h("pre", {}, fix.body)));
+    out.push(h("div", { class: "fix" },
+      h("p", {}, h("b", {}, "What it does: "), fix.effect),
+      h("p", { class: "muted" }, `${FIX_KIND[fix.kind] || "The fix"}, run ${fix.when === "post" ? "after" : "before"} this step.`),
+      fix.runs ? h("pre", { tabindex: "0", "aria-label": "Exactly what runs" }, showBlanks(fix.runs)) : null));
     out.push(h("div", { class: "row-actions" },
       btn("apply", "Apply fix", () => act("POST", `/jobs/${j.id}/fixes/${fix.id}/approve`)),
-      ui.chat ? null : btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" })));
+      ui.chat ? null : btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" }),
+      retry("outline")));
     if (ui.chat) out.push(chat(j));
   } else {
     const why = !j.ai ? null : AI_REASON[agent.reason] || (agent.reason ? sentence(agent.detail) : "The AI has no fix for this.");
     if (why) out.push(h("p", { class: "muted" }, why));
     const ask = j.ai && !ui.chat ? btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" }) : null;
-    out.push(h("div", { class: "row-actions" }, logLink(j), ask, j.ai ? null : helpLink(), btn("another", "Upload another backup", newBackup, { kind: "outline" })));
+    out.push(h("div", { class: "row-actions" }, retry("primary"), logLink(j, j.retryable ? "outline" : "primary"), ask, j.ai ? null : helpLink(), btn("another", "Upload another backup", newBackup, { kind: "outline" })));
     if (j.ai && ui.chat) out.push(chat(j));
   }
   out.push(logFold(j));
@@ -350,18 +371,51 @@ function removedOn(j) {
   return h("p", { class: "muted removed-on" }, `Removed on ${at.getDate()} ${MONTHS[at.getMonth()]}.`);
 }
 
+// What starts again when the person goes live, from the finished database itself.
+const STARTS = [
+  ["mail_servers", "mail server", "mail servers"], ["incoming_mail", "incoming mail server", "incoming mail servers"],
+  ["scheduled_actions", "scheduled action", "scheduled actions"], ["payment_providers", "payment provider", "payment providers"],
+  ["webhooks", "webhook", "webhooks"], ["waiting_emails", "email waiting to be sent", "emails waiting to be sent"],
+];
+function startsAgain(live) {
+  if (live.was_test_copy) return "Your backup was a test copy already, so nothing starts again in this one either.";
+  const list = STARTS.filter(([key]) => (live.starts || {})[key]).map(([key, one, many]) => plural(live.starts[key], one, many));
+  if (!list.length) return "As it was in your backup. Nothing was on, so nothing starts again.";
+  const last = list.pop();
+  return `As it was in your backup. This starts again: ${list.length ? `${list.join(", ")} and ${last}` : last}.`;
+}
+
+// Test copy or go live: the same finished database twice, so the choice costs no new run.
+function modeChoice(j) {
+  const live = (j.report.result || {}).live || {};
+  const option = (mode, label, desc) => h("label", { class: "choice" },
+    h("input", { type: "radio", name: "mode", value: mode, checked: ui.mode === mode, "data-focus": `mode-${mode}`,
+      onchange: () => { ui.mode = mode; ui.focusNext = `mode-${mode}`; render(); } }),
+    h("span", { class: "text" }, h("b", {}, label), h("span", {}, desc)));
+  return h("fieldset", { class: "choices" }, h("legend", {}, "What is it for?"),
+    option("test", "Test copy", "To look around in. Mail, scheduled actions, payments and webhooks are off, and Odoo shows a banner that says so."),
+    option("live", "Go live", startsAgain(live)));
+}
+
 function screenDone(j) {
   const checks = j.report.checks || [];
   const leftOut = otherApps(j).filter((a) => a.state === "left_out");
   const rows = [
     ...checks.map((c) => h("li", {}, h("span", { class: "what" }, h("b", {}, c.name), checkDetail(c) ? h("span", {}, checkDetail(c)) : null), checkBadge(c))),
-    ...leftOut.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, "Left out of the upgrade")), badge("", "Left out"))),
+    ...leftOut.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, "Left out of the upgrade, its data is deleted")), badge("", "Left out"))),
   ];
-  const label = `Download ${odoo(j.target)} backup`;
+  const label = ui.mode === "live" ? "Download to go live" : "Download test copy";
+  const problems = j.problems || [];
+  const wrong = problems.filter((c) => c.failed);
+  const names = problems.map((c) => c.name).join(", ");
   const left = (j.report.community || {}).left_behind;
   return [
-    h("div", { class: "done-mark" }, icon("check", 24, "ico-ok", 2.4)),
-    h("h1", { tabindex: "-1" }, `Your ${odoo(j.target)} is ready`),
+    h("div", { class: "done-mark" }, problems.length ? icon("alert", 24, wrong.length ? "ico-bad" : "ico-warn", 2) : icon("check", 24, "ico-ok", 2.4)),
+    h("h1", { tabindex: "-1" }, problems.length ? `Check your ${odoo(j.target)} first` : `Your ${odoo(j.target)} is ready`),
+    problems.length ? alertBox(wrong.length ? "bad" : "warn",
+      wrong.length ? `${plural(wrong.length, "check", "checks")} failed: ${wrong.map((c) => c.name).join(", ")}` : `Not checked to the end: ${names}`,
+      "Your data may not be complete. Look at the checks below before you use this.") : null,
+    modeChoice(j),
     h("div", { class: "row-actions" },
       btn("download", ui.downloading ? "Preparing download" : label, () => download(j), { disabled: ui.downloading, attrs: { "aria-busy": ui.downloading ? "true" : null } }),
       left ? h("a", { class: "btn btn-outline", href: `/api/jobs/${j.id}/left-behind`, download: "", "data-focus": "left-behind" }, "Download other data") : null,
@@ -407,7 +461,7 @@ function screenName(j) {
     case "ready": return otherApps(j).length || j.checking || j.report.community ? "apps" : "uploaded";
     case "running": return "running";
     case "needs_fix": return "fix";
-    case "done": return "done";
+    case "done": case "needs_review": return "done";
     default: return "end";
   }
 }

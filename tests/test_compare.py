@@ -417,7 +417,7 @@ def with_ids(model, ref, work, all_ref, all_work, extra=None):
 
     r = runner_for({model: len(ref)}, {model: len(work)})
     words = (f'SELECT t.id FROM "{table}" t',)
-    per_range = ("AS b, bit_xor", f'FROM "{table}" t')
+    per_range = ("AS b, CAST(bit_xor", f'FROM "{table}" t')
     r.answers = {
         ("ref", per_range): [{"b": 0, "h": str(ref)}],
         ("work", per_range): [{"b": 0, "h": str(work)}],

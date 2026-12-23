@@ -27,6 +27,10 @@ class Kept:
             f"CREATE TABLE IF NOT EXISTS {self.SCHEMA}.moved (model text, old int, "
             "new_model text, new int, PRIMARY KEY (model, old))"
         )
+        self.cr.execute(
+            f"CREATE TABLE IF NOT EXISTS {self.SCHEMA}.made "
+            "(model text, id int, why text, PRIMARY KEY (model, id))"
+        )
 
     def has(self, table):
         """Whether the backup had this Enterprise table, or Enterprise columns on this one."""
@@ -90,7 +94,8 @@ class Kept:
         return set(self.env[model].sudo().browse(ids).exists().ids) if ids else set()
 
     def moved(self, old_model, new_model, ids):
-        """`ids`, {old id: new id}: where records of an Enterprise model are now, for `now`."""
+        """`ids`, {old id: new id}: what records of the backup are now. For `now`, and quality
+        check 1 takes a record it misses for this one (compare_records.py)."""
         self.cr.execute(
             f"INSERT INTO {self.SCHEMA}.moved SELECT %s, o, %s, n "
             "FROM unnest(%s::int[], %s::int[]) AS t(o, n) "
@@ -98,6 +103,37 @@ class Kept:
             "new = excluded.new",
             (old_model, new_model, list(ids), list(ids.values())),
         )
+
+    def made(self, model, ids, why):
+        """Records a script adds to a model of Community's by itself, and in a few words what
+        for: quality check 1 counts these as expected."""
+        self.cr.execute(
+            f"INSERT INTO {self.SCHEMA}.made SELECT %s, unnest(%s::int[]), %s "
+            "ON CONFLICT DO NOTHING",
+            (model, list(ids), why),
+        )
+
+    def expected(self, most=5000):
+        """For quality check 1, by id: {"moved": {model: [[old, new model, new]]}, "made":
+        {model: [[why, ids]]}}. Moved: records of a model Community has too that are something
+        else now, like a draft entry that is an asset's line. A model with more than `most` is
+        left out, and the check then only says that it differs."""
+        self.cr.execute(
+            "SELECT model, json_agg(json_build_array(old, new_model, new) ORDER BY old) "
+            f"FROM {self.SCHEMA}.moved GROUP BY model "
+            "HAVING bool_or(new_model <> model) AND count(*) <= %s",
+            (most,),
+        )
+        moved = {model: rows for model, rows in self.cr.fetchall() if model in self.env}
+        self.cr.execute(
+            f"SELECT model, why, array_agg(id ORDER BY id) FROM {self.SCHEMA}.made "
+            "GROUP BY model, why HAVING count(*) <= %s ORDER BY model, why",
+            (most,),
+        )
+        made = {}
+        for model, why, ids in self.cr.fetchall():
+            made.setdefault(model, []).append([why, ids])
+        return {"moved": moved, "made": made}
 
     def now(self, refs):
         """{(model, id) of the backup: (model, id) here} for the records that are here.
@@ -274,11 +310,23 @@ class Kept:
             where = [("model_id.model", "=", model), ("groups", "in", portal.ids)]
             if not Rule.search_count(where):
                 for rule in of_parent:
-                    Rule.create({
+                    rule = Rule.create({
                         "name": f"{model}: portal", "groups": [(6, 0, portal.ids)],
                         "model_id": self.env["ir.model"]._get_id(model),
                         "domain_force": f"[({field!r}, 'any', {rule.domain_force.strip()})]",
                     })  # fmt: skip
+                    self.made("ir.rule", rule.ids, "access of portal users in an open app")
+
+    def stop_timers(self):
+        """OCA's hr_timesheet_time_control takes a line without hours but with a start for a timer
+        that runs, and its installation gives every line a start: nobody could start work with
+        two of them. The backup had no timer running, so such a line has no start here."""
+        name = "account.analytic.line"
+        if name in self.env and "date_time" in self.env[name]._fields:
+            self.cr.execute(
+                "UPDATE account_analytic_line SET date_time = NULL "
+                "WHERE coalesce(unit_amount, 0) = 0"
+            )
 
     def adopt_files(self):
         """Attachments of records that go, which a loaded file in Documents points to: they

@@ -221,19 +221,24 @@ def test_the_text_is_honest_about_a_limit_in_front(pipeline, oidc):
 def test_a_handover_gives_exactly_that_jobs_result(client, pipeline, bob):
     jid = done(client, pipeline, bob)
     other = done(client, pipeline, bob, "second.zip")
-    by_tool = answer(tool(client, bob, "migrate_handover", job=jid))
-    r = client.post(f"/api/jobs/{jid}/handover", headers={"Authorization": f"Bearer {bob}"})
+    by_tool = answer(tool(client, bob, "migrate_handover", job=jid, mode="test"))
+    r = client.post(
+        f"/api/jobs/{jid}/handover?mode=test", headers={"Authorization": f"Bearer {bob}"}
+    )
     assert (r.status_code, r.headers["cache-control"]) == (200, "no-store")
     assert set(by_tool) == set(r.json())
-    data = (pipeline.job_dir(jid) / "result.zip").read_bytes()
+    data = (pipeline.job_dir(jid) / "result-test.zip").read_bytes()
     assert by_tool | {"url": "", "expires_at": ""} == {
         "url": "",
-        "filename": "acme-odoo19.zip",
+        "filename": "acme-odoo19-test.zip",
         "size": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
         "version": "19.0",
         "edition": "community",
         "apps": [{"module": "web_responsive", "kind": "oca", "version": "19.0", "source": "oca"}],
+        "mode": "test",
+        "starts": {},
+        "problems": [],
         "enterprise": [],
         "python": [],
         "left_behind": None,
@@ -244,19 +249,19 @@ def test_a_handover_gives_exactly_that_jobs_result(client, pipeline, bob):
         r = client.get(by_tool["url"])  # no bearer, no cookie
         assert (r.status_code, r.content) == (200, data)
         assert r.headers["cache-control"] == "no-store"
-        assert "acme-odoo19.zip" in r.headers["content-disposition"]
+        assert "acme-odoo19-test.zip" in r.headers["content-disposition"]
     r = client.get(by_tool["url"], headers={"Range": "bytes=10-"})
     assert (r.status_code, r.content) == (206, data[10:])
     # The link says which job; nothing on the request can make it another.
     r = client.get(by_tool["url"], params={"job": other, "job_id": other})
-    assert "acme-odoo19.zip" in r.headers["content-disposition"]
+    assert "acme-odoo19-test.zip" in r.headers["content-disposition"]
 
 
 def test_a_handover_is_for_the_owner_of_a_done_job_only(client, pipeline, bob, carol):
     jid = done(client, pipeline, bob)
-    result = tool(client, carol, "migrate_handover", job=jid)
+    result = tool(client, carol, "migrate_handover", job=jid, mode="test")
     assert result["isError"] and "no_job" in result["content"][0]["text"]
-    path = f"/api/jobs/{jid}/handover"
+    path = f"/api/jobs/{jid}/handover?mode=test"
     assert refused(client.post(path, headers={"Authorization": f"Bearer {carol}"})) == (
         404,
         "no_job",
@@ -264,13 +269,13 @@ def test_a_handover_is_for_the_owner_of_a_done_job_only(client, pipeline, bob, c
     assert refused(client.post(path)) == (401, "unauthorized")
     link = upload_link(client, bob)
     waiting = client.put(link["upload_url"], content=backup_zip()).json()["job"]
-    result = tool(client, bob, "migrate_handover", job=waiting)
+    result = tool(client, bob, "migrate_handover", job=waiting, mode="test")
     assert result["isError"] and "wrong_state" in result["content"][0]["text"]
 
 
 def test_a_tampered_expired_or_deleted_result_link_is_refused(client, pipeline, bob, monkeypatch):
     jid = done(client, pipeline, bob)
-    url = answer(tool(client, bob, "migrate_handover", job=jid))["url"]
+    url = answer(tool(client, bob, "migrate_handover", job=jid, mode="test"))["url"]
     assert refused(client.get(tampered(url))) == (403, "bad_link")
     with monkeypatch.context() as m:
         later(m, links_mod.RESULT_SECONDS + 1)
@@ -282,7 +287,7 @@ def test_a_tampered_expired_or_deleted_result_link_is_refused(client, pipeline, 
 
 def test_a_link_is_not_the_other_kind_nor_a_session_and_back(client, pipeline, oidc, bob):
     jid = done(client, pipeline, bob)
-    result = answer(tool(client, bob, "migrate_handover", job=jid))["url"]
+    result = answer(tool(client, bob, "migrate_handover", job=jid, mode="test"))["url"]
     upload = upload_link(client, bob)["upload_url"]
     tokens = [u.rpartition("/")[2] for u in (result, upload)]
     session = oidc.session_cookie(Principal("bob-sub"))
@@ -299,7 +304,7 @@ def test_a_link_is_not_the_other_kind_nor_a_session_and_back(client, pipeline, o
 
 def test_a_link_takes_its_own_method_and_opens_nothing_else(client, pipeline, bob):
     jid = done(client, pipeline, bob)
-    result = answer(tool(client, bob, "migrate_handover", job=jid))["url"]
+    result = answer(tool(client, bob, "migrate_handover", job=jid, mode="test"))["url"]
     upload = upload_link(client, bob)["upload_url"]
     for method in ("HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
         assert client.request(method, result).status_code == 405, method
@@ -313,7 +318,7 @@ def test_a_link_takes_its_own_method_and_opens_nothing_else(client, pipeline, bo
 
 def test_a_result_link_survives_a_restart(client, pipeline, tmp_path, oidc, bob):
     jid = done(client, pipeline, bob)
-    url = answer(tool(client, bob, "migrate_handover", job=jid))["url"]
+    url = answer(tool(client, bob, "migrate_handover", job=jid, mode="test"))["url"]
     again = Pipeline(JobStore(tmp_path / "jobs"), FakeRunner(), Agent())
     with TestClient(create_app(again, oidc), base_url=BASE) as c:
         assert c.get(url).status_code == 200
@@ -322,7 +327,7 @@ def test_a_result_link_survives_a_restart(client, pipeline, tmp_path, oidc, bob)
 def test_expires_at_is_no_later_than_the_job_itself(client, pipeline, bob, monkeypatch):
     jid = done(client, pipeline, bob)
     monkeypatch.setattr(links_mod, "delete_at", lambda _job: "2026-01-01T00:00:00+00:00")
-    link = answer(tool(client, bob, "migrate_handover", job=jid))
+    link = answer(tool(client, bob, "migrate_handover", job=jid, mode="test"))
     assert datetime.fromisoformat(link["expires_at"]).year == 2026
     assert link["expires_at"].startswith("2026-01-01")
 

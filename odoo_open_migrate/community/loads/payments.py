@@ -262,6 +262,8 @@ def method(journal, kind, made):
             "journal_id": journal.id, "company_id": journal.company_id.id, "active": False,
             "bank_account_link": "fixed", "payment_order_ok": True, "selectable": True,
         })  # fmt: skip
+        why = "the method of batches from before the move"
+        kept.made("account.payment.method.line", made[journal.id, kind].ids, why)
     return made[journal.id, kind]
 
 
