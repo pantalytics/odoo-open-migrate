@@ -137,7 +137,24 @@ def names(relation, ids):
     return out
 
 
+def per_company(value):
+    """A company-dependent column holds {company id: value}; a translated one {language: text}."""
+    return isinstance(value, dict) and bool(value) and all(k.isdigit() for k in value)
+
+
+def ids_in(value):
+    return [i for i in value.values() if i] if per_company(value) else [value] if value else []
+
+
+def named(value, found):
+    if per_company(value):
+        return "; ".join(f"{c}: {found.get(i, '')}" for c, i in value.items() if i)
+    return found.get(value, "")
+
+
 def plain(value):
+    if per_company(value):
+        return json.dumps(value, ensure_ascii=False)
     if isinstance(value, dict):
         return kept.text(value)
     if isinstance(value, (bytes, memoryview)):
@@ -167,7 +184,7 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as zf:
             heads.insert(0, "in the new Odoo")
             rows = [r | {"in the new Odoo": "yes" if r.get("id") in done else "no"} for r in rows]
         links = {
-            c: names(fields_of[model][c][1], {r[c] for r in rows if r[c]})
+            c: names(fields_of[model][c][1], {i for r in rows for i in ids_in(r[c])})
             for c in heads
             if fields_of.get(model, {}).get(c, ("",))[0] == "many2one"
         }
@@ -179,9 +196,7 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as zf:
                 [
                     x
                     for c in heads
-                    for x in (
-                        [plain(r[c]), links[c].get(r[c], "")] if c in links else [plain(r[c])]
-                    )
+                    for x in ([plain(r[c]), named(r[c], links[c])] if c in links else [plain(r[c])])
                 ]
             )
         zf.writestr(f"data/{name}.csv", "\ufeff" + text.getvalue())

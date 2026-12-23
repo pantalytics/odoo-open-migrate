@@ -4,6 +4,10 @@ partner = env["res.partner"].create(
     {"name": "Test Customer BV", "support_level": "gold", "support_code": "S-1"}
 )
 team = env.ref("helpdesk.team_1")
+partner.write(
+    {"support_team_id": team.id, "support_model_id": env["ir.model"]._get_id("res.partner")}
+)
+partner.activity_schedule("mail.mail_activity_data_todo", summary="Visit").support_note = "gate B"
 new, done = env.ref("helpdesk.stage_new"), env.ref("helpdesk.stage_done")
 tag = env["helpdesk.tag"].create({"name": "Printer"})
 tickets = env["helpdesk.ticket"].create(

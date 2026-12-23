@@ -21,7 +21,8 @@ cr.execute(
     "WHERE d.module IN (SELECT name FROM oom_enterprise.off) AND NOT EXISTS "
     "(SELECT 1 FROM ir_model_data o WHERE o.model = d.model AND o.res_id = d.res_id "
     " AND o.module NOT IN (SELECT name FROM oom_enterprise.off)) "
-    "GROUP BY d.model ORDER BY (d.model = 'res.groups'), max(d.id) DESC"
+    # a scheduled action holds its server action, so it goes first
+    "GROUP BY d.model ORDER BY (d.model = 'res.groups'), (d.model <> 'ir.cron'), max(d.id) DESC"
 )
 left = {}
 

@@ -206,11 +206,14 @@ BEGIN
     EXECUTE format('DROP VIEW IF EXISTS %I CASCADE', r.relname);
   END LOOP;
   -- Constraints and indexes only Enterprise declared, on tables that stay.
-  FOR r IN SELECT DISTINCT c.name, replace(m.model, '.', '_') AS tab
+  -- Read first, then altered: a foreign key to ir_model cannot go while a query reads it.
+  CREATE TEMP TABLE gone_constraints ON COMMIT DROP AS
+           SELECT DISTINCT c.name, replace(m.model, '.', '_') AS tab
              FROM ir_model_constraint c JOIN ir_module_module mm ON mm.id = c.module JOIN ir_model m ON m.id = c.model
             WHERE mm.name IN (SELECT name FROM oom_enterprise.off)
               AND NOT EXISTS (SELECT 1 FROM ir_model_constraint c2 JOIN ir_module_module m2 ON m2.id = c2.module
-                               WHERE c2.name = c.name AND m2.name IN (SELECT name FROM stays)) LOOP
+                               WHERE c2.name = c.name AND m2.name IN (SELECT name FROM stays));
+  FOR r IN SELECT name, tab FROM gone_constraints LOOP
     IF oom_enterprise.is_table(r.tab) THEN
       EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I', r.tab, r.name);
     END IF;

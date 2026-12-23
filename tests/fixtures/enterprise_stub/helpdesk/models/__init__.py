@@ -71,6 +71,14 @@ class Partner(models.Model):
     ticket_ids = fields.One2many("helpdesk.ticket", "partner_id")
     support_level = fields.Selection([("gold", "Gold"), ("basic", "Basic")])
     support_code = fields.Char(company_dependent=True)  # up to 17.0 rows of ir_property
+    support_team_id = fields.Many2one("helpdesk.team", company_dependent=True)
+    support_model_id = fields.Many2one("ir.model", ondelete="cascade")
+
+
+class Activity(models.Model):
+    _inherit = "mail.activity"
+
+    support_note = fields.Char()
 
 
 class Task(models.Model):
