@@ -1,9 +1,18 @@
-# After views.py. What a person set up that runs or filters: does it name a model or a field
-# this Odoo does not have? Every one is looked at, also those a module shipped: their text is
-# often a person's by now, and an update does not write over it.
+# After views.py. What a person set up that runs or filters, or changed in what a module
+# shipped: does it name a model or a field this Odoo does not have and the old one had?
+
+
+def went(missing):
+    """Whether the source did have it: what was missing before the upgrade is not news, and a
+    template can ask for a field that only another app adds."""
+    if missing.get("template"):
+        return True
+    fields = GONE.get(missing["model"])
+    return fields is not None and (missing["field"] is None or missing["field"] in fields)
 
 
 def tell_ref(kind, record_id, name, model, missing, is_own):
+    missing = [m for m in missing if went(m)]
     if missing:
         out["refs"].append(
             {"kind": kind, "id": record_id, "name": str(name), "model": model or "",
@@ -12,17 +21,20 @@ def tell_ref(kind, record_id, name, model, missing, is_own):
 
 
 def rows(model, table, columns, where="true"):
-    """The columns that table has, as dicts, with `own`; nothing when it is not there."""
+    """The columns that table has, as dicts, with `own`; nothing when it is not there. What a
+    module shipped and nobody changed is its author's, and is not looked at."""
     cr.execute("SELECT column_name FROM information_schema.columns WHERE table_name = %s", (table,))
     there = {c for (c,) in cr.fetchall()}
     if not there:
         return []
-    names = ["id", *(c for c in columns if c in there)]
+    names = ["id", "write_uid", *(c for c in columns if c in there)]
     cr.execute(f"SELECT {', '.join('t.' + n for n in names)} FROM {table} t WHERE {where}")
     found = [dict(zip(names, r, strict=True)) for r in cr.fetchall()]
     theirs = own(model, table)
+    found = [{**dict.fromkeys(columns), **r, "own": r["id"] in theirs} for r in found]
+    found = [r for r in found if r["own"] or (r["write_uid"] or 0) > 1]
     out["looked"][model] = len(found)
-    return [{**dict.fromkeys(columns), **r, "own": r["id"] in theirs} for r in found]
+    return found
 
 
 def plain(value):
@@ -57,7 +69,10 @@ def server_actions():
         else:
             missing = code_names(r["code"], model) if r["state"] == "code" else []
         kind = "cron" if r["id"] in crons else "automation" if r["base_automation_id"] else "action"
-        tell_ref(kind, crons.get(r["id"], r["id"]), plain(r["name"]), model, missing, r["own"])
+        name = plain(r["name"])
+        if kind == "automation":  # the action itself is only called "Execute Code"
+            name = env["base.automation"].browse(r["base_automation_id"]).name or name
+        tell_ref(kind, crons.get(r["id"], r["id"]), name, model, missing, r["own"])
 
 
 def automations():

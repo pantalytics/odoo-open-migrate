@@ -223,7 +223,7 @@ def _edited(cmp) -> list[dict]:
     """Standard screens a person had edited: a new version writes its own text over them."""
     sql = (
         "SELECT t.id, t.name, t.arch_updated, md5(t.arch_db::text) AS h FROM ir_ui_view t "
-        "WHERE t.arch_updated"
+        "WHERE t.arch_updated AND t.name <> 'res.users.groups'"  # that one Odoo writes itself
     )
     before = {r["id"]: r for r in cmp.q("ref", sql + f" AND NOT ({_own('', 'ir.ui.view')})")}
     if not before:

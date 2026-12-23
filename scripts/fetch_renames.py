@@ -4,7 +4,8 @@
 
 Read from the literals in OpenUpgrade's migration scripts (never run) at the commit each
 data/<from>-<to>.json is pinned to: fields and columns that get
-another name, and the xml ids of user groups that do. The quality checks
+another name, the xml ids of user groups that do, and the fields it sets again on
+records that Odoo itself leaves alone. The quality checks
 (compare_values.py) use it to find the column a value went to. Run by hand, commit the result.
 """
 
@@ -12,6 +13,7 @@ import ast
 import json
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "odoo_open_migrate" / "data"
@@ -57,6 +59,27 @@ def read(path: Path, out: dict) -> None:
                     out["groups"][row[0]] = row[1]
 
 
+def rewritten(folder: Path) -> dict[str, list[str]]:
+    """The fields OpenUpgrade sets again on records Odoo leaves alone on an update, by xml id
+    (its noupdate_changes.xml, less what its transformation file takes out)."""
+    out: dict[str, set[str]] = {}
+    for path in sorted(folder.glob("*/*/noupdate_changes.xml")):
+        module = path.parent.parent.name
+        kept_out = set()
+        less = path.with_name("noupdate_changes-transformation.xml")
+        if less.exists():
+            for record in ElementTree.parse(less).getroot().iter("record"):
+                if record.get("position") == "replace":
+                    kept_out.add(record.get("id"))
+        for record in ElementTree.parse(path).getroot().iter("record"):
+            name = record.get("id")
+            if not name or name in kept_out:
+                continue
+            full = name if "." in name else f"{module}.{name}"
+            out.setdefault(full, set()).update(f.get("name") for f in record.iter("field"))
+    return {name: sorted(fields) for name, fields in out.items()}
+
+
 def main(cache: Path) -> None:
     result = {}
     for hop in HOPS:
@@ -66,9 +89,12 @@ def main(cache: Path) -> None:
             cache.glob(f"OpenUpgrade-{commit}/openupgrade_scripts/scripts/*/*/*.py")
         ):
             read(path, out)
+        folder = cache / f"OpenUpgrade-{commit}" / "openupgrade_scripts" / "scripts"
+        out["noupdate"] = rewritten(folder)
         old, new = (f"{v}.0" for v in hop.split("-"))
         result[f"{old} to {new}"] = out
-    (DATA / "renames.json").write_text(json.dumps(result, indent=1, sort_keys=True) + "\n")
+    text = json.dumps(result, sort_keys=True).replace("}, ", "},\n").replace("], ", "],\n")
+    (DATA / "renames.json").write_text(text + "\n")
 
 
 if __name__ == "__main__":

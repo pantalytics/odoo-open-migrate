@@ -26,79 +26,21 @@ with how many records had a value in it; one of the customer's own fails the che
 """
 
 import json
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import compare_known as known
 from .compare_data import MOVES
+from .compare_look import BUCKET, MAX_RANGES, Difference, Look, Table, ranges, windows, without
 from .compare_sql import few
-from .compare_types import Side, same, text_sql
+from .compare_types import Side, text_sql
 
 RENAMES = json.loads((Path(__file__).parent / "data" / "renames.json").read_text())
-BUCKET = 20_000  # ids in one range that is read record by record
-VALUES_AT_A_TIME = 500  # records whose two values are read and compared here
-ENOUGH = 2_000  # differing records of one column: more are not looked for
 NAMED = 25  # records that went with an app, shown by name
+COLUMNS_AT_A_TIME = 40
 MAX_SQL = 90_000  # characters in one statement: it is one argument of a command
-MAX_RANGES = 1_500  # id ranges left out in one statement
 
 
-@dataclass
-class Difference:
-    table: str
-    column: str
-    ids: list[int]
-    more: bool = False  # `ENOUGH` was reached
-    shipped: bool = False  # only on records a module ships and a person had changed
-
-    def say(self, label: str) -> str:
-        n = f"{len(self.ids)}{' or more' if self.more else ''}"
-        return f"{label} on {n} (ids {few(sorted(self.ids), 5)})"
-
-
-@dataclass
-class Table:
-    """One table of the source and where it is in the target."""
-
-    name: str
-    now: str
-    model: str
-    pairs: dict[str, list[str]] = field(default_factory=dict)  # column to where it may be now
-    gone: list[str] = field(default_factory=list)
-    skip: set[int] = field(default_factory=set)  # ids not compared
-    changed_by_person: set[int] = field(default_factory=set)
-    only_ref: set[int] = field(default_factory=set)
-    top: int = 0  # the highest id in the source: a higher one is new
-
-
-def ranges(ids: set[int]) -> list[tuple[int, int]]:
-    out: list[list[int]] = []
-    for i in sorted(ids):
-        if out and out[-1][1] == i - 1:
-            out[-1][1] = i
-        else:
-            out.append([i, i])
-    return [(a, b) for a, b in out]
-
-
-def without(ids: set[int], low: int = 0, high: int | None = None) -> str:
-    """SQL on the row `t`: its id is in the window and not one of `ids`."""
-    parts = [f"t.id >= {low}"] if low else []
-    if high is not None:
-        parts.append(f"t.id < {high}")
-    for a, b in ranges({i for i in ids if i >= low and (high is None or i < high)}):
-        parts.append(f"t.id <> {a}" if a == b else f"t.id NOT BETWEEN {a} AND {b}")
-    return " AND ".join(parts) or "true"
-
-
-def windows(ids: set[int]) -> list[tuple[int, int | None]]:
-    """The id space cut so that no window leaves out more than `MAX_RANGES` ranges."""
-    cuts = [a for a, _ in ranges(ids)][MAX_RANGES::MAX_RANGES]
-    edges = [0, *cuts]
-    return list(zip(edges, [*cuts, None], strict=True))
-
-
-class Values:
+class Values(Look):
     def __init__(self, cmp, hops: list[str]):
         self.cmp, self.hops = cmp, hops
         self.known = known.for_hops(hops)
@@ -108,9 +50,12 @@ class Values:
         self.differences: list[Difference] = []
         self.went: list[tuple[str, str, int]] = []  # model, names, how many: shipped, gone
         self.went_wrong: list[str] = []  # the same, but a person had changed them
+        self.went_ids: dict[str, set[int]] = {}  # model to the shipped ids that went
+        self._names: dict[str, dict[int, list[str]]] = {}
         self.links_gone: list[tuple] = []
         self.shipped: dict[str, dict[str, set[int]]] = {}
         self.changed_by_person: dict[str, set[int]] = {}  # model to shipped ids
+        self.untouched: dict[str, set[int]] = {}  # the same, nobody changed them
 
     # -- where things are now ----------------------------------------------------
 
@@ -139,14 +84,26 @@ class Values:
         for model, now in sorted(self.moves.items()):
             if model in known.STRUCTURE or model.startswith(known.STRUCTURE_PREFIXES):
                 continue
-            if model != now and model in known.OTHER_IDS:
-                continue
             name, new = self.ref.table_of(model), self.work.table_of(now)
             if not name or not new or "id" not in self.ref.columns[name]:
                 continue
-            t = Table(name, new, model)
+            t = Table(name, new, model, f'"{new}"')
+            if model != now and model in known.OTHER_IDS:  # made anew, on another day
+                for column in ("create_date", "create_uid"):
+                    t.pairs.pop(column, None)
+                was = known.OTHER_IDS[model]
+                if was not in self.work.columns[new]:
+                    continue
+                columns = ", ".join(f'"{c}"' for c in self.work.columns[new] if c != "id")
+                t.source = (
+                    f'(SELECT DISTINCT ON ("{was}") "{was}" AS id, {columns} FROM "{new}" '
+                    f'WHERE "{was}" IS NOT NULL ORDER BY "{was}", "{new}".id)'
+                )
             for column in self.ref.columns[name]:
                 if column in known.NOT_VALUES or column not in self.ref.fields[model]:
+                    continue
+                if (name, column) in self.known.dropped:
+                    t.gone.append(column)
                     continue
                 places = [
                     c
@@ -185,7 +142,7 @@ class Values:
                     out[r["k"]] = r["v"]
 
         for key, sql in selects.items():
-            part = f"(SELECT '{key}' AS k, {sql})"
+            part = f"SELECT '{key}' AS k, {sql}"
             if batch and size + len(part) > MAX_SQL:
                 flush()
                 batch, size = [], 0
@@ -201,38 +158,49 @@ class Values:
             {t.name: f'to_json(EXISTS (SELECT 1 FROM "{t.name}")) AS v' for t in tables},
         )
         tables = [t for t in tables if some.get(t.name)]
+        self.owned = self.ref.owned()
         shipped = self.shipped = {s.db: s.shipped() for s in (self.ref, self.work)}
         for t in tables:
             now = self.moves[t.model]
             t.skip |= shipped["ref"].get(t.model, set()) | shipped["work"].get(now, set())
         self._person(tables)
         self._not_on_both(tables)
+        for t in tables:
+            if went := t.only_ref & self.owned.get(t.model, set()):
+                self.went_ids[t.model] = went
         return tables
 
     def _person(self, tables: list[Table]) -> None:
-        """Of the shipped records, the ones a person changed: compared, and named apart."""
-        with_uid = [t for t in tables if t.skip and "write_uid" in self.ref.columns[t.name]]
+        """Which of the modules' records a person changed: always compared, and named apart when
+        an update may write over them."""
+        with_uid = [
+            t for t in tables if self.owned.get(t.model) and "write_uid" in self.ref.columns[t.name]
+        ]
         found = self.many(
             self.ref,
             {
-                t.name: "coalesce(json_agg(t.id), '[]') AS v FROM (SELECT id FROM "
-                f'"{t.name}" WHERE write_uid > 1 LIMIT 100000) t'
+                t.name: "coalesce(json_agg(t.id), '[]') AS v FROM (SELECT t.id FROM "
+                f'"{t.name}" t WHERE t.write_uid > 1 AND EXISTS (SELECT 1 FROM ir_model_data d '
+                f"WHERE d.model = '{t.model}' AND d.res_id = t.id)) t"
                 for t in with_uid
             },
         )
-        for t in with_uid:
-            t.changed_by_person = t.skip & set(found.get(t.name) or [])
-            t.skip -= t.changed_by_person
-            self.changed_by_person[t.model] = t.changed_by_person
+        for t in tables:
+            owned = self.owned.get(t.model, set())
+            person = owned & set(found.get(t.name) or [])
+            t.untouched = owned - person
+            self.untouched[t.model] = t.untouched
+            t.changed_by_person = self.changed_by_person[t.model] = t.skip & person
+            t.skip -= person
 
     def _not_on_both(self, tables: list[Table]) -> None:
         sql = (
             "json_build_array(count(*), bit_xor(hashtextextended('', t.id)), max(t.id)) AS v "
-            'FROM "{0}" t WHERE t.id <= {1}'
+            "FROM {0} t WHERE t.id <= {1}"
         )
-        a = self.many(self.ref, {t.name: sql.format(t.name, 2**31) for t in tables})
+        a = self.many(self.ref, {t.name: sql.format(t.rows(0), 2**31) for t in tables})
         # A new record has a higher id than any the source had, so most are out at once.
-        b = self.many(self.work, {t.name: sql.format(t.now, a[t.name][2]) for t in tables})
+        b = self.many(self.work, {t.name: sql.format(t.rows(1), a[t.name][2]) for t in tables})
         for t in tables:
             t.top = a[t.name][2]
             if a[t.name][:2] != b[t.name][:2]:
@@ -241,10 +209,10 @@ class Values:
     def _differ_ids(self, t: Table, top: int) -> set[int]:
         """The ids up to `top` that only one side has."""
         sides = []
-        for side, name in ((self.ref, t.name), (self.work, t.now)):
+        for n, side in enumerate((self.ref, self.work)):
             sql = (
                 f"SELECT t.id / {BUCKET} AS b, bit_xor(hashtextextended('', t.id))::text AS h "
-                f'FROM "{name}" t WHERE t.id <= {top} GROUP BY 1'
+                f"FROM {t.rows(n)} t WHERE t.id <= {top} GROUP BY 1"
             )
             sides.append({r["b"]: r["h"] for r in self.cmp.q(side.db, sql)})
         out: set[int] = set()
@@ -252,9 +220,9 @@ class Values:
             if sides[0].get(b) == sides[1].get(b):
                 continue
             ids = []
-            for side, name in ((self.ref, t.name), (self.work, t.now)):
+            for n, side in enumerate((self.ref, self.work)):
                 sql = (
-                    f'SELECT t.id FROM "{name}" t WHERE t.id >= {b * BUCKET} '
+                    f"SELECT t.id FROM {t.rows(n)} t WHERE t.id >= {b * BUCKET} "
                     f"AND t.id < {(b + 1) * BUCKET} AND t.id <= {top}"
                 )
                 ids.append({r["id"] for r in self.cmp.q(side.db, sql)})
@@ -277,13 +245,13 @@ class Values:
         for side in (self.ref, self.work):
             selects = {}
             for key, (t, window, columns) in jobs.items():
-                name = t.name if side is self.ref else t.now
+                rows = t.rows(0 if side is self.ref else 1)
                 xors = ", ".join(
                     f"bit_xor(hashtextextended({self._expr(side, t, c, p)}, t.id))::text"
                     for c, p in columns
                 )
                 selects[key] = (
-                    f'json_build_array({xors}) AS v FROM "{name}" t WHERE {self._where(t, window)}'
+                    f"json_build_array({xors}) AS v FROM {rows} t WHERE {self._where(t, window)}"
                 )
             numbers.append(self.many(side, selects))
         differ: dict[tuple, set] = {}
@@ -299,53 +267,7 @@ class Values:
             if all(p in differ[(t.name, c)] for p in places)
         }
 
-    # -- record by record ----------------------------------------------------------
-
-    def _look(self, t: Table, column: str, place: str) -> Difference | None:
-        """The records whose `column` is not the same in `place`, known differences out."""
-        allow = self.known.allow.get((t.name, column))
-        if allow is known.ANY:
-            return None
-        ids: list[int] = []
-        mine, theirs = (
-            self._expr(self.ref, t, column, place),
-            self._expr(self.work, t, column, place),
-        )
-        for window in windows(t.skip):
-            sums = []
-            for side, name, expr in ((self.ref, t.name, mine), (self.work, t.now, theirs)):
-                sql = (
-                    f"SELECT t.id / {BUCKET} AS b, bit_xor(hashtextextended({expr}, t.id))::text "
-                    f'AS h FROM "{name}" t WHERE {self._where(t, window)} GROUP BY 1'
-                )
-                sums.append({r["b"]: r["h"] for r in self.cmp.q(side.db, sql)})
-            for b in sorted(sums[0]):
-                if sums[0][b] == sums[1].get(b):
-                    continue
-                where = (
-                    f"{self._where(t, window)} AND t.id >= {b * BUCKET} "
-                    f"AND t.id < {(b + 1) * BUCKET}"
-                )
-                differ = self._rows(t, f"hashtextextended({mine}, 0)::text", where, self.ref)
-                now = self._rows(t, f"hashtextextended({theirs}, 0)::text", where, self.work)
-                wrong = [i for i, h in differ.items() if now.get(i) != h]
-                for n in range(0, len(wrong), VALUES_AT_A_TIME):
-                    where = f"t.id IN ({', '.join(map(str, wrong[n : n + VALUES_AT_A_TIME]))})"
-                    old = self._rows(t, mine, where, self.ref)
-                    new = self._rows(t, theirs, where, self.work)
-                    for i in old:
-                        if same(old[i], new[i]) or (allow and allow(old[i], new[i])):
-                            continue
-                        ids.append(i)
-                        self.sample(t, column, i, old[i], new[i])
-                    if len(ids) >= ENOUGH:
-                        return Difference(t.name, column, ids, more=True)
-        return Difference(t.name, column, ids) if ids else None
-
-    def _rows(self, t: Table, expr: str, where: str, side: Side) -> dict[int, str]:
-        name = t.name if side is self.ref else t.now
-        sql = f'SELECT t.id, {expr} AS v FROM "{name}" t WHERE {where}'
-        return {r["id"]: r["v"] for r in self.cmp.q(side.db, sql)}
+    # -- the whole of it ---------------------------------------------------------
 
     def sample(self, t, column, i, old, new) -> None:
         """A hook for the person who measures a hop: never in a report, it is their data."""
@@ -355,25 +277,38 @@ class Values:
 
     def run(self) -> None:
         tables = self._presence(self.tables())
+        by_table: dict[str, dict[str, list[str]]] = {}
         for (name, column), places in self._hashes(tables).items():
-            t = next(t for t in tables if t.name == name)
-            found = [self._look(t, column, p) for p in places]
-            if not all(found):
-                continue
-            best = min(found, key=lambda d: len(d.ids))
-            people = set(best.ids) <= t.changed_by_person
-            best.shipped = people
-            if not people:
-                best.ids = [i for i in best.ids if i not in t.changed_by_person]
-            self.differences.append(best)
+            by_table.setdefault(name, {})[column] = places
+        for t in tables:
+            columns = by_table.get(t.name, {})
+            spots = [(c, p) for c, places in columns.items() for p in places]
+            found: dict[tuple, Difference] = {}
+            for n in range(0, len(spots), COLUMNS_AT_A_TIME):
+                found |= self._look(t, spots[n : n + COLUMNS_AT_A_TIME])
+            for column, places in columns.items():
+                self._judge(t, [found[(column, p)] for p in places if (column, p) in found])
         self._gone_fields(tables)
         self._went(tables)
         self.compared = (len(tables), sum(len(t.pairs) for t in tables))
         self.all_tables = tables
 
+    def _judge(self, t: Table, found: list[Difference]) -> None:
+        """Keep a column's difference; a column that may be in two places is where it fits best."""
+        if not found or not all(d.ids for d in found):
+            return
+        best = min(found, key=lambda d: len(d.ids))
+        others = [i for i in best.ids if i not in t.changed_by_person]
+        # A module's record a person had changed and the module wrote over is named; that is what
+        # an update does. Any other difference is one nobody can explain.
+        best.shipped = not others
+        best.ids = others or best.ids
+        self.differences.append(best)
+
     def not_there(self) -> dict[str, list[str]]:
-        """Model (its new name) to the fields the source had and the target has not."""
-        out = {}
+        """Model (its new name) to the fields the source had and the target has not; a model
+        the target has not at all, with no field."""
+        out: dict[str, list[str]] = {m: [] for m in self.ref.fields if m not in self.work.fields}
         for old, new in self.moves.items():
             names = sorted(self.ref.fields[old].keys() - self.work.fields[new].keys())
             if names:
@@ -382,9 +317,8 @@ class Values:
 
     def _went(self, tables: list[Table]) -> None:
         """Records an app shipped that are gone: named, and wrong when a person changed one."""
-        owned = self.ref.owned()
         for t in tables:
-            went = t.only_ref & owned.get(t.model, set())
+            went = self.went_ids.get(t.model)
             if not went or t.model.startswith(known.PROGRAM):
                 continue
             if changed := went & t.changed_by_person:
@@ -404,21 +338,28 @@ class Values:
             self.went.append((t.model, names + more, len(went)))
 
     def _gone_fields(self, tables: list[Table]) -> None:
-        """Fields the target does not have, with how many of the records had a value."""
+        """Fields the target does not have, with how many of the records had a value in it. One
+        with the same value on every record is a default nobody chose, and is not named."""
         selects = {}
         for t in tables:
+            skip = t.skip | (t.untouched if t.model in known.SETUP else set())
+            seen = without(skip) if len(ranges(skip)) <= MAX_RANGES else "true"
             for c in t.gone:
-                seen = without(t.skip) if len(ranges(t.skip)) <= MAX_RANGES else "true"
                 expr = text_sql(c, self.ref.columns[t.name][c], "", {})
+                rows = f'(SELECT {expr} AS v FROM "{t.name}" t WHERE {seen})'
                 selects[f"{t.name}/{c}"] = (
-                    f"to_json(count(*)) AS v FROM \"{t.name}\" t WHERE {seen} AND {expr} <> ''"
+                    "json_build_array(count(*) FILTER (WHERE v <> ''), count(*), "
+                    f"count(DISTINCT v)) AS v FROM {rows} t"
                 )
         by_name = {t.name: t for t in tables}
-        for key, n in self.many(self.ref, selects).items():
+        for key, (n, rows, kinds) in self.many(self.ref, selects).items():
             name, column = key.split("/")
-            if n:
-                f = self.ref.fields[by_name[name].model][column]
-                self.lost_fields.append(
-                    {"model": by_name[name].model, "field": column, "label": f["label"],
-                     "records": n, "own": f["own"]}
-                )  # fmt: skip
+            f = self.ref.fields[by_name[name].model][column]
+            if n and (f["own"] or n < rows or kinds > 1):
+                self.lost(by_name[name].model, f, n)
+
+    def lost(self, model: str, f: dict, records: int) -> None:
+        self.lost_fields.append(
+            {"model": model, "field": f["name"], "label": f["label"], "records": records,
+             "own": f["own"]}
+        )  # fmt: skip

@@ -67,6 +67,9 @@ views()
 for step in (actions, server_actions, automations, filters, templates, custom_fields, rules,
              windows, reports, aliases, exports):  # fmt: skip
     look(step)
-look(pages)
+try:  # outside `look`: a page ends the transaction it is in
+    pages()
+except Exception as exc:
+    out.setdefault("not_looked", []).append(f"pages: {type(exc).__name__}")
 cr.rollback()
 print("OOM screens " + json.dumps(out))

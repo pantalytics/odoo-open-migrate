@@ -37,7 +37,12 @@ def links(values) -> tuple[list[str], int]:
                 ),
                 None,
             )
-            if (f["link"], "") in values.known.allow or not f["a"] or not f["b"]:
+            if (
+                (f["link"], "") in values.known.allow
+                or model in known.OTHER_IDS
+                or not f["a"]
+                or not f["b"]
+            ):
                 continue
             seen.add(f["link"])
             if new and new["ttype"] == "many2many" and new["link"] in work.columns:
@@ -52,6 +57,10 @@ def links(values) -> tuple[list[str], int]:
         values.many(side, {k: sql.format(**f[n]) for k, f in todo.items()})
         for n, side in ((1, ref), (2, work))
     ]
+    for model, f in values.links_gone:
+        rows = values.cmp.q(ref.db, f'SELECT count(DISTINCT {f["a"]}) AS n FROM "{f["link"]}"')
+        if rows[0]["n"]:
+            values.lost(model, f, rows[0]["n"])
     wrong = []
     for link, (model, f, new) in todo.items():
         if sums[0][link] != sums[1][link]:
@@ -98,6 +107,8 @@ def _pairs(values, model: str, f: dict, new: dict) -> tuple[set, set]:
         bad = _gone(values, values.ref, name, ids) | _gone(values, values.work, now, ids)
         bad |= values.shipped["ref"].get(name, set()) | values.shipped["work"].get(now, set())
         bad -= values.changed_by_person.get(name, set())
+        if name in known.SETUP:
+            bad |= values.untouched.get(name, set())
         lost = {p for p in lost if p[end] not in bad}
         made = {p for p in made if p[end] not in bad}
     return lost, made
@@ -321,13 +332,20 @@ def two_numbers(values) -> list[dict]:
 def attention(values) -> list[dict]:
     """What did not get lost by a mistake, but is not in the new version either."""
     items = two_numbers(values)
-    for f in sorted(values.lost_fields, key=lambda f: -f["records"]):
-        if f["own"]:
+    by_model: dict[str, list[dict]] = {}
+    for f in values.lost_fields:
+        if f["own"] or (f["model"], f["field"]) in known.CARRIED:
             continue
+        if f["field"] not in known.CARRIED_NAMES and not f["model"].startswith(known.PROGRAM):
+            by_model.setdefault(f["model"], []).append(f)
+    for model, fields in sorted(by_model.items()):
+        said = [
+            f"{f['label']} ({f['field']}, on {f['records']})"
+            for f in sorted(fields, key=lambda f: -f["records"])
+        ]
         items.append(
-            {"what": f"Field \"{f['label']}\" ({f['field']} of {f['model']})",
-             "where": "not in the new version", "stops": False,
-             "detail": f"{f['records']} records had a value in it."}
+            {"what": f"Fields of {model} the new version does not have", "stops": False,
+             "where": "nowhere: it is no longer part of Odoo", "detail": f"{few(said, 12)}."}
         )  # fmt: skip
     for model, names, n in values.went:
         items.append(

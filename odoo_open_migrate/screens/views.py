@@ -7,13 +7,16 @@ from lxml import etree
 out = {"views": [], "actions": [], "refs": [], "pages": [], "looked": {}}
 OWN = (
     "NOT EXISTS (SELECT 1 FROM ir_model_data d JOIN ir_module_module m ON m.name = d.module "
-    "WHERE d.model = %s AND d.res_id = t.id AND d.module <> 'studio_customization')"
+    "WHERE d.model = %s AND d.res_id = t.id AND d.module <> 'studio_customization' "
+    "AND d.module = ANY(%s))"
 )
+# An app without code for this version counts as nobody's: what it left behind may be mended.
+LOADED = sorted(env.registry._init_modules)
 KEPT_NAME = " (before the upgrade)"
 
 
 def own(model, table):
-    cr.execute(f"SELECT t.id FROM {table} t WHERE {OWN}", (model,))
+    cr.execute(f"SELECT t.id FROM {table} t WHERE {OWN}", (model, LOADED))
     return {i for (i,) in cr.fetchall()}
 
 
