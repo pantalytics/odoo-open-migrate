@@ -25,6 +25,7 @@ state; see docs/plan.md 3.4):
 
 import json
 import secrets
+import stat
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,14 @@ MAX_FIXES_PER_HOP = 5
 
 def now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def is_file(path: Path) -> bool:
+    """A regular file and not a link to one: the only thing served from a job's folder."""
+    try:
+        return stat.S_ISREG(path.lstat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
 
 
 @dataclass

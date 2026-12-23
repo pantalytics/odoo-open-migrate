@@ -29,7 +29,7 @@ from .agentsteps import AgentSteps, ai_working
 from .checksteps import MAX_CHECKS, CheckSteps, checking
 from .enterprisesteps import RESULT_IS_COMMUNITY, EnterpriseSteps
 from .expiry import ExpirySteps, delete_at
-from .job import Error, Job, JobStore, NoJob, PipelineError, now
+from .job import Error, Job, JobStore, NoJob, PipelineError, is_file, now
 from .recipe import BadFix, Fix
 from .runner import RunError, Runner, logtail, readonly
 from .runner.logtail import redact
@@ -415,6 +415,6 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, Enter
     def result(self, job_id: str) -> Path:
         job = self._job(job_id, "done")
         path = self.job_dir(job.id) / "result.zip"
-        if not path.exists():
+        if not is_file(path):
             raise PipelineError("no_result", "the result zip is gone", 404)
         return path

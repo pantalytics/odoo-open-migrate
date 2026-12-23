@@ -502,14 +502,33 @@ only), `not_needed`. Once done it also has `installed` (`[{"name", "version",
 "repo", "commit"}]`), `remarks` (sentences for the person: what has no place in
 the open apps, or has to be set or switched on by hand), `python` (pinned packages), `tables` (`{"table",
 "module", "kind", "rows", "carried"}`), `views`, `custom_fields`,
-`selections`, `files`, `messages` and `left_behind` (`{"size"}`).
+`selections`, `files`, `links`, `files_missing`, `messages`, `ratings`,
+`notes` and `left_behind` (`{"size"}`).
+
+- `views`: `[{"id", "model", "what"}]`, the views that are not as they were,
+  each with its whole old text in the zip. `what` is one of `adjusted` (a part
+  that no longer fits is out), `switched off`, `went with Enterprise`, `put
+  back to the standard view` (a view of Odoo that somebody edited by hand; the
+  version hops wrote the new version's over it) and `not in the new Odoo`.
+- `files`: files in the zip, also those of a field, of a column and those kept
+  in the database. `links`: attachments that are an address, in `files.csv`.
+  `files_missing`: the backup names them, its filestore has not got them.
+- `messages`, `ratings`: how many are in the zip, field changes included.
+- `notes`: `[{"what", "n"}]`, counts of what is not in the zip or may have
+  changed. `what` is a code, not a sentence: `rows:<table>` (rows that went
+  with what they stood on), `left:<model>`, `server_actions`, `followers` (of
+  records that did not come along) and `edited:<model>` (menus, actions and
+  access rights of a module that a person changed: the update of the modules
+  may have written the module's own over them). No screen shows it.
+
 `GET /api/jobs/{id}/left-behind` is the zip with what is not in the result
 (`404 no_left_behind` when there is none). Code added for an app that still
 depends on an Enterprise module is refused with `422 needs_enterprise`; a
 target with `"edition": "enterprise"` with `422 edition_change_not_yet`.
 `open_app_fetch_failed`: a repository or package of an open app could not be
 fetched (a retry can help); `open_app_missing`: it has no pin, or the module
-is not in it.
+is not in it. `left_behind_refused`: what the last step left as its zip is
+not one regular file, or over 100 GiB; it is never copied or served then.
 
 **Handover link**, from `POST /api/jobs/{id}/handover` or
 `migrate_handover`: for the program that fills a new Odoo server with the
@@ -730,6 +749,12 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-23, what Enterprise leaves behind: `report.community` also has
+  `links`, `files_missing` and `ratings`, `notes` is written down, `views`
+  has two more words in `what` (`put back to the standard view`, `not in the
+  new Odoo`), and a run can end with `left_behind_refused`. No platform change
+  follows: the platform reads none of them.
 
 - 2026-12-23, same version: a Community backup of 19.0 is taken (it ended
   `failed` with `same_version` at upload; that refusal is gone, the check's

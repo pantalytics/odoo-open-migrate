@@ -163,6 +163,37 @@ def untar_filestore(stream, zf: zipfile.ZipFile) -> int:
     return count
 
 
+def one_file_out(
+    cmd: list[str], name: str, dest: Path, limit: int, seconds: float, refused: str
+) -> None:
+    """`docker cp <file> -`'s tar into `dest`: exactly one regular file, called `name`, of at
+    most `limit` bytes. Code of a customer's app ran where the file comes from, and a link
+    there could point to any file here: anything else is `refused` and nothing is written.
+    A copy that breaks off is `docker_failed`."""
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    proc = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + seconds
+    try:
+        with bounded(proc, seconds, "docker_failed", name):
+            found = False
+            with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
+                for member in tar:
+                    if found or member.type != tarfile.REGTYPE or member.name != name:
+                        raise RunError(refused, f"{name} is not one regular file")
+                    if member.size > limit:
+                        raise RunError(refused, f"{name} is larger than {limit} bytes")
+                    found = True
+                    with tmp.open("xb") as out:
+                        shutil.copyfileobj(tar.extractfile(member), out, CHUNK)
+            rc = wait(proc, max(1.0, deadline - time.monotonic()))
+        if rc != 0 or not found:
+            raise RunError("docker_failed", f"{name} could not be copied out")
+        tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def dump_into(cmd: list[str], zf: zipfile.ZipFile, name: str, fh, seconds: float) -> int:
     """Write the stdout of `cmd` into the zip as `name`, within `seconds`; the exit code."""
     proc = popen(cmd, stdout=subprocess.PIPE, stderr=fh)

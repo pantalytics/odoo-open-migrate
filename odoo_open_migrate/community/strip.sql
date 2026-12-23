@@ -139,7 +139,31 @@ CREATE TEMP TABLE gone_views ON COMMIT DROP AS
 INSERT INTO oom_enterprise.views
   SELECT v.id, v.name, v.model, v.arch_db::text, 'on Enterprise' FROM ir_ui_view v JOIN gone_views g USING (id)
     LEFT JOIN owned o ON o.model = 'ir.ui.view' AND o.res_id = v.id
-   WHERE NOT coalesce(o.off, false) AND NOT coalesce(o.stays, false);
+   WHERE NOT coalesce(o.off, false) AND NOT coalesce(o.stays, false) OR v.arch_updated;
+-- The views of a module that somebody changed by hand: the update of the modules writes the
+-- module's own text back, on this version or on the way to the next. settle.py compares.
+CREATE TABLE oom_enterprise.edited AS
+  SELECT v.id, v.name, v.model, v.arch_db AS arch,
+         (SELECT latest_version FROM ir_module_module WHERE name = 'base') AS base
+    FROM ir_ui_view v
+   WHERE (v.arch_updated OR coalesce(v.write_uid, 1) <> 1) AND v.id NOT IN (SELECT id FROM gone_views)
+     AND EXISTS (SELECT 1 FROM ir_model_data d JOIN ir_module_module m ON m.name = d.module
+                  WHERE d.model = 'ir.ui.view' AND d.res_id = v.id AND m.state IN ('installed', 'to upgrade')
+                    AND m.name <> 'studio_customization' AND m.name NOT IN (SELECT name FROM oom_enterprise.off));
+-- Of the other records that update writes again only the number a person changed is known.
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT * FROM (VALUES ('ir_ui_menu', 'ir.ui.menu'), ('ir_act_window', 'ir.actions.act_window'),
+                                 ('ir_act_report_xml', 'ir.actions.report'), ('ir_act_server', 'ir.actions.server'),
+                                 ('ir_model_access', 'ir.model.access')) x(name, model) LOOP
+    CONTINUE WHEN NOT oom_enterprise.has_column(t.name, 'write_uid');
+    EXECUTE format('INSERT INTO oom_enterprise.notes SELECT %L, count(*) FROM %I r WHERE r.write_uid <> 1 '
+                   'AND EXISTS (SELECT 1 FROM ir_model_data d WHERE d.model = %L AND d.res_id = r.id '
+                   'AND NOT coalesce(d.noupdate, false) AND d.module IN (SELECT name FROM stays))',
+                   'edited:' || t.model, t.name, t.model);
+  END LOOP;
+END $$;
 DO $$
 DECLARE d int;
 BEGIN
@@ -165,6 +189,20 @@ BEGIN
                      t.name, t.col, t.col, t.col);
     END IF;
   END LOOP;
+  -- The field changes in that chatter, and those of a field that goes on any record: the name of
+  -- the field goes with it. 16.0 calls the column `field` and deletes the row with the field.
+  IF oom_enterprise.is_table('mail_tracking_value') THEN
+    EXECUTE format('CREATE TABLE oom_enterprise.e_mail_tracking_value AS
+      SELECT t.*, m.model AS record_model, m.res_id AS record_id, m.date AS message_date, f.name AS field_name,
+             CASE jsonb_typeof(to_jsonb(f.field_description)) WHEN ''object''
+                  THEN to_jsonb(f.field_description) ->> ''en_US'' ELSE f.field_description::text END AS field_label
+        FROM mail_tracking_value t JOIN mail_message m ON m.id = t.mail_message_id
+        LEFT JOIN ir_model_fields f ON f.id = t.%I
+       WHERE m.model LIKE ''oom:%%'' OR f.id IN (SELECT id FROM gone_fields)',
+      CASE WHEN oom_enterprise.has_column('mail_tracking_value', 'field_id') THEN 'field_id' ELSE 'field' END);
+    INSERT INTO oom_enterprise.tables VALUES
+      ('mail_tracking_value', 'e_mail_tracking_value', 'rows', 'mail.tracking.value');
+  END IF;
   IF oom_enterprise.is_table('mail_activity') THEN
     CREATE TABLE oom_enterprise.e_mail_activity AS
       SELECT * FROM mail_activity WHERE res_model IN (SELECT model FROM gone_models);

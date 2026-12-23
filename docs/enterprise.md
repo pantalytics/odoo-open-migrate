@@ -15,7 +15,8 @@ backup, and Community's own code can take away what it does not know.
 They are steps like the hops: a snapshot before each, a retry, a fix the AI proposes.
 
 **What is Enterprise** the database says itself: `ir_module_module` with license `OEEL-1` and Odoo
-as author (`backup_dump.enterprise`). A vendor's module is an app like any other; when it depends on
+as author, and a module by Odoo under LGPL-3 that Odoo Community's own repository does not have for that
+version (`data/odoo-<series>.json`; `backup_dump.enterprise`). A vendor's module is an app like any other; when it depends on
 an Enterprise module it needs code that does not, or is left out.
 
 ## Taking Enterprise off
@@ -28,9 +29,10 @@ an Enterprise module it needs code that does not, or is left out.
 2. **Selection values** only Enterprise knows, on Community's own records: the value is noted and
    the record gets none, or the first value where one is required.
 3. **Views** of Enterprise, on Enterprise's views, of its models, and of its kinds (gantt, map, ...).
-   The customer's own among them are kept for the export.
+   The customer's own among them are kept for the export, and so is a view of any module that
+   somebody edited by hand (`arch_updated`): the update of the modules writes over it.
 4. **Chatter, files, ratings** on records that go get the model name `oom:<old>`, so deleting the
-   model leaves them alone. Activities, email aliases, mail templates with the
+   model leaves them alone. Field changes, activities, email aliases, mail templates with the
    list of their files, and who had which of Enterprise's rights are set aside whole.
 5. **Tables** move to the schema `oom_enterprise` as `e_<table>`; columns on Community's tables are
    copied there and dropped. No foreign key crosses.
@@ -45,17 +47,43 @@ those modules, through Odoo's own `unlink`. A record of any other kind stays and
 `lost` (exported only) or `not_needed`. `community/repos.json` pins every repository and Python
 package. Only the modules needed are put on the addons path. Each script in `community/loads/` reads
 the rows set aside (`kept.py`) and makes the open app's records, with their dates, numbers, chatter
-and files. Running one twice changes nothing. A script that needs methods or fields of an open app
-says so at its start and stops there when the pinned commit has not got them
-(`open_app_does_not_fit` in the log), before anything is written: pin a commit that has them.
+and files. Running one twice changes nothing. What each script uses of the open apps, their models,
+fields and methods, is in `community/needs.json`. That is looked at first (`plan.load_script`): when
+the pinned commit has not got all of it the step stops with `open_app_does_not_fit` in the log,
+before the script writes anything: pin a commit that has them.
+
+**Every module is updated**, also for a backup that is on 19 already, where a Community backup is
+not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
+as the place of a menu, and only an update puts those back. Updating only some modules could not be
+shown to be enough: which records Enterprise touches is in code we do not have. Measured on the
+stand-ins, whose helpdesk moves Project's menu under its own: without the update the menu ends
+without a parent, with it the menu is back in its place (`tests/integration/test_docker_enterprise.py`).
 
 ## What stays behind
 
 `community/settle.py` writes one zip, a separate download: a CSV per table with the names of what a
-row points to, the files, the messages, and the customer's own views that no longer fit. A view that
-fits for the most part is kept without the parts that do not. A file that Documents shows stays, also
-when the record it was attached to does not come along: it becomes the file's own content. Then the schema is dropped: nothing of
-this is in the result.
+row points to, the files, the messages with their field changes, the ratings, and the views that are
+not as they were. A file that Documents shows stays, also when the record it was attached to does
+not come along: it becomes the file's own content. Then the schema is dropped: nothing of this is in
+the result.
+
+**Files** are all of them: of a record, of a field (`files/<model>/<id>/<field>/`), of a column, and
+those Odoo kept in the database. `files.csv` lists each attachment with its record, field and path,
+and a link with its address. Only what is in the zip is deleted; a file that is neither there nor in
+the new Odoo stops the step. What is only counted is in `report.community.notes`
+([API.md](../API.md)).
+
+**Views.** One of the customer's own that no longer fits keeps the parts that do, or is switched off.
+One of Odoo's that somebody edited in the view editor:
+
+| The backup is on | What becomes of the edit |
+|---|---|
+| 19 | Written back after the update. A part that points to Enterprise goes, and the view is reported |
+| 16 to 18 | Not kept: the new version has another view. The edited text is in the zip, and the view is reported |
+
+A Community backup of 16 to 18 loses such an edit on its hops too, and has no zip: nothing reports
+that yet. An edit that did not go through Odoo's own `write` (a module or SQL that wrote the text as
+the system user) is not marked in the database and is not found.
 
 ## Checked
 

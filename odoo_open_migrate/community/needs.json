@@ -1,0 +1,79 @@
+{
+  "accounting": {
+    "account.account": "asset_profile_id",
+    "account.asset": "company_id currency_id date_remove date_start days_calc group_ids method method_number method_period method_progress_factor method_time name note profile_id prorata purchase_value salvage_value state value_depreciated value_residual",
+    "account.asset.group": "company_id name",
+    "account.asset.line": "amount asset_id company_id currency_id depreciated_value init_entry line_date line_days move_check move_id name previous_id remaining_value type",
+    "account.asset.profile": "account_asset_id account_depreciation_id account_expense_depreciation_id active asset_product_item company_id days_calc journal_id method method_number method_period method_progress_factor method_time name open_asset prorata salvage_type salvage_value",
+    "account.fiscal.year": "company_id date_from date_to name",
+    "account.move.line": "asset_id asset_profile_id"
+  },
+  "payments": {
+    "account.budget.post": "account_ids company_id name",
+    "account.payment": "payment_order_id",
+    "account.payment.line": "amount_currency communication communication_type currency_id date order_id partner_bank_id partner_id payment_ids state",
+    "account.payment.method.line": "bank_account_link payment_order_ok selectable",
+    "account.payment.order": "company_id date_generated date_prefered date_scheduled date_uploaded journal_id name payment_count payment_file_id payment_method_line_id payment_type state",
+    "credit.control.line": "amount_due balance_due channel date date_due date_sent invoice_id move_line_id partner_id policy_level_id state",
+    "credit.control.policy": "account_ids company_id name",
+    "credit.control.policy.level": "channel computation_mode custom_mail_text custom_text delay_days email_template_id level mail_show_invoice_detail name policy_id",
+    "crossovered.budget": "company_id creating_user_id crossovered_budget_line_ids date_from date_to name state",
+    "crossovered.budget.lines": "analytic_account_id date_from date_to general_budget_id paid_date planned_amount",
+    "res.company": "credit_policy_id",
+    "res.partner": "manual_followup payment_next_action_date payment_responsible_id"
+  },
+  "subscriptions": {
+    "account.move.line": "contract_line_id",
+    "contract.contract": "code company_id contract_line_ids contract_type date date_start fiscal_position_id invoice_partner_id is_terminated journal_id last_date_invoiced line_recurrence manual_currency_id name partner_id payment_term_id recurring_interval recurring_rule_type tag_ids terminate_date terminate_reason_id user_id",
+    "contract.line": "analytic_distribution automatic_price contract_id date_end date_start discount get_relative_delta is_auto_renew is_canceled last_date_invoiced name product_id quantity recurring_interval recurring_invoicing_type recurring_next_date recurring_rule_type sale_order_line_id sequence specific_price uom_id",
+    "contract.tag": "company_id name",
+    "contract.terminate.reason": "name terminate_comment_required",
+    "product.template": "auto_renew_interval auto_renew_rule_type is_auto_renew is_contract recurrence_interval recurring_interval recurring_invoicing_type recurring_rule_type",
+    "sale.order.line": "contract_id contract_line_id contract_start_date_method date_end date_start is_auto_renew recurrence_interval recurrence_number recurring_interval recurring_invoicing_type recurring_rule_type"
+  },
+  "helpdesk": {
+    "helpdesk.sla": "active category_ids company_id domain hours ignore_stage_ids name note pan_minutes stage_id tag_ids team_ids",
+    "helpdesk.ticket": "active assigned_date category_id channel_id closed_date color commercial_partner_id company_id description kanban_state last_stage_update name number pan_first_response_date pan_partner_phone pan_sla_deadline partner_email partner_id partner_name priority properties stage_id tag_ids team_id unattended user_id",
+    "helpdesk.ticket.category": "active company_id name",
+    "helpdesk.ticket.sla": "consumed_time deadline expected_stage_id hours last_state_date pan_breach_notified pan_reached_date pan_warned pan_warning_date sla_id state ticket_id",
+    "helpdesk.ticket.stage": "active close_from_portal closed company_id description fold mail_template_id name sequence team_ids unattended",
+    "helpdesk.ticket.tag": "color company_id name",
+    "helpdesk.ticket.team": "active alias_id close_inactive_mail_template_id closing_ticket_stage color company_id inactive_tickets_day_limit_closing inactive_tickets_day_limit_warning name pan_assign_method pan_portal_visible resource_calendar_id sequence show_in_portal ticket_properties ticket_stage_ids use_sla user_ids"
+  },
+  "field_service": {
+    "account.analytic.line": "pan_fsm_order_id",
+    "fsm.location": "contact_id owner_id partner_id",
+    "fsm.order": "color company_id date_end description location_id pan_source_id pan_source_model pan_title person_id person_ids priority request_early request_late resolution scheduled_date_end scheduled_date_start signature signed_by signed_on stage_id tag_ids team_id",
+    "fsm.person": "_pan_grant_technician partner_id",
+    "fsm.tag": "color name",
+    "fsm.team": "company_id name order_ids",
+    "res.company": "fsm_order_allow_schedule_on_leave"
+  },
+  "documents": {
+    "dms.access.group": "explicit_user_ids group_ids name pan_role perm_create perm_unlink perm_write",
+    "dms.category": "name",
+    "dms.directory": "_pan_adopt_address group_ids inherit_group_ids is_root_directory name pan_owner_id pan_role parent_id storage_id tag_ids user_star_ids",
+    "dms.file": "_pan_adopt_attachment _pan_adopt_preview active attachment_id directory_id locked_by name pan_access_group_ids pan_owner_id pan_partner_id pan_record_ref pan_url tag_ids",
+    "dms.storage": "company_id name save_type",
+    "dms.tag": "category_id name",
+    "pan.documents.setup": "_pan_clean_name _pan_ensure"
+  },
+  "sign": {
+    "pan.sign.tag": "color name",
+    "sign.oca.field": "field_type name",
+    "sign.oca.request": "active company_id data filename name pan_completed_on pan_file_hash pan_imported pan_managed pan_message pan_reminder_days pan_signed_attachment_id pan_signed_pdf pan_tag_ids pan_valid_until record_ref signatory_data signer_ids state template_id user_id",
+    "sign.oca.request.log": "action date ip pan_hash pan_latitude pan_longitude partner_id request_id signer_id uid",
+    "sign.oca.request.signer": "latitude longitude pan_email pan_identified_by partner_id request_id role_id signed_on",
+    "sign.oca.role": "name",
+    "sign.oca.template": "_get_signatory_data active data filename item_ids model_id name pan_group_ids pan_message pan_tag_ids pan_user_id pan_user_ids pan_valid_days",
+    "sign.oca.template.item": "field_id height page placeholder position_x position_y required role_id width"
+  },
+  "knowledge": {
+    "document.page": "active company_id content_date content_uid groups_id history_head name parent_id type user_ids",
+    "document.page.history": "content name page_id summary"
+  },
+  "dashboards": {
+    "spreadsheet.spreadsheet": "active company_id contributor_group_ids contributor_ids name owner_id reader_group_ids reader_ids spreadsheet_binary_data spreadsheet_tag_ids",
+    "spreadsheet.spreadsheet.tag": "name"
+  }
+}

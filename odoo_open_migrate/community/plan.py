@@ -1,5 +1,6 @@
 """What the open apps step installs, from where, and which load scripts run after it."""
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,18 @@ LOADS = {
     "knowledge": "document_page",
     "dashboards": "pan_dashboards",
 }
+
+
+def needs() -> dict[str, dict[str, str]]:
+    """{load script: {model: the methods and fields of the open app it uses}}"""
+    return json.loads((HERE / "needs.json").read_text())
+
+
+def load_script(name: str) -> str:
+    """A load script as it runs, after kept.py: first whether the open app at the pinned
+    commit has what the script uses, before anything is read or written."""
+    text = (HERE / "loads" / f"{name}.py").read_text()
+    return f"kept.needs({LOADS[name]!r}, {needs()[name]!r})\n{text}\nkept.done()\n"
 
 
 @dataclass(frozen=True)
