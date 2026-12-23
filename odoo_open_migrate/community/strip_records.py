@@ -57,11 +57,41 @@ def edited_dashboards(records):
     return records.browse(set(records.ids) & {i for (i,) in cr.fetchall()})
 
 
+def payment_methods_out(methods):
+    """A way to pay only Enterprise had (a SEPA file) is no choice for a new payment any more.
+    A payment made with it keeps its name: Odoo only takes a line in use off its journal.
+    Returns the methods those lines are of, which stay:
+    in 17.0 the lines would go with them."""
+    lines = env["account.payment.method.line"].search([("payment_method_id", "in", methods.ids)])
+    for line in lines:
+        other = line.journal_id._get_available_payment_method_lines(line.payment_type) - lines
+        manual = other.filtered(lambda m: m.code == "manual")[:1] or other[:1]
+        drafts = env["account.payment"].search(
+            [("payment_method_line_id", "=", line.id), ("state", "=", "draft")]
+        )
+        if manual and drafts:
+            drafts.write({"payment_method_line_id": manual.id})
+    for name in (
+        "property_outbound_payment_method_line_id",
+        "property_inbound_payment_method_line_id",
+    ):
+        if name not in env["res.partner"]._fields:
+            continue
+        for company in env["res.company"].search([]):
+            partners = env["res.partner"].with_company(company)
+            partners.search([(name, "in", lines.ids)]).write({name: False})
+    lines.unlink()
+    env.flush_all()
+    return lines.exists().payment_method_id
+
+
 for model, ids in cr.fetchall():
     if model in env and model.startswith(ONLY_ODOOS):
         records = env[model].browse(ids).exists()
         if model == "spreadsheet.dashboard":
             records -= edited_dashboards(records)
+        if model == "account.payment.method":
+            records -= payment_methods_out(records)
         if records:
             delete(records)
 for model, n in left.items():

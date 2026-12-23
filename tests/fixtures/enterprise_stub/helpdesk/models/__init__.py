@@ -87,3 +87,12 @@ class Task(models.Model):
     helpdesk_ticket_id = fields.Many2one("helpdesk.ticket")
     planned_date_begin = fields.Datetime()
     priority = fields.Selection(selection_add=[("9", "On fire")], ondelete={"9": "set default"})
+
+
+class PaymentMethod(models.Model):
+    _inherit = "account.payment.method"
+
+    def _get_payment_method_information(self):
+        return super()._get_payment_method_information() | {
+            "x_bank_file": {"mode": "multi", "type": ("bank",)}
+        }

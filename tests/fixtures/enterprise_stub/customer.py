@@ -41,6 +41,28 @@ env["project.task"].create(
         "priority": "9",
     }
 )
+bank = env["account.journal"].search([("type", "=", "bank")], limit=1)
+by_file = bank.outbound_payment_method_line_ids.filtered(lambda m: m.code == "x_bank_file")
+if not by_file:
+    by_file = env["account.payment.method.line"].create(
+        {"journal_id": bank.id, "payment_method_id": env.ref("helpdesk.method_bank_file").id}
+    )
+paid, draft = env["account.payment"].create(
+    [
+        {
+            "payment_type": "outbound",
+            "partner_type": "supplier",
+            "partner_id": partner.id,
+            "amount": amount,
+            "journal_id": bank.id,
+            "payment_method_line_id": by_file.id,
+        }
+        for amount in (10, 20)
+    ]
+)
+paid.action_post()
+if "property_outbound_payment_method_line_id" in partner:
+    partner.property_outbound_payment_method_line_id = by_file
 M = env["ir.model"]
 F = env["ir.model.fields"]
 pm = M._get("res.partner")
