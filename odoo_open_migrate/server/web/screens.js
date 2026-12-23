@@ -191,7 +191,7 @@ function codeMenu(j, app, label, kind) {
   return menuButton(`app-${app.module}`, label, [
     { label: "Upload zip", run: () => pickFile(".zip", (f) => { const form = new FormData(); form.append("file", f); actApp(app.module, path, form); }) },
     { label: "Link GitHub repository", run: () => setTimeout(() => githubDialog(j, app), 0) },
-    { label: "Leave out this app", run: () => actApp(app.module, path, { leave_out: true }) },
+    { label: "Leave out this app", why: "Deletes its data", run: () => actApp(app.module, path, { leave_out: true }) },
   ], { kind, small: true, right: true });
 }
 
@@ -256,7 +256,7 @@ function careFold(j) {
   if (!n) return null;
   return fold("care", `${n} of ${j.modules} apps ${n === 1 ? "needs" : "need"} care`,
     h("ul", { class: "rows" },
-      apps.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, a.state === "left_out" ? "Left out of the upgrade" : a.source === "zip" ? "New code from a zip" : "New code from GitHub")), appBadge(a, j.target))),
+      apps.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, a.state === "left_out" ? "Left out of the upgrade, its data is deleted" : a.source === "zip" ? "New code from a zip" : "New code from GitHub")), appBadge(a, j.target))),
       gaps.map((g) => h("li", {}, h("span", { class: "what" }, h("b", {}, g.module), h("span", {}, `Odoo's own, no upgrade script for ${hopWords(g.hop)}`)), badge("", "Not analysed")))));
 }
 
@@ -291,6 +291,21 @@ function chat(j) {
     h("div", { class: "inline" }, input, btn("send", "Send", go, { kind: "outline" })));
 }
 
+const FIX_KIND = { sql: "SQL on the database", uninstall: "Odoo's own uninstall of an app", rename: "SQL that renames an app", skip: "One of our own steps left out" };
+
+// A fix as it runs, with every long blank stretch named: what comes after it is out of sight.
+function showBlanks(text) {
+  const out = [];
+  let from = 0;
+  for (const m of text.matchAll(/\n(?:[ \t]*\n){4,}|[ \t]{40,}/g)) {
+    const lines = m[0].split("\n").length - 2;
+    out.push(text.slice(from, m.index), h("mark", {}, lines > 0 ? `[${lines} blank lines]` : `[${m[0].length} spaces]`));
+    if (lines > 0) out.push("\n");
+    from = m.index + m[0].length;
+  }
+  return [...out, text.slice(from)];
+}
+
 function screenFix(j) {
   const err = j.error || {};
   const hop = hopWords(j.hop || err.hop);
@@ -306,7 +321,10 @@ function screenFix(j) {
     out.push(h("div", { class: "stack", role: "status" }, h("p", { class: "muted" }, "The AI is looking for a fix"),
       h("div", { class: "skeleton", "aria-hidden": "true" }, h("div"), h("div"))));
   } else if (fix) {
-    out.push(h("div", { class: "fix" }, h("p", { class: "muted" }, fix.kind === "skip" ? "The fix: leave out our own step" : `The fix, run ${fix.when === "post" ? "after" : "before"} this step`), h("pre", {}, fix.body)));
+    out.push(h("div", { class: "fix" },
+      h("p", {}, h("b", {}, "What it does: "), fix.effect),
+      h("p", { class: "muted" }, `${FIX_KIND[fix.kind] || "The fix"}, run ${fix.when === "post" ? "after" : "before"} this step.`),
+      fix.runs ? h("pre", { tabindex: "0", "aria-label": "Exactly what runs" }, showBlanks(fix.runs)) : null));
     out.push(h("div", { class: "row-actions" },
       btn("apply", "Apply fix", () => act("POST", `/jobs/${j.id}/fixes/${fix.id}/approve`)),
       ui.chat ? null : btn("ask", "Ask the AI", () => { ui.chat = true; ui.focusNext = "chat-input"; render(); }, { kind: "outline" }),
@@ -384,7 +402,7 @@ function screenDone(j) {
   const leftOut = otherApps(j).filter((a) => a.state === "left_out");
   const rows = [
     ...checks.map((c) => h("li", {}, h("span", { class: "what" }, h("b", {}, c.name), checkDetail(c) ? h("span", {}, checkDetail(c)) : null), checkBadge(c))),
-    ...leftOut.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, "Left out of the upgrade")), badge("", "Left out"))),
+    ...leftOut.map((a) => h("li", {}, h("span", { class: "what" }, h("b", {}, a.module), h("span", {}, "Left out of the upgrade, its data is deleted")), badge("", "Left out"))),
   ];
   const label = ui.mode === "live" ? "Download to go live" : "Download test copy";
   const problems = j.problems || [];

@@ -29,6 +29,7 @@ from .agentsteps import AgentSteps, ai_working
 from .checksteps import MAX_CHECKS, CheckSteps, checking
 from .enterprisesteps import RESULT_IS_COMMUNITY, EnterpriseSteps
 from .expiry import ExpirySteps, delete_at
+from .fixeffect import shown
 from .job import Error, Job, JobStore, NoJob, PipelineError, now
 from .recipe import BadFix, Fix
 from .resultsteps import ResultSteps, problems
@@ -140,9 +141,9 @@ class Pipeline(
         data = job.to_dict()
         recipe = self.store.recipe(job_id)
         data["proposal"] = next(
-            (f.__dict__ for f in reversed(recipe.pending()) if f.hop == job.hop), None
+            (shown(f) for f in reversed(recipe.pending()) if f.hop == job.hop), None
         )
-        data["fixes"] = [f.__dict__ for f in recipe.fixes]
+        data["fixes"] = [shown(f) for f in recipe.fixes]
         data["ai"] = self.agent is not None
         major = re.search(r"(\d+)\.", job.source)
         open_ = job.state in ("uploaded", "needs_code", "ready") and major

@@ -391,11 +391,13 @@ The job, as `GET /api/jobs/{id}` answers it:
              "agent": {"busy": false, "calls": [{"tool": "query", "sql": "SELECT ...", "is_error": false}]},
              "approvals": [{"fix": "a1b2c3d4", "door": "screen", "sub": "<sub>", "at": "<iso time>"}],
              "check": {"ok": true, "checked_at": "<iso time>"},
-             "result": {"size": 734003200, "sha256": "<64 hex>"},
+             "result": {"test": {"size": 734003200, "sha256": "<64 hex>"}, "live": {"...": "..."}},
              "run_seconds": 1624.8, "checks": [{"n": 7, "name": "...", "ok": true, "detail": ""}]},
   "chat": [{"role": "person", "text": "..."}, {"role": "ai", "text": "..."}],
   "proposal": {"id": "a1b2c3d4", "hop": "17.0 to 18.0", "when": "pre", "kind": "sql",
-               "body": "...", "why": "...", "by": "agent", "approved": false},
+               "body": "...", "why": "...", "by": "agent", "approved": false,
+               "effect": "...", "runs": "..."},
+  "problems": [],
   "fixes": [], "ai": true, "targets": ["19.0", "18.0", "17.0"], "retryable": false,
   "checking": false, "delete_at": "<iso time>",
   "ai_cost_eur": 0.0, "created_at": "...", "updated_at": "..."
@@ -411,6 +413,13 @@ run starts; a theme that cannot be fetched then is `open_app_fetch_failed`.
 `apps[].was` is the app's name in the backup when a hop renames it
 (`spreadsheet_dashboard_purchase` is OCA's `spreadsheet_dashboard_purchase_oca`
 from 18.0 on); `module` is then the new name, the one its code must have.
+A fix, in `proposal`, `fixes` and the answer of `migrate_propose_fix`, says
+what it does: `effect` is a sentence made from the fix itself, not from the
+AI's `why` ("Uninstalls sale, and every app that needs it, and deletes their
+data."), and `runs` the exact text that runs (`""` for a `skip`). Both are
+for the person who says yes. A fix with a character that a screen does not
+show, or shows in another order (zero width, bidi, a blank that is not a
+space), is refused with `hidden_text`.
 `proposal` is the newest fix not yet approved for the hop the job stopped
 at. `report.agent.busy` is true while the AI is still looking; on a failed
 look it has `reason` and `detail` (`ai_cap`, `ai_steps`, `ai_refused`,
@@ -688,7 +697,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_upload_link` | `filename` (default `backup.zip`) | a link and a `curl` line with which the person sends a backup from their own computer ("Signed links"); `too_many_jobs` as for the route |
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
-| `migrate_add_code` | `job`, `module`, `github` or `leave_out` | `.../apps/{module}` |
+| `migrate_add_code` | `job`, `module`, `github` or `leave_out` (uninstalls the app and deletes its data) | `.../apps/{module}` |
 | `migrate_start` | `job`, `target` (optional, the version expected) | `.../start`. While the backup is checked it is `checking` (poll `migrate_status` until `checking` is false, then start again); `check_not_passed` when the check failed |
 | `migrate_retry` | `job` | `.../retry`, on `failed` with `retryable` and on `needs_fix` |
 | `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log, redacted line by line (quoted values out, names kept) |
@@ -802,6 +811,11 @@ that one and has them off ("Test copy or go live").
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-23, what a fix does: a fix has `effect` and `runs`, and
+  `hidden_text` refuses one with characters nobody sees. *Platform change that
+  follows.* Where the platform shows a proposal, show `effect` and `runs`
+  beside `why`, before the yes.
 
 - 2026-12-23, test copy or go live: every run ends in two results. New: `mode`
   on `GET /api/jobs/{id}/result` (default `test`), on

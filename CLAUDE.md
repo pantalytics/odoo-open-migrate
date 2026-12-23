@@ -79,6 +79,7 @@ write down what ran and what came out, on demo data.
 | `scripts/trial_hop.py` | The only way to run the hop to 20.0 (`hops.TRIAL`), which nobody can pick yet (docs/spikes/hop_19_20.md) |
 | `scripts/make_test_zip.py` | Makes a filled 18.0, 17.0, 16.0 or 19.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
+| `odoo_open_migrate/fixeffect.py` | What a fix does in one sentence, and the exact text that runs, for the person who says yes |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
 | `odoo_open_migrate/resultsteps.py` | The end of a run: the checks, `needs_review` when one failed, the two results (`test`, `live`) and which one a door gives |
 | `odoo_open_migrate/runner/packing.py`, `testcopy.sql` | The finished database as two zips: a test copy (Odoo's own `neutralize`, then ours, then a look that nothing is on) and one to go live with |

@@ -18,6 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from .. import __version__
+from ..fixeffect import shown
 from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError
 from . import fetch as fetch_mod
@@ -151,7 +152,10 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @server.tool()
     @_guard
     def migrate_add_code(job: str, module: str, github: str = "", leave_out: bool = False) -> dict:
-        """Point an app to its target-version code (GitHub URL, repo@branch) or leave it out."""
+        """Point an app to its target-version code (GitHub URL, repo@branch) or leave it out.
+
+        leave_out uninstalls the app and deletes its data, and that of every app that needs it:
+        only after the person said so."""
         pipeline.add_code(mine(job), module, github=github or None, leave_out=leave_out)
         return pipeline.view(job)
 
@@ -199,10 +203,11 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         when: pre | post. kind: sql (body is SQL), uninstall (body is a module),
         rename (body is "old new"), skip (body is one of our own steps, named
         "own step <name>" in the log, to leave it out for this job).
-        why: one sentence for the person.
+        why: one sentence for the person. The answer's `effect` says what the fix does to the
+        data and `runs` is the exact text that runs: show both before you ask for a yes.
         """
         fix = pipeline.propose_fix(mine(job), when=when, kind=kind, body=body, why=why)
-        return fix.__dict__
+        return shown(fix)
 
     @server.tool()
     @_guard

@@ -297,3 +297,32 @@ def test_a_failed_check_is_in_the_title_the_icon_and_the_first_line():
     assert "1 check failed: Trial balance" in failed["text"] and "ico-bad" in failed["icons"]
     assert "Not checked to the end: Attachments" in unsure["text"]
     assert "ico-ok" in render(finished())[0]["icons"]
+
+
+# -- a fix says what it does -----------------------------------------------------------------
+
+
+def paused(**fix) -> dict:
+    base = {"id": "f1", "hop": HOPS[0], "when": "pre", "kind": "sql", "body": "x", "why": "y"}
+    fix = base | fix
+    return job(state="needs_fix", reason="hop_failed", ai=True, proposal=fix)
+
+
+def test_a_fix_shows_its_kind_its_effect_and_what_runs():
+    effect = "Uninstalls sale, and every app that needs it, and deletes their data."
+    shown = render(paused(kind="uninstall", body="sale", effect=effect, runs="THE SCRIPT"))[0]
+    assert effect in shown["text"] and "THE SCRIPT" in shown["text"]
+    assert "Odoo's own uninstall of an app, run before this step." in shown["text"]
+
+
+def test_a_long_blank_stretch_in_a_fix_is_named():
+    down = render(paused(effect="e", runs="UPDATE a;" + "\n" * 60 + "DELETE FROM b"))[0]["text"]
+    assert "[59 blank lines]" in down and "DELETE FROM b" in down
+    right = render(paused(effect="e", runs="UPDATE a;" + " " * 300 + "DELETE FROM b"))[0]["text"]
+    assert "[300 spaces]" in right and "DELETE FROM b" in right
+
+
+def test_leaving_an_app_out_says_that_its_data_goes():
+    apps = [{"module": "x_a", "kind": "other", "state": "needs_code", "source": "", "detail": ""}]
+    shown = render(job(state="needs_code", targets=["19.0"], apps=apps), ui={"menu": "app-x_a"})
+    assert "Leave out this app Deletes its data" in shown[0]["text"]
