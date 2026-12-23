@@ -37,6 +37,11 @@ SELECT oom_enterprise.keep('helpdesk_team');
 CREATE TABLE oom_enterprise.e_helpdesk_team_res_users_rel (helpdesk_team_id int, res_users_id int);
 INSERT INTO oom_enterprise.e_helpdesk_team_res_users_rel VALUES (1, 9001), (1, 9002), (1, 7777), (2, 9002);
 SELECT oom_enterprise.keep('helpdesk_team_res_users_rel', 'pairs');
+CREATE TABLE oom_enterprise.e_res_groups_users_rel (uid int, gid int, group_name text);
+INSERT INTO oom_enterprise.e_res_groups_users_rel VALUES (9001, 61, 'helpdesk.group_helpdesk_user'),
+ (9002, 61, 'helpdesk.group_helpdesk_user'), (9002, 62, 'helpdesk.group_helpdesk_manager'),
+ (7777, 62, 'helpdesk.group_helpdesk_manager'), (9001, 63, 'helpdesk.group_use_sla');
+SELECT oom_enterprise.keep('res_groups_users_rel', 'pairs');
 -- The rows of Community's own tables that Enterprise's models took down with them.
 CREATE TABLE oom_enterprise.e_mail_alias (id int, alias_name text, alias_contact text, alias_domain_id int);
 INSERT INTO oom_enterprise.e_mail_alias VALUES (501, 'support', 'everyone', NULL), (502, 'repairs', 'partners', NULL);
@@ -52,6 +57,14 @@ INSERT INTO oom_enterprise.e_helpdesk_stage VALUES
  (14, '{"en_US": "Solved"}', NULL, 3, true, true, 901, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00'),
  (15, '{"en_US": "Cancelled"}', NULL, 4, true, true, NULL, 2, '2023-01-02 08:00:00', 2, '2023-01-02 08:00:00');
 SELECT oom_enterprise.keep('helpdesk_stage');
+-- 900 works here as it is; 901 calls something that is not here.
+CREATE TABLE oom_enterprise.e_mail_template (
+  id int, name jsonb, subject jsonb, body_html jsonb, email_from text, partner_to text, lang text, auto_delete bool);
+INSERT INTO oom_enterprise.e_mail_template VALUES
+ (900, '{"en_US": "Ticket: Received"}', '{"en_US": "We have it: {{ object.ticket_ref }}"}',
+  '{"en_US": "<p>Our words for <t t-out=\"object.ticket_ref\">1</t>.</p>"}', NULL, '{{ object.partner_id.id or '''' }}', '{{ object.partner_id.lang }}', true),
+ (901, '{"en_US": "Ticket: Solved"}', '{"en_US": "Solved"}', '{"en_US": "<p t-out=\"object.not_here\"/>"}', NULL, NULL, NULL, true);
+SELECT oom_enterprise.keep('mail_template', 'rows');
 CREATE TABLE oom_enterprise.e_team_stage_rel (helpdesk_team_id int, helpdesk_stage_id int);
 INSERT INTO oom_enterprise.e_team_stage_rel VALUES (1,11),(1,12),(1,13),(1,14),(1,15),(2,11),(2,12),(2,14);
 SELECT oom_enterprise.keep('team_stage_rel', 'pairs');

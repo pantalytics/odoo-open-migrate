@@ -40,6 +40,14 @@ assert stages.filtered("closed").mapped("name") == ["Solved", "Cancelled"]
 assert stages.filtered("unattended").name == "New"
 assert stages.filtered("close_from_portal").name == "Solved"
 assert [bool(s.mail_template_id) for s in stages] == [True, False, False, True, False]
+received, solved = stages.mapped("mail_template_id")
+assert received.name == "Ticket: Received" and received.auto_delete, received.name
+assert received._render_field("subject", [101])[101] == "We have it: 00101"
+assert (
+    "Our words for" in received.body_html
+    and "00101" in received._render_field("body_html", [101])[101]
+)
+assert solved == env.ref("helpdesk_mgmt.closed_ticket_template")
 assert care._get_applicable_stages() == stages and len(repairs._get_applicable_stages()) == 3
 assert not repairs.close_inactive_tickets and repairs.inactive_tickets_day_limit_closing == 10
 assert repairs.closing_ticket_stage.name == "Solved"
@@ -86,6 +94,8 @@ assert not Ticket.search([]).activity_ids.filtered(lambda a: "SLA" in (a.summary
 # the people can work: the next ticket goes on in number, team, stage, assignee
 rowan = env["res.users"].browse(9001)
 assert rowan.has_group("helpdesk_mgmt.group_helpdesk_user")
+assert not rowan.has_group("helpdesk_mgmt.group_helpdesk_manager")
+assert env["res.users"].browse(9002).has_group("helpdesk_mgmt.group_helpdesk_manager")
 new = Ticket.with_user(rowan).create(
     {"name": "Fresh", "description": "<p>Now.</p>", "team_id": care.id, "priority": "1"}
 )

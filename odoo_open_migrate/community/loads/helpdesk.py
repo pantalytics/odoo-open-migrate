@@ -6,31 +6,29 @@ Both use the model name `helpdesk.ticket`; every other model has another name. W
     helpdesk_team              helpdesk.ticket.team, with its members, email alias and properties
     helpdesk_stage             helpdesk.ticket.stage. A folded stage closes a ticket, as it did
     helpdesk_tag, .._type      helpdesk.ticket.tag, and .category (types: 16.0 and older)
-    helpdesk_sla               helpdesk.sla: the priority and the customers become its filter
-    helpdesk_sla_status        helpdesk.ticket.sla, with the deadline it had
-    ticket sales order         the ticket's sales orders (OCA helpdesk_mgmt_sale)
-    timesheets on tickets      account.analytic.line `ticket_id` (OCA helpdesk_mgmt_timesheet)
+    helpdesk_sla, .._status    helpdesk.sla (priority and customers: its filter), .ticket.sla
+    sales order, timesheets    with OCA helpdesk_mgmt_sale and helpdesk_mgmt_timesheet
     chatter, files, ratings    the same rows, on the new record
+    stage emails, managers     the customer's own text where it still works; the same right
 
-Tickets go in with SQL: the id stays, 50.000 of them take a minute or two, and nothing fires
-(no mail, no SLA recount, no assignment). An SLA missed before the move counts as announced, so
-the SLA job does not put an activity on every old ticket. The setup `pan_helpdesk` comes with is
-archived when no ticket uses it: the backup brings its own.
+Tickets go in with SQL: the id stays and nothing fires (no mail, no SLA recount, no assignment).
+An SLA missed before the move counts as announced, so the SLA job stays quiet about old tickets.
+The setup `pan_helpdesk` comes with is archived when no ticket uses it.
 
-Not carried, each said in the report when the backup had it: assignment by tag, the mail
-templates of stages (the app's own go in their place), team descriptions, website forms, and
-every other field with a value this script does not know. The hours and counts are recounted.
+Not carried, and said in the report: assignment by tag, website forms, any other field.
 """
 
+import json
 import re
 from collections import Counter
 
 from odoo import fields
+from odoo.tools import mute_logger
 from psycopg2.extras import Json, execute_values
 
 TICKET = "helpdesk.ticket"
-quiet = "tracking_disable mail_create_nosubscribe mail_create_nolog mail_notrack no_reset_password"
-quiet += " mail_auto_subscribe_no_notify"
+quiet = """tracking_disable mail_create_nosubscribe mail_create_nolog mail_notrack
+    no_reset_password mail_auto_subscribe_no_notify"""
 env = env(context={**env.context, "active_test": False, **dict.fromkeys(quiet.split(), True)})
 cr = env.cr
 COMPUTED = """sale_order_id assign_hours close_hours open_hours first_response_hours sla_reached
@@ -41,13 +39,16 @@ WEBSITE = "website_menu_id website_form_view_id is_published is_seo_optimized se
 NOW = fields.Datetime.now()
 
 
+def bulk(sql, rows):
+    if rows:
+        execute_values(cr._obj, sql, rows, page_size=1000)
+
+
 def links(table, left, right, mapping):
-    """A kept many2many as {left id: [new right ids]}, without the ones that are gone.
-    `mapping` is {old id: new id}, or the name of a model whose ids stayed."""
+    """{left id: [new right ids]}; `mapping` is {old: new}, or a model whose ids stayed."""
     pairs = kept.pairs(table, left, right)
     if isinstance(mapping, str):
-        ids = kept.alive(mapping, {i for some in pairs.values() for i in some})
-        mapping = {i: i for i in ids}
+        mapping = {i: i for i in kept.alive(mapping, {i for x in pairs.values() for i in x})}
     return {k: [mapping[i] for i in some if i in mapping] for k, some in pairs.items()}
 
 
@@ -65,8 +66,7 @@ def leftover(rows, computed, label):
     """Name the fields that had a value and have no place here."""
     same = "id name message_main_attachment_id access_token create_uid write_uid create_date"
     known = Row.read | set(f"{same} write_date {computed}".split())
-    count = Counter(k for r in rows for k, v in r.items() if v and k not in known)
-    for name, n in sorted(count.items()):
+    for name, n in sorted(Counter(k for r in rows for k in r if r[k] and k not in known).items()):
         kept.note(f"{label}: the field {name} has no place here ({n} filled in).")
     Row.read.clear()
 
@@ -74,26 +74,14 @@ def leftover(rows, computed, label):
 def insert(model, rows):
     """Rows straight into the model's table. Columns the rows leave out get Odoo's default."""
     Model, given = env[model], set().union(*rows)
-    column = lambda f: f.store and f.column_type and f.type != "many2one"  # noqa: E731
-    extra = [n for n, f in Model._fields.items() if column(f) and n not in {*given, "id"}]
+    stored = {n for n, f in Model._fields.items() if f.store and f.column_type}
+    extra = [n for n in stored - given - {"id"} if Model._fields[n].type != "many2one"]
     default = {n: v for n, v in Model.default_get(extra).items() if n in extra}
     default = {n: Model._fields[n].convert_to_column_insert(v, Model) for n, v in default.items()}
     columns = sorted(given) + sorted(default)
     names = ", ".join(f'"{c}"' for c in columns)
-    values = [[row[c] if c in row else default.get(c) for c in columns] for row in rows]
+    values = [[row.get(c, default.get(c)) for c in columns] for row in rows]
     bulk(f'INSERT INTO "{Model._table}" ({names}) VALUES %s', values)
-
-
-def link(field, pairs):
-    """Rows of a many2many of the ticket: [(ticket id, other id)]."""
-    f = env[TICKET]._fields[field]
-    into = f'"{f.relation}" ("{f.column1}", "{f.column2}")'
-    bulk(f"INSERT INTO {into} VALUES %s ON CONFLICT DO NOTHING", sorted(set(pairs)))
-
-
-def bulk(sql, rows):
-    if rows:
-        execute_values(cr._obj, sql, rows, page_size=1000)
 
 
 def recompute(model, names, ids):
@@ -103,14 +91,6 @@ def recompute(model, names, ids):
             env.add_to_compute(Model._fields[name], Model.browse(ids[at : at + 1000]))
         env.flush_all()
         env.invalidate_all()
-
-
-def make_room():
-    """Archive the setup the app installed, unless somebody works with it already."""
-    if not env[TICKET].search_count([], limit=1):
-        env["helpdesk.sla"].search([]).active = False
-        env["helpdesk.ticket.team"].search([]).write({"active": False, "alias_name": False})
-        env["helpdesk.ticket.stage"].search([]).active = False
 
 
 def load_teams(rows):
@@ -133,16 +113,16 @@ def load_teams(rows):
         }  # fmt: skip
         if row.get("resource_calendar_id") in calendars:
             values["resource_calendar_id"] = row["resource_calendar_id"]
+        elif not env["res.company"].browse(row.get("company_id")).resource_calendar_id:
+            values["resource_calendar_id"] = env["resource.calendar"].search([], limit=1).id
         if "allow_timesheet" in Team._fields and row.get("use_helpdesk_timesheet"):
-            values["allow_timesheet"] = True
-            if row.get("project_id") in projects:
-                values["default_project_id"] = row["project_id"]
+            project = row["project_id"] if row.get("project_id") in projects else False
+            values |= {"allow_timesheet": True, "default_project_id": project}
         mail = alias.get(row.get("alias_id"), {})
         if row.get("use_alias") is not False and mail.get("alias_name"):
-            values["alias_name"] = mail["alias_name"]
-            values["alias_contact"] = mail.get("alias_contact") or "everyone"
-            if mail.get("alias_domain_id") in domains:
-                values["alias_domain_id"] = mail["alias_domain_id"]
+            contact, domain = mail.get("alias_contact") or "everyone", mail.get("alias_domain_id")
+            values |= {"alias_name": mail["alias_name"], "alias_contact": contact}
+            values |= {"alias_domain_id": domain} if domain in domains else {}
         Here = Team.with_company(row.get("company_id"))
         try:
             with cr.savepoint():
@@ -159,11 +139,10 @@ def load_teams(rows):
             kept.note("The email addresses of the teams were not kept: set them again.")
         if row.get("use_rating"):
             kept.note("Customer ratings were on: choose a rating email on the stage that asks.")
-    env.flush_all()
-    properties = "UPDATE helpdesk_ticket_team SET ticket_properties = %s WHERE id = %s"
-    for row in rows:
-        if row.get("ticket_properties"):
-            cr.execute(properties, (Json(row["ticket_properties"]), out[row["id"]]))
+    bulk("""
+        UPDATE helpdesk_ticket_team t SET ticket_properties = v.p::jsonb
+          FROM (VALUES %s) v(id, p) WHERE t.id = v.id""",
+        [(out[r["id"]], Json(p)) for r in rows if (p := r.get("ticket_properties"))])  # fmt: skip
     env.invalidate_all()
     kept.stamp(Team.browse(list(out.values())), rows)
     return out
@@ -176,6 +155,7 @@ def load_stages(rows, teams, team_rows):
     rows = sorted(rows, key=lambda r: (r.get("sequence") or 0, r["id"]))
     portal = {teams[r["id"]] for r in team_rows if r.get("allow_portal_ticket_closing")}
     first, first_closed = {}, {}
+    mails = [f"helpdesk_mgmt.{n}_template" for n in ("changed_stage", "closed_ticket")]
     for row in rows:
         row["closes"] = bool(row.get("fold") or row.get("is_close"))
         if row.get("active") is not False:
@@ -183,19 +163,14 @@ def load_stages(rows, teams, team_rows):
                 (first_closed if row["closes"] else first).setdefault(team, row["id"])
     may_close = {stage for team, stage in first_closed.items() if team in portal}
     for sequence, row in enumerate(rows, 1):
-        template = "helpdesk_mgmt.changed_stage_template"
-        if row["id"] in first.values():
-            template = "pan_helpdesk.mail_template_ticket_received"
-        elif row["closes"]:
-            template = "helpdesk_mgmt.closed_ticket_template"
-        template = row.get("template_id") and env.ref(template, raise_if_not_found=False)
-        if template:
-            kept.note("Stages that mailed the customer now use the app's own text: check it there.")
+        starts = row["id"] in first.values()
+        ours = "pan_helpdesk.mail_template_ticket_received" if starts else mails[row["closes"]]
+        template = row.get("template_id") and env.ref(ours, raise_if_not_found=False)
         stage = Stage.create({
             "name": kept.text(row["name"]), "description": kept.text(row.get("description")),
             "sequence": sequence, "active": row.get("active") is not False,
             "fold": bool(row.get("fold")), "closed": row["closes"],
-            "unattended": row["id"] in first.values(), "close_from_portal": row["id"] in may_close,
+            "unattended": starts, "close_from_portal": row["id"] in may_close,
             "mail_template_id": template and template.id, "company_id": False,
             "team_ids": [(6, 0, of_stage.get(row["id"], []))],
         })  # fmt: skip
@@ -205,6 +180,33 @@ def load_stages(rows, teams, team_rows):
     if any(r.get("sms_template_id") for r in rows):
         kept.note("A stage sent a text message: that is not set up here.")
     return out
+
+
+def set_mails(rows, stages, tickets):
+    """The mail of a stage in the customer's own words, when it works on a ticket here."""
+    texts = {r["id"]: r for r in kept.rows("mail_template")}
+    plain = ["email_from", "email_to", "partner_to", "email_cc", "reply_to", "lang"]
+    model = env["ir.model"]._get_id(TICKET)
+    for row in [r for r in rows if r.get("template_id")]:
+        old = texts.get(row["template_id"], {})
+        text = json.dumps({n: old.get(n) for n in [*plain, "subject", "body_html"]})
+        try:
+            with cr.savepoint(), mute_logger("odoo.addons.mail.models.mail_render_mixin"):
+                text = json.loads(text.replace("object.ticket_ref", "object.number"))
+                mail = env["mail.template"].create({
+                    **{n: text[n] or False for n in plain}, "name": kept.text(old["name"]),
+                    "model_id": model, "auto_delete": bool(old.get("auto_delete")),
+                })  # fmt: skip
+                for name in ("subject", "body_html"):
+                    mail[name] = kept.text(text[name])
+                    kept.translate(mail, name, text[name])
+                for name in text:
+                    mail._render_field(name, [max(tickets.values())])
+        except Exception:
+            kept.note("The mail of a stage did not work here: it has the app's own text, check it.")
+        else:
+            env["helpdesk.ticket.stage"].browse(stages[row["id"]]).mail_template_id = mail
+            kept.carried("mail_template", [old["id"]])
 
 
 def set_auto_close(team_rows, teams, stages):
@@ -220,8 +222,7 @@ def set_auto_close(team_rows, teams, stages):
                 "closing_ticket_stage": stages.get(row.get("to_stage_id")),
                 "ticket_stage_ids": [(6, 0, froms.get(row["id"], []))],
             })  # fmt: skip
-            kept.note("Closing inactive tickets is filled in on the team but switched off: it now "
-                      "counts days since the last change of stage.")  # fmt: skip
+            kept.note("Closing inactive tickets is filled in on the team, but switched off.")
 
 
 def load_simple(table, model, extra=()):
@@ -315,9 +316,8 @@ def load_tickets(rows, teams, stages, types):
 def channel_of_medium(ids):
     if "utm.medium" not in env:
         return {}
-    ref = "helpdesk_mgmt.helpdesk_ticket_channel_"
-    channel = {"email": env.ref(ref + "email").id, "phone": env.ref(ref + "phone").id}
-    channel["website"] = env.ref(ref + "web").id
+    ref = lambda name: env.ref(f"helpdesk_mgmt.helpdesk_ticket_channel_{name}").id  # noqa: E731
+    channel = {"email": ref("email"), "phone": ref("phone"), "website": ref("web")}
     media = env["utm.medium"].browse(kept.alive("utm.medium", ids))
     if any((m.name or "").lower() not in channel for m in media):
         kept.note("Tickets keep their channel only for email, phone and website.")
@@ -364,42 +364,41 @@ def load_sla_status(tickets, slas, ticket_rows):
             until = deadline or of[ticket].get("date_last_stage_update") or start
             worked = calendars[team].get_work_hours_count(start, until)
             spent = hours - worked if deadline else worked
-        late = state == "expired"
         out.append({
             "ticket_id": tickets[ticket], "sla_id": sla, "expected_stage_id": stage, "hours": hours,
             "deadline": deadline, "consumed_time": spent, "last_state_date": start, "state": state,
-            "pan_reached_date": reached, "pan_warned": late, "pan_breach_notified": late,
+            "pan_reached_date": reached, "pan_warned": state == "expired",
+            "pan_breach_notified": state == "expired",
             "create_date": row.get("create_date") or start, "create_uid": env.uid,
             "write_date": row.get("write_date") or start, "write_uid": env.uid,
         })  # fmt: skip
     insert("helpdesk.ticket.sla", out)
-    Line = env["helpdesk.ticket.sla"]
-    running = [("state", "=", "in_progress")]
+    Line, running = env["helpdesk.ticket.sla"], [("state", "=", "in_progress")]
     recompute(Line._name, ["pan_warning_date"], Line.search(running).ids)
     Line.search([*running, ("pan_warning_date", "<=", NOW)]).pan_warned = True
     recompute(TICKET, ["pan_sla_deadline"], {r["ticket_id"] for r in out})
 
 
 def load_links(tickets, tags, ticket_rows):
+    def link(f, pairs):
+        into = f'"{f.relation}" ("{f.column1}", "{f.column2}")'
+        bulk(f"INSERT INTO {into} VALUES %s ON CONFLICT DO NOTHING", sorted(set(pairs)))
+
+    ours = env[TICKET]._fields
     table = "helpdesk_tag_helpdesk_ticket_rel"
     tagged = links(table, "helpdesk_ticket_id", "helpdesk_tag_id", tags)
-    link("tag_ids", [(tickets[t], g) for t, ids in tagged.items() for g in ids if t in tickets])
+    link(ours["tag_ids"], [(tickets[t], g) for t in tagged if t in tickets for g in tagged[t]])
     sold = [(r["id"], r["sale_order_id"]) for r in ticket_rows if r.get("sale_order_id")]
-    if "sale_order_ids" in env[TICKET]._fields:
+    if "sale_order_ids" in ours:
         orders = kept.alive("sale.order", {o for _t, o in sold})
-        link("sale_order_ids", [(tickets[t], o) for t, o in sold if o in orders])
+        link(ours["sale_order_ids"], [(tickets[t], o) for t, o in sold if o in orders])
     elif sold:
         kept.note(f"{len(sold)} tickets had a sales order: OCA helpdesk_mgmt_sale shows it.")
-
-
-def load_timesheets(tickets):
     rows = [r for r in kept.rows("account_analytic_line") if r.get("helpdesk_ticket_id") in tickets]
     if not rows:
-        return
+        return None
     if "ticket_id" not in env.registry.get("account.analytic.line", env[TICKET])._fields:
-        kept.note(f"{len(rows)} timesheet lines were on a ticket: the lines are there, the link "
-                  "needs OCA helpdesk_mgmt_timesheet.")  # fmt: skip
-        return
+        return kept.note(f"{len(rows)} timesheets: the link needs OCA helpdesk_mgmt_timesheet.")
     bulk("""
         UPDATE account_analytic_line l SET ticket_id = v.ticket
           FROM (VALUES %s) v(id, ticket) WHERE l.id = v.id""",
@@ -411,14 +410,14 @@ def load_timesheets(tickets):
                  WHERE ticket_id IS NOT NULL GROUP BY 1) l
          WHERE l.ticket_id = t.id AND t.project_id IS NULL""")
     env.invalidate_all()
-    names = "total_hours progress remaining_hours last_timesheet_activity"
-    recompute(TICKET, names.split(), {tickets[r["helpdesk_ticket_id"]] for r in rows})
+    names = ["total_hours", "progress", "remaining_hours", "last_timesheet_activity"]
+    recompute(TICKET, names, {tickets[r["helpdesk_ticket_id"]] for r in rows})
     recompute("account.analytic.line", ["ticket_partner_id"], [r["id"] for r in rows])
     kept.carried("account_analytic_line", [r["id"] for r in rows])
 
 
-def finish_ratings(tickets, teams):
-    """kept.chatter moved the ratings; their team and the ticket's own figures follow."""
+def finish_chatter(tickets, teams):
+    """kept.chatter moved the ratings and messages; what the ticket says of them follows."""
     model = env["ir.model"]._get_id("helpdesk.ticket.team")
     bulk(f"""
         UPDATE rating_rating r SET parent_res_model = 'helpdesk.ticket.team',
@@ -430,9 +429,6 @@ def finish_ratings(tickets, teams):
     cr.execute("SELECT DISTINCT res_id FROM rating_rating WHERE res_model = %s", (TICKET,))
     rated = {i for (i,) in cr.fetchall()} & set(tickets.values())
     recompute(TICKET, ["rating_last_value", "positive_rate_percentage"], rated)
-
-
-def set_first_response(tickets):
     cr.execute("""
         UPDATE helpdesk_ticket t SET pan_first_response_date = m.date FROM (
           SELECT m.res_id, min(m.date) AS date FROM mail_message m
@@ -445,16 +441,17 @@ def set_first_response(tickets):
 
 def give_access(team_rows):
     members = links("helpdesk_team_res_users_rel", "helpdesk_team_id", "res_users_id", "res.users")
-    if not members:
-        return
+    had = {"user": {u for ids in members.values() for u in ids}, "manager": set()}
+    for row in kept.rows("res_groups_users_rel", order="uid"):
+        had.get(row["group_name"].removeprefix("helpdesk.group_helpdesk_"), set()).add(row["uid"])
     private = any(r.get("privacy_visibility") == "invited_internal" for r in team_rows)
-    right = "Team tickets" if private else "User"
-    group = env.ref("helpdesk_mgmt.group_helpdesk_user" + ("_team" if private else ""))
-    users = env["res.users"].browse({u for ids in members.values() for u in ids})
-    users = users.filtered(lambda u: not u.share and u.active and group not in u.all_group_ids)
-    group.write({"user_ids": [(4, u.id) for u in users]})
-    kept.note(f"Members of a helpdesk team got the access right {right}. Give the managers theirs "
-              "in Settings, Users.")  # fmt: skip
+    for kind, name in (("manager", "manager"), ("user", "user_team" if private else "user")):
+        group = env.ref(f"helpdesk_mgmt.group_helpdesk_{name}")
+        users = env["res.users"].browse(kept.alive("res.users", had[kind]))
+        users = users.filtered(lambda u: not u.share and group not in u.all_group_ids)  # noqa: B023
+        group.write({"user_ids": [(4, u.id) for u in users]})
+    if not had["manager"]:
+        kept.note("Nobody was helpdesk manager: give somebody that right in Settings, Users.")
 
 
 def main():
@@ -464,9 +461,13 @@ def main():
         return  # one transaction: all of it is there, or nothing
     team_rows = [Row(r) for r in kept.rows("helpdesk_team")]
     ticket_rows = [Row(r) for r in kept.rows("helpdesk_ticket")]
-    make_room()
+    if not env[TICKET].search_count([], limit=1):  # nobody works with the app's own setup yet
+        env["helpdesk.sla"].search([]).active = False
+        env["helpdesk.ticket.team"].search([]).write({"active": False, "alias_name": False})
+        env["helpdesk.ticket.stage"].search([]).active = False
     teams = load_teams(team_rows)
-    stages = load_stages(kept.rows("helpdesk_stage"), teams, team_rows)
+    stage_rows = kept.rows("helpdesk_stage")
+    stages = load_stages(stage_rows, teams, team_rows)
     set_auto_close(team_rows, teams, stages)
     leftover(team_rows, WEBSITE + " use_helpdesk_timesheet project_id", "Helpdesk team")
     tags = load_simple("helpdesk_tag", "helpdesk.ticket.tag", ["color"])
@@ -477,11 +478,10 @@ def main():
     set_number(ticket_rows)
     load_links(tickets, tags, ticket_rows)
     load_sla_status(tickets, slas, ticket_rows)
-    load_timesheets(tickets)
     kept.chatter(TICKET, TICKET, tickets)
     kept.chatter("helpdesk.team", "helpdesk.ticket.team", teams)
-    finish_ratings(tickets, teams)
-    set_first_response(tickets)
+    finish_chatter(tickets, teams)
+    set_mails(stage_rows, stages, tickets)
     env.flush_all()  # what Odoo recounted left its own date and author
     bulk("""
         UPDATE helpdesk_ticket t SET write_date = v.at::timestamp,
