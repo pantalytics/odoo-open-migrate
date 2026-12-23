@@ -288,7 +288,9 @@ clock in all, the time waiting in `needs_fix` not counted
 (`report.run_seconds`); past it the run ends `failed` with `too_long`.
 
 A failure a retry can cure (`oca_fetch_failed`, `openupgrade_fetch_failed`,
-`image_pull_failed`, `docker_failed`, `worker_restarted`, `snapshot_failed`,
+`image_pull_failed`, `docker_failed`, `container_killed` (Odoo's container was
+stopped from outside or out of memory), `no_disk` (full while the result was
+written), `worker_restarted`, `snapshot_failed`,
 `restore_failed`, `check_timed_out`) has `retryable: true` on the job, and
 `POST /api/jobs/{id}/retry` takes it: back to `ready` (start again), or,
 when a hop had passed and the worker did not restart since, `running`

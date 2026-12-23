@@ -42,6 +42,7 @@ Every step has a deadline. A fix's SQL has `statement_timeout`
 hop fails with an `ERROR oom:` line in its log, like any failed step.
 """
 
+import errno
 import json
 import secrets
 import subprocess
@@ -288,8 +289,10 @@ class DockerRunner(CommunitySteps, DockerBase):
                         "pack_failed", "the filestore could not be copied out, see pack.log"
                     )
                 zf.writestr("manifest.json", json.dumps(manifest, indent=4))
-        except BaseException:
+        except BaseException as exc:
             tmp.unlink(missing_ok=True)
+            if getattr(exc, "errno", None) == errno.ENOSPC:  # the end of the zip
+                raise RunError(*streams.NO_DISK) from None
             raise
         tmp.replace(out_zip)
 

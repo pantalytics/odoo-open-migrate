@@ -53,6 +53,8 @@ JOB_PIDS = 4096
 CONTROL_TIMEOUT = 600  # docker inspect, rm, a short psql: seconds
 COPY_TIMEOUT = 2 * 3600  # a database and its filestore copied
 CHOWN_TIMEOUT = 3600
+KILLED = 137  # 128 + SIGKILL: Odoo never ends itself that way
+KILLED_WHY = "Odoo was stopped from outside, or needed more memory than the {} a job may use."
 _JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
 
 
@@ -457,6 +459,9 @@ class DockerBase(Checkouts):
             self.docker("rm", "-f", n["odoo"], check=False)
             fh.write(f"ERROR oom: stopped after {self.hop_timeout} s\n")
             return -1
+        if proc.returncode == KILLED:  # nobody can approve a fix for that; a retry can cure it
+            fh.write("ERROR oom: the container was killed\n")
+            raise RunError("container_killed", KILLED_WHY.format(self.memory))
         return proc.returncode
 
     def db_host_entry(self, job_dir: Path) -> list[str]:

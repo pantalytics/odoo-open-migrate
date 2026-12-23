@@ -1,3 +1,4 @@
+import errno
 import json
 import subprocess
 
@@ -5,9 +6,10 @@ import pytest
 from fake_docker import fix, has, sql_of
 
 from odoo_open_migrate import deviations
-from odoo_open_migrate.runner import RunError, fixes
+from odoo_open_migrate.runner import RunError, fixes, streams
 from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.dockerbase import DATA_DIR, OPENUPGRADELIB_COMMIT
+from odoo_open_migrate.runsteps import RETRYABLE
 
 OWN = "OWNER odoo "  # every job database belongs to the owner, not the superuser
 FC = "STRATEGY FILE_COPY"
@@ -438,3 +440,26 @@ def test_job_containers_are_limited(docker, runner, job):
     docker.on(has("info", "{{.NCPU}}"), stdout="4\n")  # never more than the host has
     host = DockerRunner(cache_dir=job / "c")
     assert host.limits()[host.limits().index("--cpus") + 1] == "4"
+
+
+def test_a_killed_container_is_a_failure_a_retry_can_cure(docker, runner, job):
+    """Out of memory, or stopped from outside: no fix for the recipe can help."""
+    docker.on(has("/usr/bin/odoo"), returncode=137)
+    with pytest.raises(RunError) as err:
+        runner.hop(job, ("18.0", "19.0"), [], [], [], False)
+    assert err.value.reason == "container_killed" and err.value.reason in RETRYABLE
+
+
+def test_a_full_disk_at_the_result_can_be_tried_again(docker, runner, job, tmp_path, monkeypatch):
+    """Every hop has run by then: what is left to do is this one file."""
+
+    def full(*_a, **_k):  # as the last bytes of a zip say it, outside any stream
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    docker.on(fed("name = 'base'"), stdout="19.0.1.3\n")
+    monkeypatch.setattr(runner, "manifest", lambda *_a: {})
+    monkeypatch.setattr(streams, "dump_into", full)
+    with pytest.raises(RunError) as err:
+        runner.pack(job, tmp_path / "out.zip", "19.0")
+    assert err.value.reason == "no_disk" and err.value.reason in RETRYABLE
+    assert not list(tmp_path.glob("out.zip*"))

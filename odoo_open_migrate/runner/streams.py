@@ -12,6 +12,7 @@ with the process killed, never as a bare exception.
 """
 
 import contextlib
+import errno
 import shutil
 import subprocess
 import tarfile
@@ -29,6 +30,9 @@ CHUNK = 1 << 20
 RESTRICTED = "backslash commands are restricted"
 # What a broken stream raises: pipes and files, tar, and a zip member that does not inflate.
 STREAM_ERRORS = (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile, zlib.error)
+
+# Room comes back: a retry goes on from where the disk was full (runsteps.RETRYABLE).
+NO_DISK = ("no_disk", "The disk of the worker is full. Make room, then try again.")
 
 
 def last_line(text: str) -> str:
@@ -72,6 +76,8 @@ def bounded(proc: subprocess.Popen, seconds: float, reason: str, what: str):
         kill(proc)
         if fired.is_set():
             raise RunError(reason, f"{what} did not finish within {int(seconds)} s") from None
+        if getattr(exc, "errno", None) == errno.ENOSPC:
+            raise RunError(*NO_DISK) from None
         raise RunError(reason, f"{what} broke off ({type(exc).__name__})") from None
     except BaseException:
         kill(proc)

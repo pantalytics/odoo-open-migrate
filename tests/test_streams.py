@@ -1,3 +1,4 @@
+import errno
 import io
 import subprocess
 import sys
@@ -90,6 +91,13 @@ def test_a_broken_stream_is_named_and_the_process_killed(tmp_path):
         streams.untar_filestore(io.BytesIO(b"not a tar at all" * 100), None)
     assert err.value.reason == "pack_failed" and "broke off (ReadError)" in err.value.detail
     assert proc.poll() is not None
+
+
+def test_a_full_disk_is_named(tmp_path):
+    proc = subprocess.Popen(["sleep", "30"])
+    with pytest.raises(RunError) as err, streams.bounded(proc, 60, "pack_failed", "dump.sql"):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    assert err.value.reason == "no_disk"
 
 
 def test_pipe_in_reports_the_command_that_failed(tmp_path):

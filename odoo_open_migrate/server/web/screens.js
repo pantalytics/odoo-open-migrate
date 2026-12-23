@@ -13,7 +13,7 @@ const AI_REASON = {
 };
 const STOP_TITLE = {
   saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
-  too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted",
+  too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted", container_killed: "Stopped halfway",
   oca_fetch_failed: "An OCA app could not be fetched", open_app_fetch_failed: "An open app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
   restore_failed: "The backup did not restore", too_big: "Backup too big", empty_file: "Empty file",
 };

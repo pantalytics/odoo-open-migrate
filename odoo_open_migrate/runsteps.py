@@ -45,6 +45,8 @@ RETRYABLE = frozenset(
         "open_app_fetch_failed",
         "image_pull_failed",
         "docker_failed",
+        "container_killed",
+        "no_disk",
         "worker_restarted",
         "snapshot_failed",
         "restore_failed",
