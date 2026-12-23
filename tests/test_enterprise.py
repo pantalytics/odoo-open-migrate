@@ -3,10 +3,12 @@
 import io
 import json
 import zipfile
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
 from engine_fakes import install
+from fake_docker import FakeDocker, has
 from fastapi.testclient import TestClient
 
 from odoo_open_migrate import backup_dump
@@ -18,6 +20,7 @@ from odoo_open_migrate.compare_enterprise import came_along, went_along
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline, PipelineError
 from odoo_open_migrate.runner import RunError
+from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.fake import FakeRunner
 from odoo_open_migrate.server.api import create_app
 
@@ -158,7 +161,73 @@ def test_left_behind_is_for_a_done_enterprise_job(pipeline):
     assert exc.value.reason == "wrong_state"
 
 
+@pytest.mark.parametrize("kind", ["symlink", "folder"])
+def test_only_a_regular_file_is_served_or_reported(pipeline, tmp_path, kind):
+    """A link in a job's folder could point to any file of the server."""
+    job = ready(pipeline)
+    pipeline.start(job.id)
+    job = pipeline.wait(job.id)
+    assert job.state == "done", job.error
+    secret = tmp_path / "secret"
+    secret.write_text("of the server")
+    for name in ("left_behind.zip", "result.zip"):
+        path = pipeline.job_dir(job.id) / name
+        path.unlink()
+        path.symlink_to(secret) if kind == "symlink" else path.mkdir()
+    for get, reason in ((pipeline.left_behind, "no_left_behind"), (pipeline.result, "no_result")):
+        with pytest.raises(PipelineError) as exc:
+            get(job.id)
+        assert exc.value.reason == reason
+    pipeline._community_done(job)
+    assert job.report["community"]["left_behind"] is None
+    with TestClient(create_app(pipeline)) as client:
+        for door in ("left-behind", "result"):
+            assert client.get(f"/api/jobs/{job.id}/{door}").status_code == 404
+
+
 # -- the code ------------------------------------------------------------------------
+
+
+def test_a_broken_install_of_packages_does_not_block_the_next(tmp_path, monkeypatch):
+    """What pip left may be the image's user's and stay; another folder is taken."""
+    fake = FakeDocker()
+    monkeypatch.setattr("subprocess.run", fake.run)
+    monkeypatch.setattr("shutil.rmtree", lambda *a, **k: None)  # not ours to remove
+    runner = DockerRunner(cache_dir=tmp_path / "cache")
+    folders = []
+
+    def pip(cmd, _input):
+        folders.append(Path(cmd[cmd.index("-v") + 1].removesuffix(":/out")))
+        (folders[-1] / "half").touch()
+        return ""
+
+    fake.on(has("pip"), 1, pip)
+    with pytest.raises(RunError) as exc:
+        runner._packages("odoo:19.0", ["ofxparse==0.21"])
+    assert exc.value.reason == "open_app_fetch_failed"
+    fake.on(has("pip"), 0, pip)
+    mount = runner._packages("odoo:19.0", ["ofxparse==0.21"])
+    dest = Path(mount[1].removesuffix(":/python:ro"))
+    assert dest.is_dir() and folders[0] != folders[1]
+    calls = len(fake.calls)
+    assert runner._packages("odoo:19.0", ["ofxparse==0.21"]) == mount and len(fake.calls) == calls
+
+
+def test_two_jobs_that_install_the_same_packages(tmp_path, monkeypatch):
+    fake = FakeDocker()
+    monkeypatch.setattr("subprocess.run", fake.run)
+    runner = DockerRunner(cache_dir=tmp_path / "cache")
+
+    def pip(cmd, _input):
+        tmp = Path(cmd[cmd.index("-v") + 1].removesuffix(":/out"))
+        dest = tmp.with_name(tmp.name.rsplit("-", 1)[0].removeprefix("."))
+        dest.mkdir()  # the other job was first
+        (dest / "whole").touch()
+        return ""
+
+    fake.on(has("pip"), 0, pip)
+    dest = Path(runner._packages("odoo:19.0", ["a==1"])[1].removesuffix(":/python:ro"))
+    assert (dest / "whole").exists() and [p.name for p in dest.parent.iterdir()] == [dest.name]
 
 
 def module(repo, name, depends=(), python=()):

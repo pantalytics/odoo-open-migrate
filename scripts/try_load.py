@@ -20,6 +20,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from odoo_open_migrate.community import plan  # noqa: E402
+
 LOADS = ROOT / "odoo_open_migrate" / "community"
 FIXTURES = ROOT / "tests" / "fixtures" / "kept"
 MIRROR = os.environ.get("OOM_IMAGE_PREFIX", "mirror.gcr.io/library/")
@@ -36,6 +40,7 @@ CREATE TABLE oom_enterprise.fields (model text, name text, ttype text, relation 
                                     state text);
 CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, value text);
 CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
+CREATE TABLE oom_enterprise.edited (id int, name text, model text, arch jsonb, base text);
 CREATE TABLE oom_enterprise.notes (what text, n bigint);
 CREATE FUNCTION oom_enterprise.keep(t text, k text DEFAULT 'table') RETURNS void LANGUAGE sql AS
   $$ INSERT INTO oom_enterprise.tables VALUES (t, 'e_' || t, k, replace(t, '_', '.')) $$;
@@ -130,9 +135,8 @@ def main() -> int:
         run(*odoo, f"{pip}odoo {base} --stop-after-init --log-level=warn -i {a.install}")
         psql(KEEP + (FIXTURES / f"{fixture}.sql").read_text())
         prelude = (LOADS / "kept.py").read_text()
-        load = (LOADS / "loads" / f"{a.name}.py").read_text()
         check = (FIXTURES / f"{fixture}_check.py").read_text()
-        todo = [prelude + load + "\nkept.done()\n"] * 2
+        todo = [prelude + plan.load_script(a.name)] * 2
         todo.append(prelude + check + f"\nprint('OOM check {fixture} ok')\n")
         settled = FIXTURES / f"{fixture}_settled.py"
         if settled.exists():  # what has to be true after settle.py too

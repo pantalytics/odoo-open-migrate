@@ -18,7 +18,7 @@ from . import backup_dump
 from .backup_dump import STUDIO
 from .community import plan as plan_mod
 from .community import steps
-from .job import App, Job, PipelineError
+from .job import App, Job, PipelineError, is_file
 from .modules import community_modules
 from .runner import HopResult
 from .sources import MANIFEST, code_dir, read_manifest
@@ -104,13 +104,13 @@ class EnterpriseSteps:
         said = self.runner.settled(self.job_dir(job.id))
         path = self.job_dir(job.id) / "left_behind.zip"
         job.report["community"] |= said | {
-            "left_behind": {"size": path.stat().st_size} if path.exists() else None
+            "left_behind": {"size": path.stat().st_size} if is_file(path) else None
         }
 
     def left_behind(self, job_id: str) -> Path:
         """The zip with what did not come along (CSV files, documents, views)."""
         self._job(job_id, "done")
         path = self.job_dir(job_id) / "left_behind.zip"
-        if not path.exists():
+        if not is_file(path):
             raise PipelineError("no_left_behind", "This job has nothing that stayed behind.", 404)
         return path

@@ -24,17 +24,11 @@ from odoo.fields import Datetime
 
 BATCH = 1000
 PARKED = ("documents.document", "oom:documents.document")
-NEEDS = {
-    "pan.documents.setup": "_pan_clean_name _pan_ensure", "dms.access.group": "pan_role",
-    "dms.directory": "pan_role pan_owner_id _pan_adopt_address",
-    "dms.file": "pan_url pan_owner_id pan_partner_id pan_record_ref pan_access_group_ids "
-                "_pan_adopt_attachment _pan_adopt_preview"}
 LEVEL = {None: 0, "none": 0, "view": 1, "edit": 2}
 # internal: what every colleague may do; view, edit: user ids; r*: res.groups ids (before 18.0)
 Spec = namedtuple("Spec", "internal view edit owner rview redit")
 NOBODY = Spec("none", frozenset(), frozenset(), None, frozenset(), frozenset())
 
-kept.needs("pan_documents", NEEDS)
 env = env(context=dict(
     env.context, lang="en_US", active_test=False, tracking_disable=True, mail_notrack=True,
     mail_create_nolog=True, mail_create_nosubscribe=True, mail_auto_subscribe_no_notify=True,

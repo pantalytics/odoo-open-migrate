@@ -10,15 +10,18 @@ import hashlib
 import json
 import re
 import shutil
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 from .. import community
+from ..backup import MAX_UNPACKED
 from ..backup_dump import STUDIO
 from ..community import code as code_mod
+from ..community import plan as plan_mod
 from ..recipe import Fix, module_name
-from . import HopResult, RunError, fixes, logtail
+from . import HopResult, RunError, fixes, logtail, streams
 from .dockerbase import CORE_ADDONS, DATA
 
 HERE = Path(community.__file__).parent
@@ -26,7 +29,9 @@ LEFT_BEHIND = "left_behind.zip"  # in the job folder: what did not come along
 IN_VOLUME = "oom_left_behind.zip"  # the same, where settle.py writes it
 SETTLED = "settled.json"
 FETCH_FAILED = "open_app_fetch_failed"  # GitHub or PyPI did not answer: a retry can help
+LEFT_BEHIND_REFUSED = "left_behind_refused"  # not one regular file, or too large
 PIP_TIMEOUT = 900
+COPY_TIMEOUT = 2 * 3600
 _LOAD = re.compile(r"^OOM load (\{.*\})$", re.M)
 _SETTLE = re.compile(r"^OOM settle (\{.*\})$", re.M)
 
@@ -101,8 +106,12 @@ class CommunitySteps:
         """Install the open apps on `work` and put Enterprise's data in them.
 
         `update`: also update every module, for a backup that was on the target already
-        (OpenUpgrade's last hop did so for the others). What was installed from where and
-        what did not come along is in `settled(job_dir)` afterwards.
+        (OpenUpgrade's last hop did so for the others). Enterprise's modules changed
+        Community's own records, a menu's place for one, and only an update puts those back.
+        It also writes Odoo's views over the ones the customer edited: strip.sql saved
+        those, settle.py puts back what still fits (docs/enterprise.md).
+        What was installed from where and what did not come along is in `settled(job_dir)`
+        afterwards.
         """
         job_dir, image = Path(job_dir), self.image(f"odoo:{target}")
         folder = job_dir / "open" / "addons"
@@ -136,7 +145,7 @@ class CommunitySteps:
             todo.append(("install the open apps", self._odoo(job_dir, image, args, mounts, paths)))
             todo.append(("every app is installed", self._all_in(job_dir, [*install, *given])))
         for name in loads:
-            text = (HERE / "loads" / f"{module_name(name)}.py").read_text() + "\nkept.done()\n"
+            text = plan_mod.load_script(name)
             todo.append((f"load {name}", self._shell(job_dir, image, paths, text=text, m=mounts)))
         todo.append(("settle", self._shell(job_dir, image, paths, "settle", m=mounts)))
         todo += self._fixes(job_dir, fixes_post, image, paths, "post")
@@ -256,18 +265,29 @@ class CommunitySteps:
         key = hashlib.sha256("\n".join([image, *packages]).encode()).hexdigest()[:16]
         dest = self.cache / f"python-{key}"
         if not dest.is_dir():
-            tmp = self.cache / f".python-{key}.tmp"
-            shutil.rmtree(tmp, ignore_errors=True)
-            tmp.mkdir(parents=True)
+            self.cache.mkdir(parents=True, exist_ok=True)
+            # A new folder each time: what a broken install left is the image's user's, and
+            # may not be ours to remove.
+            tmp = Path(tempfile.mkdtemp(prefix=f".python-{key}-", dir=self.cache))
             tmp.chmod(0o777)  # the image's own user writes here, once
-            self.docker(
-                *("run", "--rm", *self.isolated(), "-e", "HOME=/tmp", "-v", f"{tmp}:/out"),
-                *("--entrypoint", "python3", image, "-m", "pip", "install", "--no-cache-dir"),
-                *("--no-deps", "--only-binary=:all:", "--target", "/out", *packages),
-                reason=FETCH_FAILED,
-                timeout=PIP_TIMEOUT,
-            )
-            tmp.rename(dest)
+            mount = ("run", "--rm", *self.isolated(), "-e", "HOME=/tmp", "-v", f"{tmp}:/out")
+            try:
+                self.docker(
+                    *(*mount, "--entrypoint", "python3", image, "-m", "pip", "install"),
+                    *("--no-cache-dir", "--no-deps", "--only-binary=:all:"),
+                    *("--target", "/out", *packages),
+                    reason=FETCH_FAILED,
+                    timeout=PIP_TIMEOUT,
+                )
+                tmp.chmod(0o755)
+                tmp.rename(dest)
+            except (RunError, OSError) as exc:
+                empty = ("--entrypoint", "find", image, "/out", "-mindepth", "1", "-delete")
+                self.docker(*mount, *empty, check=False)
+                shutil.rmtree(tmp, ignore_errors=True)
+                # Another job may have put the same packages there in the meantime.
+                if isinstance(exc, RunError) or not dest.is_dir():
+                    raise
         return ("-v", f"{dest}:/python:ro", "-e", "PYTHONPATH=/python")
 
     def _keep_settled(self, job_dir, log, modules, packages) -> None:
@@ -276,10 +296,11 @@ class CommunitySteps:
         if not said:
             raise RunError("docker_failed", "the open apps step left no report")
         n = self.names(job_dir)
-        tmp, inside = job_dir / f"{LEFT_BEHIND}.tmp", f"{DATA}/{IN_VOLUME}"
-        self.docker("cp", f"{n['db']}:{inside}", str(tmp), reason="docker_failed")
+        inside = f"{DATA}/{IN_VOLUME}"
+        cp = ["docker", "cp", f"{n['db']}:{inside}", "-"]
+        dest = job_dir / LEFT_BEHIND
+        streams.one_file_out(cp, IN_VOLUME, dest, MAX_UNPACKED, COPY_TIMEOUT, LEFT_BEHIND_REFUSED)
         self.exec(job_dir, "rm", "-f", inside, user="root", check=False)
-        tmp.replace(job_dir / LEFT_BEHIND)
         data = json.loads(said[-1])
         # What a load script could not give a place, in a sentence for the person.
         data["remarks"] = [n for found in _LOAD.findall(text) for n in json.loads(found)["notes"]]
