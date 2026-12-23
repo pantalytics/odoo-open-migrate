@@ -273,7 +273,8 @@ A job passes only if all of these hold. The report shows each line.
 
 ## 7. v1 build: goal and done
 
-**Goal.** A Community 16, 17 or 18 backup zip goes in through the tool (six
+**Goal.** A Community 16, 17 or 18 backup zip (since 2026-12-23 also 19, without a
+version hop: [spike](spikes/same_version.md)) goes in through the tool (six
 screens) or the MCP tools, comes out as a 19.0 zip with a report, and the AI
 proposes fixes that a person approves.
 

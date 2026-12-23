@@ -26,6 +26,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 from .check import trace
 from .coverage import Hop, load_hop
@@ -65,9 +66,11 @@ def _major(series: str) -> int:
 
 def _hops(source: str, target: str) -> list[Hop]:
     if source == target:
-        # An Enterprise backup on the target already. No hop, but OpenUpgrade's last
-        # table lists the target's own modules too, which is what tells an app apart.
-        return [load_hop(_major(target) - 1)]
+        # On the target already. No hop: only the target's own modules tell an app apart. A
+        # module Odoo dropped on the way here (hr_contract) has no code on the target.
+        table = load_hop(_major(target))
+        own = {name: row for name, row in table.rows.items() if not row.new}
+        return [replace(table, rows=own, renamed={})]
     return [load_hop(int(a.split(".")[0])) for a, _ in plan(_major(source), _major(target))]
 
 

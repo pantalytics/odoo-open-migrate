@@ -202,3 +202,22 @@ def test_a_done_or_failed_job_says_when_it_is_removed():
     assert "Removed on 29 Dec." in done["text"]
     assert "Removed on 29 Dec." in failed["text"]
     assert "Removed on" not in fix["text"]
+
+
+def test_a_backup_on_the_newest_version_is_not_called_an_upgrade():
+    same = {"source": "19.0", "hops": ["Same version"], "hop": "Same version", "targets": ["19.0"]}
+    gone = [{"module": "x_a", "kind": "other", "state": "left_out", "source": "", "detail": ""}]
+    picked, apps, running, done = render(
+        job(state="uploaded", **same),
+        job(state="ready", apps=gone, **same),
+        job(state="running", step=[1, 1], **same),
+        job(state="done", **same | {"report": {"checks": []}}),
+    )
+    assert "Continue with Odoo\xa019" in picked["buttons"]
+    assert "Start" in apps["buttons"] and "Ready to start" in apps["text"]
+    assert "Odoo 19 Community" in apps["text"].replace("\xa0", " ")
+    assert "Loading the database" in running["text"] and "Checking your Odoo" in running["text"]
+    for shown in (picked, apps, running):
+        body = shown["text"].replace("Upgrade your Odoo", "")
+        assert "pgrad" not in body.replace("Left out of the upgrade", ""), shown["screen"]
+    assert "19 is ready" in done["text"]

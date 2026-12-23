@@ -27,8 +27,10 @@ BLOCK = 1 << 16
 # While Enterprise is on, every start of Odoo says so: its code is never here.
 _NO_CODE = re.compile(r" odoo\.modules\.loading: Some modules are not loaded, ")
 STRIP_LOG = "enterprise-community.log"
+SAME_LOG = "same-version.log"
 STEP = "=== oom: "
 TAKING_OUT = f"{STEP}Enterprise's screens and rights"
+LEAVING_OUT = f"{STEP}pre fix "  # in SAME_LOG: before the load, without the apps' code
 OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
 
 # An obsolete record Odoo wants to delete while something still refers to it: PostgreSQL
@@ -169,7 +171,8 @@ def scan(
     inconsistent state is an error after the `last` hop only: before it, check 8 has yet
     to see whether the last hop installs it. While Enterprise's modules are taken out
     (community.py), Odoo says at every step that their code is missing, and which records it
-    could not delete: warnings there, for the full load right after it is what counts."""
+    could not delete: warnings there, for the full load right after it is what counts. The
+    same for the missing code while a job without a version hop leaves apps out."""
     errors = warnings = kept = 0
     first: list[str] = []
     own: list[str] = []
@@ -186,6 +189,8 @@ def scan(
     for row in _file_rows(path):
         if row.startswith(STEP):
             taking_out = row == TAKING_OUT
+            if path.name == SAME_LOG:
+                early = _NO_CODE if row.startswith(LEAVING_OUT) else None
         if taking_out:
             warnings += _is_error(row) or _is_warning(row)
         elif early and early.search(row):

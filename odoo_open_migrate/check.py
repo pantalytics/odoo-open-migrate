@@ -3,7 +3,8 @@
 The answer is one path and, for a Community database, a verdict per
 installed module per hop:
 
-- `same_version`: already on the target major; nothing to upgrade.
+- `same_version`: Community, already on the target major. No version hop: the job loads,
+  checks and packs it again.
 - `openupgrade`: Community, 16 to 18, and OpenUpgrade covers every installed
   module on every hop (status `Done` or `Nothing to do`).
 - `not_yet`: Community, 16 to 18, and at least one module is not covered.

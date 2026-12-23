@@ -77,7 +77,7 @@ A refused zip answers `{"refused": "<reason>", "detail": "<sentence>"}`.
 
 | `path` | Meaning | Ready |
 |---|---|---|
-| `same_version` | Already on the target major. Nothing to upgrade | yes |
+| `same_version` | Community, already on the target major. No version to upgrade: the job loads, checks and packs it ("Same version" below). Not a refusal | yes |
 | `openupgrade` | Community 16 to 18; OpenUpgrade covers every installed module on every hop (`Done` or `Nothing to do`) | yes |
 | `not_yet` | Community 16 to 18; at least one module is not covered. `not_covered` names each with its first gap | no |
 | `enterprise_to_community` | Enterprise 16 to 19. Enterprise's modules go, open apps take over what they can; every other module is judged as above. `enterprise_apps` lists the apps with a `verdict` | yes |
@@ -467,6 +467,27 @@ the tool says so and points to `page_url`, the upload screen, which with a
 bucket sends the file in parts past the proxy. Without a bucket the screen
 meets the same limit.
 
+**Same version** (docs/spikes/same_version.md). A Community backup that is on
+19.0 already is a job like any other: `targets` is `["19.0"]`, its apps need
+their code for 19.0 or are left out, the check after upload and the filestore
+are asked for as always. `hops` is one step, `Same version`: the apps left out
+go, Odoo 19.0 loads the database once with the code of every app, and only the
+apps not from Odoo are updated, to the code given; Odoo's own are not, so
+what the customer changed in a standard view stays. An installed app without
+code stops the step (`needs_fix`, the log says `no code for: <app>`). The
+report, checks 1 to 8, `report.schedules`, `report.result`, the result zip and
+the handover are the same as after an upgrade. There is no
+`report.community`, `source` and `target` are both `19.0`.
+
+*Platform change that follows.* A Community Odoo on the version the platform
+hosts can go through Migrate. Today the platform sees it as not migratable:
+where it decides whether to offer Migrate (`can_migrate`) and in its check
+before a move (`migrate_check`, verdict `ready`). Both must send it along the
+same route as an older one: a backup in, the job, a server from the handover.
+It must also stop reading `error.reason` `same_version`, which no job gets any
+more, and a progress text made from `hops` must know `Same version`, which is
+no `<from> to <to>`.
+
 **Enterprise backups** (docs/enterprise.md). The job's `edition` is what came
 in; the result is always Community. `hops` starts with `Enterprise to
 Community` and ends with `Community to open apps`; the target is 19.0 only.
@@ -706,6 +727,11 @@ result gets back on exactly the rows that were on in the backup. The job's
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-23, same version: a Community backup of 19.0 is taken (it ended
+  `failed` with `same_version` at upload; that refusal is gone, the check's
+  path of that name stays and is ready). New: the step `Same version` in
+  `hops`. The platform change that follows is under "Same version".
 
 - 2026-12-23, Enterprise in, Community out: an Enterprise backup of 16.0 to
   19.0 is taken (it was `enterprise_not_yet`). New: the hops `Enterprise to

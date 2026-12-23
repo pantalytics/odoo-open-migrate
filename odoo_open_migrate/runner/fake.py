@@ -100,8 +100,12 @@ class FakeRunner:
             zf.writestr("fields.csv", "model,field,label\n")
         return self._step(job_dir, "open_apps", target, "open-apps.log")
 
-    def _step(self, job_dir: Path, name: str, series: str, log_name: str) -> HopResult:
-        self.calls.append((name, series))
+    def same_version(self, job_dir, target, fixes_pre, fixes_post, addons, neutralize) -> HopResult:
+        given, out = [p.name for p in addons], [f.body for f in fixes_pre if f.kind == "uninstall"]
+        return self._step(job_dir, "same_version", target, "same-version.log", given, out)
+
+    def _step(self, job_dir: Path, name: str, series: str, log_name: str, *more) -> HopResult:
+        self.calls.append((name, series, *more))
         time.sleep(self.delay)
         log = Path(job_dir) / "logs" / log_name
         log.parent.mkdir(parents=True, exist_ok=True)

@@ -44,7 +44,9 @@ function icon(name, size = 16, cls = "", width = 2) {
 
 const major = (v) => String(v).split(".")[0];
 const odoo = (v) => `Odoo\u00a0${major(v)}`;
-const STEP = { "Enterprise to Community": "Enterprise to Community", "Community to open apps": "Installing the open apps" };
+const STEP = { "Enterprise to Community": "Enterprise to Community", "Community to open apps": "Installing the open apps", "Same version": "Loading the database" };
+// A Community backup on the newest version already: checked and packed again, not upgraded.
+const same = (j) => j.edition !== "enterprise" && major(j.source) === major(j.target || (j.targets || [])[0]);
 const hopWords = (hop) => { if (STEP[hop]) return STEP[hop]; const [a, b] = String(hop).split(" to "); return `Odoo\u00a0${major(a)} to\u00a0${major(b)}`; };
 const edition = (e) => (e === "enterprise" ? "Enterprise" : "Community");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -63,7 +65,7 @@ function started(iso) {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 // "Odoo 18 to 19"; an Enterprise backup says its edition too: "Odoo 19 Enterprise to 19 Community".
-const route = (j) => (j.edition === "enterprise" ? `${odoo(j.source)} Enterprise to ${major(j.target)} Community` : `${odoo(j.source)} to ${major(j.target)}`);
+const route = (j) => (same(j) ? `${odoo(j.source)} Community` : j.edition === "enterprise" ? `${odoo(j.source)} Enterprise to ${major(j.target)} Community` : `${odoo(j.source)} to ${major(j.target)}`);
 const journey = (j) => (j.target ? route(j) : `${odoo(j.source)} ${edition(j.edition)}`);
 
 function size(bytes) {

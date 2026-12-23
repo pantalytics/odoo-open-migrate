@@ -83,7 +83,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
 | `odoo_open_migrate/enterprisesteps.py` | The pipeline's part for an Enterprise backup: what is Enterprise, the two extra steps, `left_behind.zip` |
 | `odoo_open_migrate/community/` | Those steps: `strip.sql` and `strip_records.py` take Enterprise off, `coverage.py` with `data/enterprise.json` says which open app takes over, `plan.py` and `code.py` what is installed from which pinned commit (`repos.json`), `kept.py` and `loads/` put the data in (`kept.needs`: what a load uses of an open app), `settle.py` exports the rest |
-| `odoo_open_migrate/runner/community.py` | The same steps in Docker |
+| `odoo_open_migrate/runner/community.py` | The same steps in Docker, and `same_version`: the one step of a Community backup on the target already (docs/spikes/same_version.md) |
 | `scripts/try_enterprise.py`, `scripts/try_load.py` | Enterprise to Community start to end on stand-in modules; one load script on hand-written rows |
 | `odoo_open_migrate/server/upload.py` | Streams a multipart upload, or a PUT's body, into the job folder with the cap enforced |
 | `odoo_open_migrate/openupgrade_20/scripts/` | Our migration scripts for 19.0 to 20.0, in OpenUpgrade's layout and style, to be offered to OCA |

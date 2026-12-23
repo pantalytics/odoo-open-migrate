@@ -5,6 +5,9 @@ target adds two steps around the version hops (community/steps.py) and looks up 
 app takes over which Enterprise app (`report.community.apps`). After the run
 `report.community` also says what came along and what did not, and `left_behind.zip` holds
 the rest.
+
+A Community backup that is on the target already has no hop either; its one step
+(`steps.SAME_VERSION`) goes the same way.
 """
 
 import shutil
@@ -52,10 +55,13 @@ class EnterpriseSteps:
             return modules
         return {m: v for m, v in modules.items() if m not in gone}
 
-    def _to_community(self, job: Job, target: str) -> None:
-        """The two steps around the hops, and which open app takes over what."""
+    def _own_steps(self, job: Job, target: str) -> None:
+        """The steps that are not a version hop, and which open app takes over what.
+
+        Community on the target already: one step instead of the hops."""
         job.report.pop("community", None)
         if job.edition != backup_mod.ENTERPRISE:
+            job.hops = job.hops or [steps.SAME_VERSION]
             return
         job.hops = steps.around(job.hops)
         needs = job.report["enterprise"]["needs"]
@@ -80,6 +86,8 @@ class EnterpriseSteps:
     def _community_step(self, job: Job, label: str, recipe, addons: list[Path]) -> HopResult:
         fixes = (recipe.for_hop(label, "pre"), recipe.for_hop(label, "post"))
         job_dir, test = self.job_dir(job.id), job.mode == "test"
+        if label == steps.SAME_VERSION:
+            return self.runner.same_version(job_dir, job.target, *fixes, addons, test)
         if label == steps.STRIP:
             modules = self.enterprise_modules(job)
             return self.runner.strip(job_dir, job.source, modules, *fixes, test)

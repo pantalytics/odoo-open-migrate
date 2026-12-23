@@ -1,4 +1,5 @@
-"""The two steps that take an Enterprise backup to Community (community/steps.py).
+"""The steps that are not a version hop (community/steps.py): Enterprise to Community, and
+the one of a backup that is on the target already.
 
 Enterprise's code is never here: the strip is our SQL and Community's own `odoo shell`,
 on the series the backup is on. The open apps come from their repositories at a pinned
@@ -14,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .. import community
+from ..backup_dump import STUDIO
 from ..community import code as code_mod
 from ..recipe import Fix, module_name
 from . import HopResult, RunError, fixes, logtail
@@ -143,6 +145,39 @@ class CommunitySteps:
             self._keep_settled(job_dir, result.log, modules, packages)
         return result
 
+    def same_version(
+        self,
+        job_dir: Path,
+        target: str,
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        addons: list[Path],
+        neutralize: bool,
+    ) -> HopResult:
+        """Load `work`, on `target` already, once with Odoo and the code of its apps.
+
+        Only the apps in `addons` are updated, to the code given. Not `--update=all`: that
+        writes Odoo's own data again over what the customer changed in it (a standard view),
+        and no version change asks for it (docs/spikes/same_version.md).
+        """
+        job_dir, image = Path(job_dir), self.image(f"odoo:{target}")
+        self.start(job_dir)
+        self.changed(job_dir)
+        given = [module_name(p.name) for p in addons]
+        args = [*self.db_args(job_dir), "--stop-after-init", "--no-http"]
+        args += [f"--addons-path={_paths(addons)}", "--log-level=info", *fixes.NEUTRALIZE_ARGS]
+        args += [f"--update={','.join(given)}"] if given else []
+        # An app left out goes without the new code of the others: that has fields the database
+        # has no column for until its app is updated below.
+        todo = self._fixes(job_dir, fixes_pre, image, [], "pre")
+        todo += [
+            ("every app has its code", self._all_coded(job_dir, image, given)),
+            ("load the database", self._odoo(job_dir, image, args, (), addons)),
+            ("every app is installed", self._all_in(job_dir, given)),
+        ]
+        todo += self._fixes(job_dir, fixes_post, image, addons, "post")
+        return self._wrapped(job_dir, logtail.SAME_LOG, todo, neutralize)
+
     def settled(self, job_dir: Path) -> dict:
         path = Path(job_dir) / SETTLED
         return json.loads(path.read_text()) if path.exists() else {}
@@ -193,6 +228,19 @@ class CommunitySteps:
             wrong = [n for n in names if self._state(job_dir, n) != "installed"]
             if wrong:
                 fh.write(f"ERROR oom: not installed: {', '.join(wrong)}\n")
+            return not wrong
+
+        return run
+
+    def _all_coded(self, job_dir, image, given):
+        """Odoo starts without an installed app whose code is missing, and only logs it."""
+
+        def run(fh) -> bool:
+            sql = "SELECT json_agg(name) FROM ir_module_module WHERE state = 'installed'"
+            installed = json.loads(self.owner_psql(job_dir, "work", sql, reason="docker_failed"))
+            wrong = sorted({*installed} - {*given, STUDIO} - self.core_modules(image))
+            if wrong:
+                fh.write(f"ERROR oom: no code for: {', '.join(wrong)}\n")
             return not wrong
 
         return run

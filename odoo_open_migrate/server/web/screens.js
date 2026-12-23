@@ -3,7 +3,7 @@
 "use strict";
 
 const otherApps = (j) => j.apps.filter((a) => a.kind !== "oca");
-const UPLOAD_STOPS = new Set(["saas_series", "too_old", "same_version", "too_new", "no_filestore"]);
+const UPLOAD_STOPS = new Set(["saas_series", "too_old", "too_new", "no_filestore"]);
 
 const AI_REASON = {
   ai_key_refused: "The AI key was refused, so the AI cannot look for a fix.",
@@ -13,7 +13,7 @@ const AI_REASON = {
 };
 const STOP_TITLE = {
   saas_series: "Odoo Online version", too_old: "Older than Odoo 16",
-  same_version: "Already on the newest Odoo", too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted",
+  too_new: "Newer than the target", no_filestore: "No filestore in the backup", worker_restarted: "Interrupted",
   oca_fetch_failed: "An OCA app could not be fetched", open_app_fetch_failed: "An open app could not be fetched", code_missing: "App code missing", no_disk: "Out of disk space",
   restore_failed: "The backup did not restore", too_big: "Backup too big", empty_file: "Empty file",
 };
@@ -143,7 +143,7 @@ function screenUploaded(j) {
     h("div", { class: "stack" },
       fileRow(j.filename, appsSub(j), changeMenu(j, [])),
       checkingLine(j),
-      h("div", {}, menuButton("target", `Upgrade to ${odoo(first)}${to}`, [
+      h("div", {}, menuButton("target", same(j) ? `Continue with ${odoo(first)}` : `Upgrade to ${odoo(first)}${to}`, [
         ...rest.map((t) => ({ label: `Upgrade to ${odoo(t)}`, run: () => pickTarget(t, true) })),
       ], { onMain: () => pickTarget(first, true) }))),
   ];
@@ -233,14 +233,14 @@ function screenApps(j) {
   const reset = j.report.code_reset;
   const again = reset && apps.some((a) => a.state === "needs_code" && reset.modules.includes(a.module));
   return [
-    h("h1", { tabindex: "-1" }, left ? `${plural(left, "app needs", "apps need")} new code` : `Ready to upgrade to ${odoo(j.target)}${j.report.community ? " Community" : ""}`),
+    h("h1", { tabindex: "-1" }, left ? `${plural(left, "app needs", "apps need")} new code` : same(j) ? "Ready to start" : `Ready to upgrade to ${odoo(j.target)}${j.report.community ? " Community" : ""}`),
     fileRow(j.filename, route(j), changeMenu(j, j.targets)),
     again ? alertBox("warn", `Your app code was for ${odoo(reset.target)}; add it again for ${odoo(j.target)}.`) : null,
     apps.length ? h("ul", { class: "rows" }, apps.map((a) => appRow(j, a))) : null,
     left ? null : communityFold(j, true),
     checkingLine(j),
     h("div", { class: "row-actions center" },
-      btn("start", "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || j.checking }),
+      btn("start", same(j) ? "Start" : "Start upgrade", () => startJob(j), { disabled: j.state !== "ready" || j.checking }),
       left ? h("span", { class: "muted" }, `${plural(left, "app", "apps")} left`) : null),
   ];
 }
@@ -262,7 +262,7 @@ function screenRunning(j) {
   const [step, of] = j.step;
   const pct = (100 * (j.done_hops.length + 0.5)) / Math.max(1, of);
   return [
-    h("h1", { tabindex: "-1" }, `Upgrading to ${odoo(j.target)}`),
+    h("h1", { tabindex: "-1" }, `${same(j) ? "Checking your" : "Upgrading to"} ${odoo(j.target)}`),
     h("div", { class: "progress" },
       h("div", { class: "head" }, h("span", {}, j.hop ? hopWords(j.hop) : "Checking the result"), h("span", { class: "muted" }, `Step ${step} of ${of}`)),
       progressBar(pct, `Step ${step} of ${of}`)),

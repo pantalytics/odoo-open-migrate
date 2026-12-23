@@ -155,3 +155,17 @@ def test_enterprise_without_its_code_is_no_error_before_it_is_off_only(tmp_path)
     for name, found in ((logtail.STRIP_LOG, (0, 1)), ("18.0-19.0.log", (1, 0))):
         (tmp_path / name).write_text(row)
         assert logtail.scan(tmp_path / name, last=False)[:2] == found
+
+
+def test_an_app_without_code_counts_once_the_code_is_there(tmp_path):
+    """A job without a version hop takes left-out apps off without the code of the others:
+    Odoo says so then, and that is right. At the load every app has its code."""
+    row = (
+        "2026-12-23 14:02:13,161 1 ERROR work odoo.modules.loading: Some modules are not loaded, "
+        "some dependencies or manifest may be missing: ['x_gone']\n"
+    )
+    path = tmp_path / logtail.SAME_LOG
+    path.write_text(f"=== oom: pre fix a1 (uninstall)\n{row}=== oom: load the database\n")
+    assert logtail.scan(path)[:2] == (0, 1)
+    path.write_text(f"=== oom: pre fix a1 (uninstall)\n=== oom: load the database\n{row}")
+    assert logtail.scan(path)[:2] == (1, 0)

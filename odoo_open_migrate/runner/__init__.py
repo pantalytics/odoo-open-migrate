@@ -71,6 +71,17 @@ class Runner(Protocol):
     ) -> HopResult:
         """Install the open apps on `work` and put Enterprise's data in them."""
 
+    def same_version(
+        self,
+        job_dir: Path,
+        target: str,
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        addons: list[Path],
+        neutralize: bool,
+    ) -> HopResult:
+        """Load `work`, on `target` already, and update the apps in `addons`."""
+
     def settled(self, job_dir: Path) -> dict:
         """What the open apps step installed and what did not come along."""
 

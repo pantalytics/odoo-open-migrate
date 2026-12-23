@@ -29,7 +29,9 @@ def newest(trial: bool = False) -> int:
 
 
 def plan(source: int, target: int, trial: bool = False) -> list[tuple[str, str]]:
-    """The hops from `source` to `target`, as ("17.0", "18.0") pairs, in order."""
+    """The hops from `source` to `target`, as ("17.0", "18.0") pairs, in order.
+
+    None when it is on the target already: that job has the step `steps.SAME_VERSION`."""
     if target > newest(trial):
         raise NoWay(
             "target_unsupported",
@@ -37,8 +39,6 @@ def plan(source: int, target: int, trial: bool = False) -> list[tuple[str, str]]
         )
     if source < OLDEST:
         raise NoWay("too_old", f"{source}.0 is older than {OLDEST}.0")
-    if source == target:
-        raise NoWay("same_version", f"{source}.0 is already the target; nothing to upgrade")
     if source > target:
         raise NoWay("too_new", f"{source}.0 is newer than {target}.0; Odoo has no downgrade")
     return [(f"{v}.0", f"{v + 1}.0") for v in range(source, target)]
@@ -53,8 +53,9 @@ def targets(source: int, enterprise: bool = False) -> list[int]:
     """The targets a backup on `source` can go to, newest first (the default first).
 
     An Enterprise backup comes out as Community on `NEWEST` only: that is the version the
-    open apps are for. It can be on that version already.
+    open apps are for. A backup on `NEWEST` already stays there: it is loaded, checked and
+    packed again, no version changes.
     """
-    if enterprise:
+    if enterprise or source == NEWEST:
         return [NEWEST] if OLDEST <= source <= NEWEST else []
     return list(range(NEWEST, max(source, OLDEST - 1), -1)) if source >= OLDEST else []

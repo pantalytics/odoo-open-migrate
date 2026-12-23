@@ -60,9 +60,14 @@ def test_saas_above_the_target_is_too_new(make_zip):
     assert run(make_zip, "saas_19_2.json").path == "too_new"
 
 
-def test_same_version(make_zip, manifest):
+def test_same_version(make_zip, manifest, capsys):
     body = manifest("community_16_covered.json") | {"version": "19.0", "major_version": "19.0"}
-    assert check(read(make_zip(raw=json.dumps(body)))).path == "same_version"
+    path = make_zip(raw=json.dumps(body))
+    result = check(read(path))
+    assert result.path == "same_version" and result.ready
+    assert main(["check", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "Community 19.0 already" in out and "Ready." in out and "Nothing" not in out
 
 
 def test_too_old(make_zip, manifest):

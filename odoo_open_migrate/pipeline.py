@@ -9,7 +9,8 @@ The run itself (restore, then per hop a snapshot and the hop with the
 recipe's approved fixes) happens in a background thread (`runsteps.py`).
 One run at a time per worker; every change to a job happens under that
 job's lock. The agent's steps are in `agentsteps.py`, the upload's in
-`uploadsteps.py`, an Enterprise backup's in `enterprisesteps.py`.
+`uploadsteps.py`, an Enterprise backup's and the one step of a backup that is
+on the target already in `enterprisesteps.py`.
 """
 
 import re
@@ -180,8 +181,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, Enter
             if job.target == f"{want}.0" and job.state in ("needs_code", "ready"):
                 return job
             try:
-                ways = hops_mod.plan(major, want) if major != want else []
-                hops = [hops_mod.label(h) for h in ways]
+                hops = [hops_mod.label(h) for h in hops_mod.plan(major, want)]
                 modules = backup_mod.read(self.job_dir(job_id) / "backup.zip").modules
                 modules = self._community_modules(job, modules)
                 apps = modules_mod.sort_apps(modules, job.source, f"{want}.0")
@@ -204,7 +204,7 @@ class Pipeline(UploadSteps, CheckSteps, RunSteps, AgentSteps, ExpirySteps, Enter
                     job.report["code_reset"] = {"target": job.target, "modules": reset}
             job.target, job.hops, job.apps = f"{want}.0", hops, apps
             job.report["not_analysed"] = not_analysed
-            self._to_community(job, job.target)
+            self._own_steps(job, job.target)
             self._leave_out_fixes(job)
             self._code_state(job)
             return self.store.save(job)

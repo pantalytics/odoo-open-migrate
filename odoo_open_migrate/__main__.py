@@ -21,7 +21,8 @@ from .check import TARGET, as_dict, check
 from .community.plan import as_dicts
 
 SENTENCES = {
-    "same_version": "Already on {target}. Nothing to upgrade.",
+    "same_version": "Community {target} already: no version to upgrade. "
+    "The job loads it, checks it and packs it again.",
     "openupgrade": "Community {source} to {target} with OpenUpgrade: every module is covered.",
     "not_yet": "{source} to {target}: not yet. OpenUpgrade does not cover {n} module(s).",
     "enterprise_to_community": "Enterprise {source} to Community {target}: Enterprise's apps "

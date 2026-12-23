@@ -117,7 +117,8 @@ def test_an_enterprise_build_without_an_enterprise_app_is_community(pipeline):
     assert (job.state, job.edition) == ("uploaded", "community")
     assert pipeline.set_target(job.id, "19.0").hops == ["18.0 to 19.0"]
     job = pipeline.upload("acme.zip", enterprise_zip("19.0", plain))
-    assert (job.state, job.error.reason) == ("failed", "same_version")
+    assert (job.state, job.edition) == ("uploaded", "community")
+    assert pipeline.set_target(job.id, "19.0").hops == [steps.SAME_VERSION]
 
 
 def test_an_enterprise_backup_goes_to_the_last_version_only(pipeline):

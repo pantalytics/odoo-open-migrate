@@ -94,6 +94,13 @@ def test_on_the_target_already_an_enterprise_backup_still_sorts_its_apps():
     assert odoo_modules_not_analysed({"base": "19.0"}, "19.0", "19.0") == []
 
 
+def test_on_the_target_only_the_targets_own_modules_are_odoos():
+    """hr_contract went into hr in 19.0: a database on 19.0 that still has it has no code for it."""
+    installed = {"base": "19.0", "hr": "19.0", "l10n_gp": "19.0", "hr_contract": "18.0"}
+    apps = sort_apps(installed, "19.0", "19.0", pypi=lambda n: [])
+    assert [(a.module, a.state) for a in apps] == [("hr_contract", "needs_code")]
+
+
 def test_oca_release_takes_newest_final_of_the_series():
     assert oca_release(["19.0.1.0.9", "19.0.1.0.10", "190.0.1"], "19.0") == "19.0.1.0.10"
     assert oca_release(["19.0.2.0.0.99.dev1"], "19.0") == ""
