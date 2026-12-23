@@ -34,6 +34,8 @@ for the latest main, and `:<tag>` for a release tag), built by
   `pypi.org` and `files.pythonhosted.org` (OCA apps), `api.anthropic.com`
   (the AI) and the OIDC issuer. The job containers themselves get no way
   out (an internal Docker network).
+- **Docker 28 or newer**, so that a job cannot reach the host either ("What a
+  job can reach").
 
 ## Same paths on the host and in the container
 
@@ -119,6 +121,27 @@ keeps its first 256 MiB and its last 4 MiB. The backup is the customer's,
 and so is whatever its dump runs: the restore runs as the database's owner,
 never a superuser, behind psql's restricted mode and a filter
 (docs/spikes/restore_isolation.md).
+
+### What a job can reach
+
+Only its own PostgreSQL. A job's network is `--internal`, so there is no way to
+the internet, and it is made with `gateway_mode_ipv4=isolated` (and `_ipv6`), so
+the host has no address on it. Without that last one a container reaches
+whatever listens on every address of the host: SSH, an admin page, a database.
+Measured on Docker 29.10 on 2026-12-23, with a web server on the host: reached
+on a plain `--internal` network, refused on an isolated one.
+
+Docker has that mode from version 28 on. On an older one the server starts with
+a `WARNING` that says so. Update Docker, or drop what comes from Docker's
+networks to the host itself (a job needs nothing there):
+
+```bash
+iptables -I INPUT -i br-+ -m conntrack --ctstate NEW -j DROP
+```
+
+That line also closes the host to other containers on networks of their own, so
+check what else runs there first. A paused job keeps the network it was made
+with; its containers get the closed one when it is started afresh.
 
 ### gVisor (`OOM_JOB_RUNTIME=runsc`)
 

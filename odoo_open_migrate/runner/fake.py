@@ -114,8 +114,9 @@ class FakeRunner:
         return {"tables": [], "views": [], "files": 0, "installed": []}
 
     def query(
-        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
-    ) -> list[dict]:
+        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000,
+        max_bytes: int = 32 << 20,
+    ) -> list[dict]:  # fmt: skip
         self.calls.append(("query", db, sql))
         # An empty database, attachments included: the quality checks have nothing to compare.
         return [{"t": "ir_attachment", "r": 0}] if "FROM pg_class c" in sql else []

@@ -246,6 +246,13 @@ def test_nat64_of_a_public_address_is_public():
     assert fetch_mod.is_public("64:ff9b::5db8:d70e")  # 93.184.215.14
 
 
+@pytest.mark.parametrize(
+    "address", ["192.88.99.1", "::ffff:192.88.99.1", "2002:7f00:1::1", "2002:a00:1::", "fec0::1"]
+)
+def test_a_retired_range_is_not_public(address):
+    assert not fetch_mod.is_public(address)
+
+
 def test_a_download_past_the_deadline_is_fetch_failed(monkeypatch):
     net = Net({"files.example": [PUBLIC]}, {("files.example", "/b.zip"): Response(200, b"zip")})
     clock = iter([0.0, fetch_mod.DEADLINE - 1, fetch_mod.DEADLINE + 1])

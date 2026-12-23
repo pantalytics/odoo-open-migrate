@@ -4,7 +4,8 @@ Per job (job id = the job folder's name) everything carries the label
 `oom.job=<id>` and a name starting with `oom-<id>`:
 
 - network `oom-<id>-net`, `--internal`: the containers reach each other by
-  name and nothing else (no way out to the internet or the worker's network);
+  name and nothing else (no way out to the internet, the worker's network or, where
+  Docker can do it, a service on the host: hostchecks.py);
 - container `oom-<id>-db`, PostgreSQL, its data on volume `oom-<id>-pg`, and
   the Odoo data volume `oom-<id>-data` mounted at `/var/lib/odoo`, so file
   copies (filestore snapshots) run inside it with `docker exec`;
@@ -34,6 +35,7 @@ from pathlib import Path
 
 from . import RunError, dumpguard, isolation
 from .checkouts import DATA_DIR, OPENUPGRADELIB_COMMIT, Checkouts  # noqa: F401
+from .hostchecks import HostChecks
 from .streams import last_line
 
 MIRROR = "mirror.gcr.io/library"
@@ -62,7 +64,7 @@ class DockerTimeout(RunError):
     """A docker call that did not finish in time; the client was killed."""
 
 
-class DockerBase(Checkouts):
+class DockerBase(Checkouts, HostChecks):
     def __init__(
         self,
         cache_dir: Path | None = None,
@@ -85,6 +87,7 @@ class DockerBase(Checkouts):
         self.runtime = isolation.check_runtime_name(runtime)
         self.trial = trial  # also run the hop to hops.TRIAL; no setting of `serve` sets it
         self._docker_ok = False
+        self._server = ""  # the daemon's version, once asked
         self._ncpu: int | None = None
 
     def limits(self, caps: tuple[str, ...] = isolation.ODOO_CAPS) -> list[str]:
@@ -107,18 +110,6 @@ class DockerBase(Checkouts):
     def isolated(self, caps: tuple[str, ...] = ()) -> list[str]:
         return isolation.flags(caps, self.runtime)
 
-    def check_runtime(self) -> None:
-        """`OOM_JOB_RUNTIME`, when set, is one the daemon lists (`runtime_missing`)."""
-        if not self.runtime:
-            return
-        out = self.docker("info", "--format", "{{json .Runtimes}}", check=False).stdout or ""
-        if self.runtime not in isolation.runtimes_listed(out):
-            raise RunError(
-                "runtime_missing",
-                f"the Docker daemon has no runtime {self.runtime} (OOM_JOB_RUNTIME); "
-                "install it and register it in daemon.json",
-            )
-
     # -- docker -------------------------------------------------------------
 
     def docker(
@@ -130,9 +121,11 @@ class DockerBase(Checkouts):
         check: bool = True,
         reason: str = "docker_failed",
         log_cap: int = 0,
+        read_cap: int = 0,
     ) -> subprocess.CompletedProcess:
         """`docker <args>` within `timeout` seconds. Output to `stdout` (a log file) or captured;
-        into a log file at most `log_cap` bytes when given (isolation.copy_capped)."""
+        into a log file at most `log_cap` bytes when given (isolation.copy_capped); captured at
+        most `read_cap` bytes, and more is `query_too_big`."""
         captured = stdout is subprocess.PIPE
         stdin = None if input is not None else subprocess.DEVNULL
         try:
@@ -141,6 +134,10 @@ class DockerBase(Checkouts):
                     ["docker", *args], stdout, log_cap,
                     input=input, stdin=stdin, text=True, timeout=timeout,
                 )  # fmt: skip
+            elif read_cap and captured:
+                proc = isolation.run_read(
+                    ["docker", *args], read_cap, input=input, stdin=stdin, timeout=timeout
+                )
             else:
                 proc = subprocess.run(
                     ["docker", *args],
@@ -163,44 +160,6 @@ class DockerBase(Checkouts):
         if check and proc.returncode != 0:
             raise RunError(reason, last_line(proc.stderr or proc.stdout or ""))
         return proc
-
-    def check_docker(self) -> None:
-        if not self._docker_ok:
-            if self.docker("info", "--format", "{{.ServerVersion}}", check=False).returncode:
-                raise RunError("docker_missing", "the Docker daemon does not answer")
-            self._docker_ok = True
-
-    def check_mounts(self, *folders: Path) -> None:
-        """The daemon sees each folder at the path this process sees it.
-
-        The job containers bind-mount folders under the jobs and cache folders by
-        their path here. In a container that talks to the host's daemon, each must
-        be mounted at the same path on the host (docs/deploy.md); a file written
-        here is read back through the daemon to prove it.
-        """
-        image = self.image(f"postgres:{self.postgres}")
-        for folder in folders:
-            path = Path(folder).resolve()
-            path.mkdir(parents=True, exist_ok=True)
-            token = secrets.token_hex(16)
-            probe = path / ".oom-mount-probe"
-            probe.write_text(token)
-            try:
-                proc = self.docker(
-                    # --mount, not -v: a path the host does not have is an error, not made
-                    *("run", "--rm", "--network", "none", *self.isolated(), "--mount"),
-                    f"type=bind,source={path},target=/probe,readonly",
-                    *("--entrypoint", "cat", image, "/probe/.oom-mount-probe"),
-                    check=False,
-                )
-            finally:
-                probe.unlink(missing_ok=True)
-            if proc.returncode != 0 or (proc.stdout or "").strip() != token:
-                raise RunError(
-                    "mount_mismatch",
-                    f"the Docker daemon does not see {path} as this process does: "
-                    "mount it at the same path on the host and in the container",
-                )
 
     def image(self, name: str) -> str:
         """`<prefix>/<name>`, pulled when it is not here yet."""
@@ -235,6 +194,7 @@ class DockerBase(Checkouts):
         timeout: float = CONTROL_TIMEOUT,
         check: bool = True,
         reason: str = "docker_failed",
+        read_cap: int = 0,
     ) -> subprocess.CompletedProcess:
         """A command in the job's PostgreSQL container."""
         flags = [a for k, v in (env or {}).items() for a in ("-e", f"{k}={v}")]
@@ -244,8 +204,9 @@ class DockerBase(Checkouts):
             flags.insert(0, "-i")
         db = self.names(job_dir)["db"]
         return self.docker(
-            "exec", *flags, db, *cmd, input=input, timeout=timeout, check=check, reason=reason
-        )
+            *("exec", *flags, db, *cmd), input=input, timeout=timeout, check=check, reason=reason,
+            read_cap=read_cap,
+        )  # fmt: skip
 
     def psql(
         self,
@@ -297,8 +258,9 @@ class DockerBase(Checkouts):
         if single:
             args.append("--single-transaction")
         return self.exec(
-            job_dir, *args, "-c", sql, user="postgres", timeout=timeout, reason=reason
-        ).stdout
+            job_dir, *args, "-c", sql, user="postgres", timeout=timeout, reason=reason,
+            read_cap=isolation.QUERY_BYTES,
+        ).stdout  # fmt: skip
 
     def sh(self, job_dir: Path, script: str, *, reason: str, timeout: float = CONTROL_TIMEOUT):
         self.exec(job_dir, "sh", "-ec", script, timeout=timeout, reason=reason)
@@ -314,7 +276,8 @@ class DockerBase(Checkouts):
         image = self.image(f"postgres:{self.postgres}")
         if self.docker("network", "inspect", n["net"], check=False).returncode != 0:
             self.docker(
-                *("network", "create", "--internal", "--label", n["label"], n["net"]),
+                *("network", "create", "--internal", *self.gateway_options()),
+                *("--label", n["label"], n["net"]),
                 reason="restore_failed",
             )
         for vol in (n["pg"], n["data"]):

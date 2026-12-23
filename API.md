@@ -258,7 +258,8 @@ that does not fit (`bad_request`, also a multipart body that is broken, has
 a part header past 8 headers or 4096 bytes, or broke off before its
 closing delimiter: no job is left; `bad_json`, `no_file`, `empty_file` (a
 0-byte upload), `one_source`, `target_unsupported`,
-`edition_change_not_yet`, `not_read_only`, `query_failed`, `bad_db`, the
+`edition_change_not_yet`, `not_read_only`, `query_failed`, `query_too_big` (an
+answer over 1 MiB before it is cut), `bad_db`, the
 refusals above, and a code source's own refusal), 413 `too_big` (a backup
 over 10 GiB through any door, refused as soon as the `Content-Length` or
 the bytes so far say so; an app's zip over 200 MB; `data_base64` over 64
@@ -811,6 +812,11 @@ that one and has them off ("Test copy or go live").
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-23, limits: a query whose answer is over 1 MiB is `query_too_big`
+  (it was held whole). A job's network has no address of the host on it where
+  Docker is 28 or newer. No platform change follows; the worker image of the
+  platform needs Docker 28 for the second.
 
 - 2026-12-23, what a fix does: a fix has `effect` and `runs`, and
   `hidden_text` refuses one with characters nobody sees. *Platform change that

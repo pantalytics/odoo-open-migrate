@@ -98,6 +98,7 @@ write down what ran and what came out, on demo data.
 | `docs/screens/` | Screenshots of every screen state at 1440 and 390 wide |
 | `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |
 | `odoo_open_migrate/runner/dumpguard.py`, `isolation.py` | The backup is untrusted: dump.sql filtered into psql's restricted mode as a non-superuser owner; job containers' capabilities, runtime (`OOM_JOB_RUNTIME`) and log cap (docs/spikes/restore_isolation.md) |
+| `odoo_open_migrate/runner/hostchecks.py` | What the host's Docker can do: the daemon, the runtime, the mounts, and a job network the host is not on (Docker 28) with the warning where it cannot |
 | `docs/spikes/` | Measured answers to questions the design depends on, each with what ran |
 
 ## Checks
