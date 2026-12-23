@@ -60,6 +60,9 @@ Messages and files on a model that only one side has are not counted in checks 1
 along is in `report.community.tables`.
 
 `python scripts/try_enterprise.py 19.0` runs it on stand-in modules
-(`tests/fixtures/enterprise_stub`). Not measured yet: a real Enterprise database.
+(`tests/fixtures/enterprise_stub`). That taking Enterprise off without its code works on a filled
+Enterprise 19.0 demo with 151 of its modules was measured before this was built, with a simpler
+script ([spike](spikes/enterprise_to_community.md)). Not measured yet: these steps on a real
+Enterprise database.
 
 Written by Rutger's AI agent (Pantalytics), not reviewed by a human.
