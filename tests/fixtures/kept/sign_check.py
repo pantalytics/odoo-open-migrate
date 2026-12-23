@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 from datetime import datetime
 
@@ -35,6 +37,12 @@ shown = File.search(
 assert set(shown.ids) == {7011, 7012}, shown.mapped("name")
 assert shown.filtered(lambda f: f.id == 7012).name == "Certificate of completion - 2024-02-03.pdf"
 assert done.pan_signed_attachment_id.id == 7011
+assert base64.b64decode(done.pan_signed_pdf) == content(7011)
+assert done.pan_file_hash == hashlib.sha256(content(7011)).hexdigest()
+assert not any(shown.mapped("access_token"))
+# whoever sent it reads the signed PDF and the certificate, and can not change or delete them
+for file in shown.with_user(rowan):
+    assert file.raw and not file.has_access("write") and not file.has_access("unlink")
 assert (
     done.pan_completed_on
     == datetime(2024, 2, 3, 11, 30)

@@ -29,7 +29,7 @@ from collections import Counter
 from datetime import datetime, time
 
 from odoo import Command
-from odoo.addons.pan_sign.models.pdf_pages import page_count
+from odoo.addons.pan_sign.models.pdf_pages import page_count, sha256
 from odoo.fields import Date
 from odoo.tools.pdf import merge_pdf
 
@@ -87,8 +87,9 @@ def place(attachment, model, res_id, field=None, name=None):
     any other a second row points to the same file. The content is never touched."""
     cr.execute(
         "UPDATE ir_attachment SET res_model = %s, res_id = %s, res_field = %s, public = false, "
-        "name = coalesce(%s, name) WHERE id = %s AND (res_model IS NULL OR res_model LIKE "
-        "'oom:sign.%%' OR res_model LIKE 'sign.%%' AND res_model NOT LIKE 'sign.oca.%%')",
+        "access_token = NULL, name = coalesce(%s, name) WHERE id = %s AND (res_model IS NULL "
+        "OR res_model LIKE 'oom:sign.%%' OR res_model LIKE 'sign.%%' "
+        "AND res_model NOT LIKE 'sign.oca.%%')",
         (model, res_id, field, name, attachment))
     if cr.rowcount:
         return attachment
@@ -295,28 +296,26 @@ def signed_files(rows):
 
 
 def file_signed(request, row, files):
-    """Every file of a signed request as an attachment of the new one, and the signed PDF as
-    its document. A second row of a file that is there already serves as the document."""
-    base = row.get("reference") or "document"
-    base = base if base.lower().endswith(".pdf") else f"{base}.pdf"
-    shown, document = {}, None
-    for n, file in enumerate(files):
-        # Odoo stores a file twice: in the field of the document and to mail to the signers.
-        twin = next((f for f in files[n + 1:] if f["checksum"] == file["checksum"]), None)
-        if file["checksum"] and twin:
-            document = document or place(file["id"], "sign.oca.request", request.id, "data", base)
-            continue
-        plain = file["name"] in ("file", "completed_document", None)
-        name = (base if not shown else f"{len(shown) + 1} {base}") if plain else None
-        shown[file["id"]] = place(file["id"], "sign.oca.request", request.id, None, name)
-    if not shown:
+    """Every file of a signed request as an attachment of the new one, and the signed PDF as its
+    document and its signed copy, with the hash. pan_sign keeps all of them from changing."""
+    if not files:
         seen["no_signed"] += 1
         return
-    first = next((shown[f["id"]] for f in files if f["id"] in shown), None)
-    if not document:
-        place(first, "sign.oca.request", request.id, "data", base)
-    cr.execute("UPDATE sign_oca_request SET pan_signed_attachment_id = %s WHERE id = %s",
-               (first, request.id))
+    base = row.get("reference") or "document"
+    base = base if base.lower().endswith(".pdf") else f"{base}.pdf"
+    # Odoo stores a file twice: in the field of the document and to mail to the signers.
+    once = list({f["checksum"] or f["id"]: f for f in files}.values())
+    twins = [f["id"] for f in files if f not in once and f["checksum"] == once[0]["checksum"]]
+    shown = []
+    for n, file in enumerate(once, 1):
+        plain = file["name"] in ("file", "completed_document", None)
+        name = (base if n == 1 else f"{n} {base}") if plain else None
+        shown.append(place(file["id"], "sign.oca.request", request.id, None, name))
+    for field in ("data", "pan_signed_pdf"):
+        place(twins.pop() if twins else shown[0], "sign.oca.request", request.id, field, base)
+    pdf = env["ir.attachment"].browse(shown[0]).raw
+    cr.execute("UPDATE sign_oca_request SET pan_signed_attachment_id = %s, pan_file_hash = %s "
+               "WHERE id = %s", (shown[0], sha256(pdf) if pdf else None, request.id))
 
 
 class Requests:
