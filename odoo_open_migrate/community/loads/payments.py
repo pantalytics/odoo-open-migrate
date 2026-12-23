@@ -179,7 +179,8 @@ def load_batches():
     draft = sum(r.get("state") == "draft" for r in rows)
     if draft:
         kept.note(f"Batch payments that were not sent yet: {draft} not carried. Their payments are "
-                  "there; add the bills to a payment order.")  # fmt: skip
+                  "there, so a payment order refuses the bills: they would be paid twice. To send "
+                  "them, cancel the payment and add the bill to a payment order.")  # fmt: skip
     rows = [r for r in rows if r.get("state") != "draft"]
     journals = kept.alive("account.journal", {r["journal_id"] for r in rows})
     rows = [r for r in rows if r["journal_id"] in journals]
