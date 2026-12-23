@@ -15,6 +15,7 @@ changed: the past stays on it, and the next visit is a work order.
     customer of the task           fsm.location on that same contact, one per contact
     assignees                      fsm.person per user: the first is Assigned To, all are workers.
                                    They get the access right Technician
+    Field Service's own rights     Administrator is Manager here, User is User
     signature, name and date       the order's signature, signed by and signed on
     worksheet                      the filled in fields as a list under Resolution
     timesheet lines of the task    also linked to the order (`pan_fsm_order_id`)
@@ -25,7 +26,7 @@ time booked on an order goes to that project. Without it the source is only stor
 Not carried: hours are not put in Time worked, because Create invoice bills that field and the
 sales order of the task may have billed them already. Messages and files are not copied, they are
 on the task. Products that make a task when sold still make a task. Worksheet designs, routes and
-the timer that runs at the time of the backup have no place here.
+the timer that runs at the time of the backup have no place here; the report counts those timers.
 
 Where the names come from: the planned dates are in every Enterprise database with Project. The
 names of industry_fsm's own fields (is_fsm, fsm_done, worksheet_*) and the worksheet models
@@ -39,6 +40,10 @@ from odoo import fields
 from odoo.tools import html_escape
 from psycopg2.extras import execute_values
 
+RIGHTS = {  # Enterprise's group: OCA's. The strongest first, it holds the other.
+    "industry_fsm.group_fsm_manager": "fieldservice.group_fsm_manager",
+    "industry_fsm.group_fsm_user": "fieldservice.group_fsm_user",
+}
 quiet = "tracking_disable mail_create_nosubscribe mail_create_nolog mail_notrack no_reset_password"
 quiet += " mail_auto_subscribe_no_notify"
 env = env(context={**env.context, "active_test": False, **dict.fromkeys(quiet.split(), True)})
@@ -69,6 +74,25 @@ def fsm_tasks():
     return projects, [t for t in tasks if t["id"] not in done]
 
 
+def give_rights():
+    """Who was field service manager or user in Enterprise is that here too."""
+    had = {}
+    for row in kept.rows("res_groups_users_rel", order="uid"):
+        had.setdefault(row.get("group_name"), set()).add(row["uid"])
+    new = False
+    for theirs, ours in RIGHTS.items():
+        group = env.ref(ours)
+        users = env["res.users"].browse(sorted(kept.alive("res.users", had.get(theirs, ()))))
+        users = users.filtered(lambda u, g=group: not u.share and g not in u.all_group_ids)
+        group.write({"user_ids": [(4, u.id) for u in users]})
+        env.flush_all()
+        new = new or bool(users)
+    if new:
+        kept.note("Field Service administrators are Manager now, users are User: they open and "
+                  "change every work order. To make and plan new ones a user needs the access "
+                  "right Dispatcher, in Settings, Users.")  # fmt: skip
+
+
 def make_teams(projects):
     """One team per project. The installed team takes the first project, when it is unused."""
     Team, out = env["fsm.team"], {}
@@ -76,11 +100,15 @@ def make_teams(projects):
     if not spare or spare.order_ids:
         spare = Team
     for project in projects:
-        team = Team.search([("name", "=", project.name)], limit=1)
-        if not team and spare:
+        company = project.company_id or env.company
+        name = project.name
+        if Team.search_count([("name", "=", name), ("company_id", "!=", company.id)]):
+            name = f"{name} ({company.name})"  # a team's name is unique over all companies
+        team = Team.search([("name", "=", name), ("company_id", "=", company.id)], limit=1)
+        if not team and spare and spare.company_id == company:
             team, spare = spare, Team
-            team.name = project.name
-        team = team or Team.create({"name": project.name})
+            team.name = name
+        team = team or Team.create({"name": name, "company_id": company.id})
         if "project_id" in Team._fields and not team.project_id:
             team.project_id = project
         out[project.id] = team.id
@@ -89,11 +117,12 @@ def make_teams(projects):
 
 def make_locations(tasks):
     """{contact: location}. A contact stays the type it was (OCA makes it a Location)."""
-    partners = env["res.partner"].browse(sorted({t["partner_id"] for t in tasks} - {None}))
-    company = env.company.partner_id
-    if any(not t["partner_id"] for t in tasks):
-        kept.note("Jobs without a customer are at your own company's address.")
-        partners |= company
+    for task in tasks:
+        if not task["partner_id"]:
+            company = env["res.company"].browse(task.get("company_id") or env.company.id)
+            task["partner_id"] = company.partner_id.id
+            kept.note("Jobs without a customer are at your own company's address.")
+    partners = env["res.partner"].browse(sorted({t["partner_id"] for t in tasks}))
     types = {p.id: p.type for p in partners}
     known = {r.partner_id.id: r.id for r in env["fsm.location"].search([])}
     missing = partners.filtered(lambda p: p.id not in known)
@@ -111,7 +140,6 @@ def make_locations(tasks):
             "UPDATE res_partner p SET type = v.b FROM (VALUES %s) v(a, b) WHERE p.id = v.a", rows
         )
     env.invalidate_all()
-    known[None] = known.get(company.id)
     return known
 
 
@@ -134,13 +162,15 @@ def make_workers(tasks):
     out = {}
     for task, _user, partner in rows:
         out.setdefault(task, []).append(known[partner])
-    users = env["res.users"].browse({u for _t, u, _p in rows})
-    group = env.ref("pan_field_service.group_technician")
-    users = users.filtered(lambda u: u.active and not u.share and group not in u.all_group_ids)
-    group.write({"user_ids": [(4, u.id) for u in users]})
-    if rows:
-        kept.note("Assignees of a job got the access right Technician. Give the planners theirs "
-                  "in Settings, Users.")  # fmt: skip
+    new = False
+    for user in env["res.users"].browse(sorted({u for _t, u, _p in rows})):
+        if user.active and not user.share:
+            before = user.all_group_ids
+            env["fsm.person"]._pan_grant_technician(user)  # nothing for who is User or Manager
+            new = new or user.all_group_ids != before
+    if new:
+        kept.note("Assignees of a job without field service rights got the access right "
+                  "Technician: they see their own work orders.")  # fmt: skip
     return out
 
 
@@ -269,6 +299,9 @@ def make_orders(tasks, extra, teams):
         return values
 
     tasks = sorted(tasks, key=lambda t: (t["create_date"], t["id"]))  # numbers in that order
+    # OCA refuses a plan with a day off of anybody in it. These plans are made already.
+    strict = env["res.company"].search([("fsm_order_allow_schedule_on_leave", "=", False)])
+    strict.fsm_order_allow_schedule_on_leave = True
     for at in range(0, len(tasks), 500):
         some = tasks[at : at + 500]
         made = Order.create([order(t) for t in some])
@@ -286,6 +319,7 @@ def make_orders(tasks, extra, teams):
         )  # fmt: skip
         out.update(zip([t["id"] for t in some], made.ids, strict=True))
         env.invalidate_all()
+    strict.fsm_order_allow_schedule_on_leave = False
     return out
 
 
@@ -299,7 +333,19 @@ def link_hours(orders):
         env.invalidate_all()
 
 
+def running_timers(orders):
+    """The clock that ran while the backup was made: its time is on no timesheet yet."""
+    timers = [r for r in kept.rows("timer_timer") if r.get("timer_start")]
+    n = sum(r.get("res_model") == "project.task" and r.get("res_id") in orders for r in timers)
+    if n:
+        kept.note(f"{n} timers were running on a job. That time is not carried: ask "
+                  "the technicians for it.")  # fmt: skip
+
+
 def main():
+    give_rights()
+    if "project.project" not in env:
+        return
     if kept.rows("project_task") and "is_fsm" not in kept.columns("project_project"):
         kept.note("The backup does not say which projects are field service: no work orders made.")
         return
@@ -309,6 +355,7 @@ def main():
     extra = {r["id"]: r for r in kept.rows("project_task")}
     orders = make_orders(tasks, extra, make_teams(projects))
     link_hours(orders)
+    running_timers(orders)
     kept.note(f"{len(orders)} field service tasks each have a work order now. The task keeps its "
               "messages, files, hours and sales order.")  # fmt: skip
     kept.note("Products that make a task in a field service project when sold still do that.")

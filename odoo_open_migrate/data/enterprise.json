@@ -338,7 +338,8 @@
       "app": "Field Service",
       "verdict": "replaced",
       "install": [
-        "pan_field_service"
+        "pan_field_service",
+        "fieldservice_project"
       ],
       "repos": ["https://github.com/pantalytics/odoo-open-field-service", "https://github.com/OCA/field-service"],
       "note": "Open Field Service takes over, with your jobs and their planning."
