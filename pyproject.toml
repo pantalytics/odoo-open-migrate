@@ -48,4 +48,4 @@ markers = ["docker: runs Odoo in Docker for real (needs OOM_DOCKER=1 and a Docke
 "odoo_open_migrate/community/settle.py" = ["F821"]
 "odoo_open_migrate/community/strip_records.py" = ["F821"]
 "odoo_open_migrate/community/loads/*.py" = ["F821"]
-"tests/fixtures/**.py" = ["F821", "F401", "B018", "E501"]
+"tests/fixtures/**.py" = ["F821", "F401", "B018", "E501", "RUF012"]
