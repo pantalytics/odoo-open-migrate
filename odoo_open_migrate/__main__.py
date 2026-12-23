@@ -147,6 +147,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         except RunError as exc:
             print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
             return 2
+        if warning := runner.network_warning():
+            print(warning, file=sys.stderr)
         has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
         agent = None if args.no_ai or not has_key else Agent(cap_eur=conf.ai_cap_eur)
     if agent is None:

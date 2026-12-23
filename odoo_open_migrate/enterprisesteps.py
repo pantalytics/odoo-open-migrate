@@ -14,13 +14,13 @@ import shutil
 from pathlib import Path
 
 from . import backup as backup_mod
-from . import backup_dump
+from . import backup_dump, editedviews
 from .backup_dump import STUDIO
 from .community import plan as plan_mod
 from .community import steps
 from .job import FINISHED, App, Job, PipelineError, is_file
 from .modules import community_modules
-from .runner import HopResult
+from .runner import HopResult, RunError
 from .sources import MANIFEST, code_dir, read_manifest
 
 NEEDS = (
@@ -96,6 +96,22 @@ class EnterpriseSteps:
             *(job_dir, job.target, plan.install, plan.repos, plan.loads, *fixes, addons),
             update=not steps.versions(job.hops),
         )
+
+    def _edited_views(self, job: Job) -> dict | None:
+        """`report.community` of a Community backup that went through a version hop: the views
+        whose change by hand is gone (editedviews.py). `views_unknown` when nobody could look."""
+        if job.edition == backup_mod.ENTERPRISE or steps.SAME_VERSION in job.hops:
+            return None
+        job_dir = self.job_dir(job.id)
+        out = job_dir / "left_behind.zip"
+        out.unlink(missing_ok=True)
+        try:
+            views = editedviews.lost(self.runner, job_dir)
+            if views:
+                editedviews.pack(self.runner, job_dir, views, out)
+        except RunError as exc:
+            return {"views": [], "left_behind": None, "views_unknown": exc.reason}
+        return {"views": views, "left_behind": {"size": out.stat().st_size} if views else None}
 
     def _community_done(self, job: Job) -> None:
         """What the open apps step says of itself, onto the report. Under the lock."""

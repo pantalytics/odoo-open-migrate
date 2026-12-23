@@ -187,3 +187,5 @@ class UploadSteps:
         except RunError as exc:
             raise PipelineError(exc.reason, exc.detail, 503) from None
         shutil.rmtree(self.job_dir(job_id))
+        self.store.forget(job_id)
+        self.store.flush()  # there is room now

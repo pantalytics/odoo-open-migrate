@@ -87,8 +87,8 @@ One of Odoo's that somebody edited in the view editor:
 | 19 | Written back after the update. A part that points to Enterprise goes, and the view is reported |
 | 16 to 18 | Not kept: the new version has another view. The edited text is in the zip, and the view is reported |
 
-A Community backup of 16 to 18 loses such an edit on its hops too, and has no zip: nothing reports
-that yet. An edit that did not go through Odoo's own `write` (a module or SQL that wrote the text as
+A Community backup of 16 to 18 loses such an edit on its hops too; it is reported and in the zip the
+same way (`editedviews.py`, [spike](spikes/edited_views.md)). An edit that did not go through Odoo's own `write` (a module or SQL that wrote the text as
 the system user) is not marked in the database and is not found.
 
 ## Checked

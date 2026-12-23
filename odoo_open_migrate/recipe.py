@@ -199,8 +199,11 @@ class Recipe:
     def save(self, path: Path) -> None:
         """In one go: a status request that reads meanwhile sees the old recipe or the new."""
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=1))
+        tmp.write_text(self.dumps())
         tmp.replace(path)
+
+    def dumps(self) -> str:
+        return json.dumps(self.to_dict(), indent=1)
 
     @classmethod
     def load(cls, path: Path) -> "Recipe":

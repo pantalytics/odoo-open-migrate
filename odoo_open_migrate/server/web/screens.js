@@ -229,6 +229,19 @@ function remarksFold(j) {
     h("ul", { class: "rows" }, remarks.map((r) => h("li", {}, h("span", { class: "what" }, h("span", {}, sentence(r)))))));
 }
 
+// Odoo's own views somebody changed by hand: the new version has its own text for them.
+function viewsFold(j) {
+  const said = j.report.community || {};
+  const views = said.views || [];
+  if (said.views_unknown) return fold("views", "Changed views not compared",
+    h("p", {}, "We could not look which changes to Odoo's own views are lost."));
+  if (!views.length) return null;
+  return fold("views", plural(views.length, "changed view is not as it was", "changed views are not as they were"),
+    [h("p", {}, "The text of each as it was is in the other data."),
+      h("ul", { class: "rows" }, views.map((v) => h("li", {}, h("span", { class: "what" },
+        h("b", {}, v.app ? `${v.app}: ${v.name}` : v.name), h("span", {}, sentence(v.what))))))]);
+}
+
 function screenApps(j) {
   const apps = otherApps(j);
   const left = apps.filter((a) => a.state === "needs_code").length;
@@ -435,6 +448,7 @@ function screenDone(j) {
     attentionFold(j),
     communityFold(j),
     remarksFold(j),
+    viewsFold(j),
     rows.length ? fold("report", checks.length ? checksTitle(checks) : plural(leftOut.length, "app left out", "apps left out"), h("ul", { class: "rows" }, rows)) : null,
     fold("restore", "How to restore it", h("ul", { class: "restore" },
       h("li", {}, h("b", {}, "Odoo database manager: "), "Restore, and pick this zip."),

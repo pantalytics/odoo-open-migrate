@@ -258,7 +258,8 @@ that does not fit (`bad_request`, also a multipart body that is broken, has
 a part header past 8 headers or 4096 bytes, or broke off before its
 closing delimiter: no job is left; `bad_json`, `no_file`, `empty_file` (a
 0-byte upload), `one_source`, `target_unsupported`,
-`edition_change_not_yet`, `not_read_only`, `query_failed`, `bad_db`, the
+`edition_change_not_yet`, `not_read_only`, `query_failed`, `query_too_big` (an
+answer over 1 MiB before it is cut), `bad_db`, the
 refusals above, and a code source's own refusal), 413 `too_big` (a backup
 over 10 GiB through any door, refused as soon as the `Content-Length` or
 the bytes so far say so; an app's zip over 200 MB; `data_base64` over 64
@@ -546,8 +547,9 @@ the open apps, or has to be set or switched on by hand), `python` (pinned packag
 `selections`, `files`, `links`, `files_missing`, `messages`, `ratings`,
 `notes` and `left_behind` (`{"size"}`).
 
-- `views`: `[{"id", "model", "what"}]`, the views that are not as they were,
-  each with its whole old text in the zip. `what` is one of `adjusted` (a part
+- `views`: `[{"id", "model", "what", "app", "name"}]`, the views that are not
+  as they were, each with its whole old text in the zip (`app`: whose view it
+  is, empty for the customer's own). `what` is one of `adjusted` (a part
   that no longer fits is out), `switched off`, `went with Enterprise`, `put
   back to the standard view` (a view of Odoo that somebody edited by hand; the
   version hops wrote the new version's over it) and `not in the new Odoo`.
@@ -570,6 +572,16 @@ target with `"edition": "enterprise"` with `422 edition_change_not_yet`.
 fetched (a retry can help); `open_app_missing`: it has no pin, or the module
 is not in it. `left_behind_refused`: what the last step left as its zip is
 not one regular file, or over 100 GiB; it is never copied or served then.
+
+**Changed views of a Community backup.** A version hop writes the new version's
+text over Odoo's own views, also over one that somebody changed by hand. After
+a job with a version hop `report.community` is `{"views", "left_behind"}`:
+`views` as above, with `what` `put back to the standard view`, `may have been
+changed by hand, is the standard view now` (Odoo's own mark is not on it, and a
+person wrote it last) or `not in the new Odoo`, and `left-behind` is the zip with the old text of each (`null` and
+`404` when there is none). `views_unknown` (a reason) is there when the
+comparison itself could not run. Nothing is put back: the change was made on
+another version's view (docs/spikes/edited_views.md).
 
 **Test copy or go live.** A run ends with the finished database twice, and the
 person chooses at the end, as often as wanted, without another run:
@@ -825,6 +837,13 @@ that one and has them off ("Test copy or go live").
 
 ## Contract changes
 
+- 2026-12-23, limits: a query whose answer is over 1 MiB is `query_too_big`
+  (it was held whole). A job's network has no address of the host on it where
+  Docker is 28 or newer. No platform change follows; the worker image of the
+  platform needs Docker 28 for the second. On a full disk a job ends `failed`
+  with `no_disk` and never stays `running`; a call whose change cannot be saved
+  is `507 no_disk`, and works again once there is room.
+
 - 2026-12-23, what a fix does: a fix has `effect` and `runs`, and
   `hidden_text` refuses one with characters nobody sees. *Platform change that
   follows.* Where the platform shows a proposal, show `effect` and `runs`
@@ -855,6 +874,13 @@ that one and has them off ("Test copy or go live").
   `false`). *Platform change that follows.* A screen or a text there that
   offers a retry on `failed` only offers it on `retryable`, whatever the
   state.
+
+- 2026-12-23, views changed by hand: a Community job with a version hop has
+  `report.community` with `views` and `left_behind`, and serves
+  `left-behind`; the handover's `left_behind` can be there without
+  `enterprise`. Every view has `app` and `name`. *Platform change that
+  follows.* A screen there that takes `report.community` or `left_behind` for
+  "this was Enterprise" reads `edition` instead.
 
 - 2026-12-23, Odoo's own themes: an app has the new `kind` `theme` with
   `state` `found`; it was `other` with `needs_code`, and Odoo's own code for it

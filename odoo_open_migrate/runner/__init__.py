@@ -82,9 +82,11 @@ class Runner(Protocol):
         """What the open apps step installed and what did not come along."""
 
     def query(
-        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
-    ) -> list[dict]:
-        """Read-only SQL on `ref` or `work`, at most `limit` rows, within `timeout_ms`.
+        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000,
+        max_bytes: int = 32 << 20,
+    ) -> list[dict]:  # fmt: skip
+        """Read-only SQL on `ref` or `work`, at most `limit` rows, within `timeout_ms`, its
+        answer at most `max_bytes` (`query_too_big`).
 
         The 60 s default is for the agent and the MCP; the quality checks pass
         their own. Past it: RunError `query_timeout`."""

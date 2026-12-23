@@ -77,11 +77,13 @@ class Packing:
         self.reactivate(job_dir)
         was = self._same_flag(job_dir)
         starts = self._on(job_dir, "work", ON)
-        self.copy_db(job_dir, "work", TEST, reason="pack_failed")
-        self._neutralize(job_dir, version, addons)
-        self._zip(job_dir, live_zip, version, "work", copy_to=test_zip)
-        self._zip(job_dir, test_zip, version, TEST, front=False)
-        self._drop(job_dir, TEST)
+        try:
+            self.copy_db(job_dir, "work", TEST, reason="pack_failed")
+            self._neutralize(job_dir, version, addons)
+            self._zip(job_dir, live_zip, version, "work", copy_to=test_zip)
+            self._zip(job_dir, test_zip, version, TEST, front=False)
+        finally:  # also when it broke off: on a full disk a retry needs the room
+            self._drop(job_dir, TEST)
         return {"starts": starts, "was_test_copy": was}
 
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:

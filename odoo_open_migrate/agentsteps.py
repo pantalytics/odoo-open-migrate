@@ -137,15 +137,15 @@ class AgentSteps:
         with self.lock(job_id):
             job = self._keep(job_id, seen, chat_from, cost_from, calls_from)
             if self._mark(job) != mark:  # the job moved on: this answer is for another failure
-                self.store.save(job)
+                self.store.settle(job)
                 return
             if fix is not None:
                 try:
                     self._add_agent_fix(job, fix)
-                except BadFix as exc:
+                except (BadFix, PipelineError) as exc:  # the second: no room to save it
                     outcome |= {"reason": exc.reason, "detail": exc.detail}
             self._agent_state(job, **outcome)
-            self.store.save(job)
+            self.store.settle(job)
 
     def chat(self, job_id: str, text: str) -> str:
         """The person asks the agent; a change they ask for comes back as a proposal.
@@ -175,7 +175,7 @@ class AgentSteps:
             with self.lock(job_id):
                 job = self._keep(job_id, seen, len(seen.chat), cost_from, calls_from)
                 self._settle(job)
-                self.store.save(job)
+                self.store.settle(job)
             if not hasattr(exc, "reason"):
                 raise
             raise PipelineError(exc.reason, getattr(exc, "detail", str(exc))) from None
@@ -185,16 +185,16 @@ class AgentSteps:
             self._settle(job)
             if fix is not None:
                 if job.state != "needs_fix" or job.hop != seen.hop:
-                    self.store.save(job)
+                    self.store.settle(job)
                     raise PipelineError(
                         "wrong_state", f"the job is {job.state}; a fix waits for a failed hop"
                     )
                 try:
                     self._add_agent_fix(job, fix)
                 except BadFix as exc:
-                    self.store.save(job)
+                    self.store.settle(job)
                     raise PipelineError(exc.reason, exc.detail, 422) from None
-            self.store.save(job)
+            self.store.settle(job)
         return answer
 
     @staticmethod

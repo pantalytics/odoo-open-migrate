@@ -95,6 +95,7 @@ write down what ran and what came out, on demo data.
 | `tests/integration/test_docker_damage.py`, `damages.py`, `tests/fixtures/filled/` | A customer's records on forty apps, and every way to damage them a check must see |
 | `odoo_open_migrate/compare_stock.py`, `compare_files.py`, `compare_sql.py` | Quality check 4: stock quantities, the value of the moves and the cost prices; check 5: attachments; the SQL they share |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
+| `odoo_open_migrate/editedviews.py` | Odoo's own views a person changed by hand that a Community backup's hops wrote back: named in the report, their old text in `left_behind.zip` (docs/spikes/edited_views.md) |
 | `odoo_open_migrate/enterprisesteps.py` | The pipeline's part for an Enterprise backup: what is Enterprise, the two extra steps, `left_behind.zip` |
 | `odoo_open_migrate/community/` | Those steps: `strip.sql` and `strip_records.py` take Enterprise off, `coverage.py` with `data/enterprise.json` says which open app takes over, `plan.py` and `code.py` what is installed from which pinned commit (`repos.json`), `kept.py` and `loads/` put the data in (`needs.json`: what each load uses of an open app, checked by `kept.needs`), `settle.py` exports the rest |
 | `odoo_open_migrate/runner/community.py` | The same steps in Docker, and `same_version`: the one step of a Community backup on the target already (docs/spikes/same_version.md) |
@@ -106,6 +107,7 @@ write down what ran and what came out, on demo data.
 | `docs/screens/` | Screenshots of every screen state at 1440 and 390 wide |
 | `odoo_open_migrate/runner/` | Where hops run: Docker (`docker.py`) or pretend (`fake.py`) |
 | `odoo_open_migrate/runner/dumpguard.py`, `isolation.py` | The backup is untrusted: dump.sql filtered into psql's restricted mode as a non-superuser owner; job containers' capabilities, runtime (`OOM_JOB_RUNTIME`) and log cap (docs/spikes/restore_isolation.md) |
+| `odoo_open_migrate/runner/hostchecks.py` | What the host's Docker can do: the daemon, the runtime, the mounts, and a job network the host is not on (Docker 28) with the warning where it cannot |
 | `docs/spikes/` | Measured answers to questions the design depends on, each with what ran |
 
 ## Checks
@@ -118,7 +120,15 @@ python -m odoo_open_migrate check <backup.zip> [--json]
 python -m odoo_open_migrate serve --fake   # the screens on http://127.0.0.1:8070, no Docker
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same on Python 3.12.
+CI (`.github/workflows/ci.yml`) runs the same on Python 3.12, and the Docker tests that need
+PostgreSQL only. The ones with a real Odoo (`tests/integration/test_docker_*.py`, together over an
+hour) run by hand before a release, on a machine with Docker 28 and 8 GB of memory, one file at a
+time. `OOM_STUB_SERIES` (`16.0` to `19.0`) is the version the Enterprise ones start from:
+
+```bash
+OOM_DOCKER=1 pytest -q -m docker tests/integration --ignore-glob='*/test_docker_*.py'   # as CI
+for t in tests/integration/test_docker_*.py; do OOM_DOCKER=1 pytest -q -m docker "$t"; done
+```
 
 ## Rules
 

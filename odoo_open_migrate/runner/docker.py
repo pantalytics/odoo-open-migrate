@@ -53,7 +53,17 @@ from pathlib import Path
 
 from .. import backup, deviations, hops
 from ..recipe import Fix
-from . import HopResult, RunError, dumpguard, fixes, logtail, ownscripts, readonly, streams
+from . import (
+    HopResult,
+    RunError,
+    dumpguard,
+    fixes,
+    isolation,
+    logtail,
+    ownscripts,
+    readonly,
+    streams,
+)
 from .community import CommunitySteps
 from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
 from .packing import ACTIVE_BEFORE, DUMP_TIMEOUT, Packing  # noqa: F401
@@ -187,7 +197,10 @@ class DockerRunner(CommunitySteps, ScreenSteps, Packing, DockerBase):
         sql: str,
         limit: int = 50,
         timeout_ms: int = QUERY_TIMEOUT_MS,
+        max_bytes: int = isolation.QUERY_BYTES,
     ) -> list[dict]:
+        """The rows of one read-only statement; an answer over `max_bytes` is
+        `query_too_big` and never held here."""
         statement = readonly.check(sql)
         if db not in ("ref", "work"):
             raise RunError("no_such_db", "only ref and work can be queried")
@@ -206,6 +219,7 @@ class DockerRunner(CommunitySteps, ScreenSteps, Packing, DockerBase):
                 user="postgres",
                 timeout=ms / 1000 + 60,
                 check=False,
+                read_cap=max_bytes,
             )
         except DockerTimeout:
             raise RunError("query_timeout", f"the query ran longer than {ms} ms") from None

@@ -332,7 +332,8 @@ def test_a_run_past_eight_hours_stops_with_too_long(make):
 
 def test_query_uses_the_shared_rule_caps_rows_and_cells_and_waits_for_the_run(make):
     class Rows(Runner):
-        def query(self, job_dir, db, sql, limit=50):
+        def query(self, job_dir, db, sql, limit=50, max_bytes=0):
+            assert max_bytes == 1 << 20  # what is asked from outside, not a check of ours
             self.calls.append(("query", db, sql, limit))
             return [{"id": i, "note": "x" * 500} for i in range(50)]
 
@@ -354,7 +355,7 @@ def test_query_uses_the_shared_rule_caps_rows_and_cells_and_waits_for_the_run(ma
 
 def test_a_failing_query_is_a_named_refusal(make):
     class Fails(Runner):
-        def query(self, job_dir, db, sql, limit=50):
+        def query(self, job_dir, db, sql, limit=50, max_bytes=0):
             raise RunError("query_failed", "relation x does not exist")
 
     p = make(Fails())

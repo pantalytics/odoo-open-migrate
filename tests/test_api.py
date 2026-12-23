@@ -178,7 +178,7 @@ def test_a_person_has_at_most_three_open_jobs(client, pipeline):
     r = client.post("/api/jobs", files=files)
     assert (r.status_code, r.json()["reason"]) == (409, "too_many_jobs")
     assert "Remove one" in r.json()["detail"]
-    assert len(list(pipeline.store.root.iterdir())) == 3
+    assert len([p for p in pipeline.store.root.iterdir() if p.is_dir()]) == 3
     job = pipeline.store.get(ids[0])
     job.state = "failed"  # a failed or done job does not count
     pipeline.store.save(job)

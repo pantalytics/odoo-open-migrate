@@ -45,6 +45,7 @@ from .uploadsteps import (  # noqa: F401 (MAX_BACKUP_BYTES and too_big for the d
 )
 
 MAX_LOG_LINES = 2000
+ASKED_BYTES = 1 << 20  # the answer of a query the AI or a person asks, before it is cut
 RESTARTED = "The worker restarted during the run. Start again."
 
 
@@ -96,7 +97,7 @@ class Pipeline(
                     reason="worker_restarted",
                     detail="The worker restarted while the AI was looking. Ask it again.",
                 )
-            self.store.save(job)
+            self.store.settle(job)
         self._sweep()
         self._resume_checks()
 
@@ -414,7 +415,9 @@ class Pipeline(
             raise PipelineError("wrong_state", "the upgrade is running; ask again once it stops")
         try:
             statement = readonly.check(sql)
-            rows = self.runner.query(self.job_dir(job_id), db, statement, MAX_ROWS)
+            rows = self.runner.query(
+                self.job_dir(job_id), db, statement, MAX_ROWS, max_bytes=ASKED_BYTES
+            )
         except RunError as exc:
             raise PipelineError(exc.reason, exc.detail, 422) from None
         return capped(rows)
