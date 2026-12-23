@@ -93,6 +93,11 @@ class Runner(Protocol):
         The 60 s default is for the agent and the MCP; the quality checks pass
         their own. Past it: RunError `query_timeout`."""
 
+    def screens(self, job_dir: Path, target: str, addons: list[Path], gone: dict) -> dict:
+        """Open everything in `work` with the target's Odoo; what does not open, or names a
+        field that is gone (`gone`: model to fields). A view of the customer's own that does
+        not fit is adjusted or switched off. RunError `query_failed` when it cannot look."""
+
     def reactivate(self, job_dir: Path) -> dict[str, int]:
         """Switch back on in `work` the crons and mail servers that were on in the backup
         (the restore switched them off); how many per table. A production run, before pack."""

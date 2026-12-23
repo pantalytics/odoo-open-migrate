@@ -30,7 +30,7 @@ odoo-open-migrate = "odoo_open_migrate.__main__:main"
 include = ["odoo_open_migrate*"]
 
 [tool.setuptools.package-data]
-odoo_open_migrate = ["data/*.json", "community/*.sql", "community/*.json", "deviations/*.sql", "openupgrade_20/scripts/**/*", "server/web/*", "server/web/fonts/*"]
+odoo_open_migrate = ["data/*.json", "community/*.sql", "community/*.json", "deviations/*.sql", "keep/oom_keep/*.py", "screens/*.py", "openupgrade_20/scripts/**/*", "server/web/*", "server/web/fonts/*"]
 
 [tool.ruff]
 line-length = 100
@@ -48,4 +48,7 @@ markers = ["docker: runs Odoo in Docker for real (needs OOM_DOCKER=1 and a Docke
 "odoo_open_migrate/community/settle.py" = ["F821"]
 "odoo_open_migrate/community/strip_records.py" = ["F821"]
 "odoo_open_migrate/community/loads/*.py" = ["F821"]
-"tests/fixtures/**.py" = ["F821", "F401", "B018", "E501", "RUF012"]
+"odoo_open_migrate/keep/oom_keep/__manifest__.py" = ["B018"]
+"odoo_open_migrate/screens/*.py" = ["F821", "F401"]
+"tests/fixtures/**.py" = ["F821", "F401", "B018", "E501", "RUF012", "E70", "E741", "SIM", "B023", "I001", "B904", "UP"]
+"tests/integration/damages.py" = ["E501"]

@@ -23,6 +23,7 @@ from ..community import plan as plan_mod
 from ..recipe import Fix, module_name
 from . import HopResult, RunError, fixes, logtail, streams
 from .dockerbase import CORE_ADDONS, DATA
+from .screens import FORGET_KEEP, KEEP_AT, KEEP_MOUNT, LOADED_WITH
 
 HERE = Path(community.__file__).parent
 LEFT_BEHIND = "left_behind.zip"  # in the job folder: what did not come along
@@ -30,6 +31,7 @@ IN_VOLUME = "oom_left_behind.zip"  # the same, where settle.py writes it
 SETTLED = "settled.json"
 FETCH_FAILED = "open_app_fetch_failed"  # GitHub or PyPI did not answer: a retry can help
 LEFT_BEHIND_REFUSED = "left_behind_refused"  # not one regular file, or too large
+KEEP_LOAD = ("--load=base,web,oom_keep",)
 PIP_TIMEOUT = 900
 COPY_TIMEOUT = 2 * 3600
 _LOAD = re.compile(r"^OOM load (\{.*\})$", re.M)
@@ -132,17 +134,21 @@ class CommunitySteps:
         (job_dir / SETTLED).unlink(missing_ok=True)
         (job_dir / LEFT_BEHIND).unlink(missing_ok=True)
         paths = [*addons, *([folder] if modules else [])]
+        with_code = {"addons": [str(p) for p in paths], "mounts": list(mounts)}
+        (job_dir / LOADED_WITH).write_text(json.dumps(with_code))
         given = [module_name(p.name) for p in addons]
         # --init on a module that is there already would write its data over the customer's.
         new = [m for m in install if self._state(job_dir, m) != "installed"]
         todo = self._fixes(job_dir, fixes_pre, image, paths, "pre")
         args = [*self.db_args(job_dir), "--stop-after-init", "--no-http"]
-        args += [f"--addons-path={_paths(paths)}", "--log-level=info"]
+        args += [f"--addons-path={_paths(paths, KEEP_AT)}", *KEEP_LOAD, "--log-level=info"]
         args += [f"--init={','.join(new)}"] if new else []
         args += ["--update=all"] if update else []
         args += fixes.NEUTRALIZE_ARGS
         if new or update:
-            todo.append(("install the open apps", self._odoo(job_dir, image, args, mounts, paths)))
+            kept = (*mounts, *KEEP_MOUNT)
+            todo.append(("install the open apps", self._odoo(job_dir, image, args, kept, paths)))
+            todo.append(("forget our own module", self._own(job_dir, FORGET_KEEP)))
             todo.append(("every app is installed", self._all_in(job_dir, [*install, *given])))
         for name in loads:
             text = plan_mod.load_script(name)
@@ -174,14 +180,16 @@ class CommunitySteps:
         self.changed(job_dir)
         given = [module_name(p.name) for p in addons]
         args = [*self.db_args(job_dir), "--stop-after-init", "--no-http"]
-        args += [f"--addons-path={_paths(addons)}", "--log-level=info", *fixes.NEUTRALIZE_ARGS]
+        args += [f"--addons-path={_paths(addons, KEEP_AT)}", *KEEP_LOAD, "--log-level=info"]
+        args += fixes.NEUTRALIZE_ARGS
         args += [f"--update={','.join(given)}"] if given else []
         # An app left out goes without the new code of the others: that has fields the database
         # has no column for until its app is updated below.
         todo = self._fixes(job_dir, fixes_pre, image, [], "pre")
         todo += [
             ("every app has its code", self._all_coded(job_dir, image, given)),
-            ("load the database", self._odoo(job_dir, image, args, (), addons)),
+            ("load the database", self._odoo(job_dir, image, args, KEEP_MOUNT, addons)),
+            ("forget our own module", self._own(job_dir, FORGET_KEEP)),
             ("every app is installed", self._all_in(job_dir, given)),
         ]
         todo += self._fixes(job_dir, fixes_post, image, addons, "post")
@@ -309,5 +317,5 @@ class CommunitySteps:
         (job_dir / SETTLED).write_text(json.dumps(data, indent=1))
 
 
-def _paths(addons: list[Path]) -> str:
-    return ",".join([CORE_ADDONS, *(f"/mnt/addons/{i}" for i in range(len(addons)))])
+def _paths(addons: list[Path], *more: str) -> str:
+    return ",".join([CORE_ADDONS, *more, *(f"/mnt/addons/{i}" for i in range(len(addons)))])

@@ -41,11 +41,12 @@ import logging
 import re
 from pathlib import Path
 
-from . import compare_files, compare_stock
+from . import compare_custom, compare_files, compare_links, compare_stock, compare_users
 from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
 from .compare_enterprise import one_sided
 from .compare_records import explain
 from .compare_sql import check, few, owned, parent_owned
+from .compare_values import Values
 from .recipe import Recipe
 from .runner import RunError, logtail
 
@@ -62,14 +63,26 @@ _MODEL = re.compile(r"^[a-z0-9_.]+$")
 
 
 class Compare:
-    def __init__(self, runner, job_dir: Path, enterprise: list[str] | None = None):
+    def __init__(
+        self,
+        runner,
+        job_dir: Path,
+        enterprise: list[str] | None = None,
+        hops: list[str] | None = None,
+        target: str = "19.0",
+        addons: list[Path] | None = None,
+    ):
         self.runner, self.job_dir = runner, Path(job_dir)
+        self.hops, self.target, self.addons = hops or [], target, addons or []
+        self.gone_fields: dict[str, list[str]] = {}  # model to what the target has not
         self.enterprise = set(enterprise or [])  # Enterprise's modules the job took off
+        self._seen: dict | None = None
         self._one_side: dict[str, set[str]] = {}
         self._tables: dict[str, set[str]] = {}
         self._attached: dict[str, dict[str, str]] = {}
         self._models: dict[str, set[str]] = {}
         self._rows: dict[str, dict[str, float]] = {}
+        self.ids: dict[str, dict[str, str]] = {"ref": {}, "work": {}}  # one number for all ids
 
     def q(self, db: str, sql: str, limit: int = BIG) -> list[dict]:
         return self.runner.query(self.job_dir, db, sql, limit, timeout_ms=CHECK_TIMEOUT_MS)
@@ -165,7 +178,8 @@ class Compare:
 
         def part(m: str) -> str:
             table, where = m.replace(".", "_"), self.customers(db, m)
-            return f"SELECT '{m}' AS model, count(*) AS n FROM \"{table}\" t WHERE {where}"
+            ids = "bit_xor(hashtextextended('', t.id))::text AS h"
+            return f"SELECT '{m}' AS model, count(*) AS n, {ids} FROM \"{table}\" t WHERE {where}"
 
         big = [m for m in models if self.big(db, m.replace(".", "_"))]
         small = [m for m in models if m not in big]
@@ -173,6 +187,7 @@ class Compare:
         for group in groups:
             rows = self.q(db, " UNION ALL ".join(part(m) for m in group))
             out.update({r["model"]: r["n"] for r in rows})
+            self.ids[db].update({r["model"]: r.get("h") for r in rows})
         return out
 
     def added(self, model: str) -> int:
@@ -197,7 +212,7 @@ class Compare:
                 into.setdefault(dest, []).append(m)
         bad, explained = [], []
         for m in sorted(ref & work):
-            if a[m] == b[m]:
+            if a[m] == b[m] and self.ids["ref"][m] == self.ids["work"][m]:
                 continue
             line = f"{m} {a[m]} to {b[m]}"
             sources = into.get(m, [])
@@ -207,7 +222,7 @@ class Compare:
                 explained.append(f"{line} (added by OpenUpgrade)")
             elif m == "ir.ui.view" and 0 < a[m] - b[m] <= self.views_gone():
                 explained.append(f"{line} (built on Enterprise's own, kept in the export)")
-            elif why := explain(self, m, a[m], b[m]):
+            elif why := explain(self, m):
                 explained.append(f"{line} ({why})")
             else:
                 bad.append(line)
@@ -285,55 +300,7 @@ class Compare:
     # -- 6 --------------------------------------------------------------------------
 
     def users(self) -> dict:
-        """Users, their companies and their groups. A user a module owns that was not active
-        (the template users, like base.default_user that 19.0 drops) may go; no other."""
-        users = f"SELECT id, login, active, {owned(repr('res.users'))} AS owned FROM res_users t"
-        a, b = self.keyed("ref", users, ("id",)), self.keyed("work", users, ("id",))
-        problems = []
-        template = {k for k, r in a.items() if k not in b and r["owned"] and not r["active"]}
-        gone = sorted(k[0] for k in a if k not in b and k not in template)
-        changed = sorted(k[0] for k in a if k in b and a[k] != b[k])
-        if gone:
-            problems.append(f"users gone: ids {few(gone)}")
-        if changed:
-            problems.append(f"login or active changed: ids {few(changed)}")
-        skip = {k[0] for k in template}
-        rel = "SELECT user_id, cid FROM res_company_users_rel"
-        ca, cb = (
-            self.keyed("ref", rel, ("user_id", "cid")),
-            self.keyed("work", rel, ("user_id", "cid")),
-        )
-        lost_c = sorted({k[0] for k in ca if k not in cb and k[0] not in skip})
-        if lost_c:
-            problems.append(f"lost a company: user ids {few(lost_c)}")
-        # Effective groups (implied ones included), by xml id: 19.0 stores only the explicit ones.
-        groups = (
-            "WITH RECURSIVE eff(uid, gid) AS (SELECT uid, gid FROM res_groups_users_rel UNION "
-            "SELECT e.uid, i.hid FROM eff e JOIN res_groups_implied_rel i ON i.gid = e.gid) "
-            "SELECT DISTINCT e.uid, d.module || '.' || d.name AS g FROM eff e "
-            "JOIN ir_model_data d ON d.model = 'res.groups' AND d.res_id = e.gid"
-        )
-        ga, gb = self.keyed("ref", groups, ("uid", "g")), self.keyed("work", groups, ("uid", "g"))
-        exists = {
-            r["g"]
-            for r in self.q(
-                "work",
-                "SELECT module || '.' || name AS g FROM ir_model_data WHERE model = 'res.groups'",
-            )
-        }
-        lost = [k for k in ga if k not in gb and k[1] in exists and k[0] not in skip]
-        if lost:
-            names = sorted({k[1] for k in lost})
-            problems.append(f"{len(lost)} group memberships lost, of {few(names, 4)}")
-        dropped = sorted({k[1] for k in ga if k[1] not in exists})
-        detail = f"{len(a)} users, {len(ga)} effective group memberships compared"
-        if problems:
-            detail += "; " + "; ".join(problems)
-        if dropped:
-            detail += f"; {len(dropped)} groups not in the target version: {few(dropped, 4)}"
-        if template:
-            detail += f"; inactive template users dropped by the hop: ids {few(sorted(skip))}"
-        return check(6, "Users, groups and companies", not problems, detail)
+        return compare_users.users(self, self.hops)
 
     # -- 7, 8 ------------------------------------------------------------------------
 
@@ -408,16 +375,42 @@ class Compare:
             detail += f"; {len(self.enterprise)} of Enterprise taken off"
         return check(8, "Apps installed", not (pending or lost), detail)
 
+    # -- 9, 13, 14 -------------------------------------------------------------------
+
+    def values(self) -> dict:
+        return compare_links.every_value(self, Values(self, self.hops))
+
+    def seen(self) -> dict:
+        """What the runner saw when it opened everything in the new Odoo; once."""
+        if self._seen is None:
+            self._seen = self.runner.screens(
+                self.job_dir, self.target, self.addons, self.gone_fields
+            )
+        return self._seen
+
+    def screens(self) -> dict:
+        return compare_custom.screens(self.seen())
+
+    def set_up(self) -> dict:
+        return compare_custom.set_up(self, self.seen())
+
 
 # A query's reason to stop, and what the check then says.
 NOT_FINISHED = {"query_timeout": "check_timeout", "query_failed": "check_failed"}
 
 
 def quality(
-    runner, job_dir: Path, hop_logs: list[Path], enterprise: list[str] | None = None
+    runner,
+    job_dir: Path,
+    hop_logs: list[Path],
+    enterprise: list[str] | None = None,
+    hops: list[str] | None = None,
+    target: str = "19.0",
+    addons: list[Path] | None = None,
 ) -> list[dict]:
-    """Checks 1 to 10 of docs/plan.md section 5, in order."""
-    c = Compare(runner, job_dir, enterprise)
+    """The checks in order. Check 9 is the last that runs: it may adjust a view that does not
+    fit (runner/screens.py), so what the others compare is the result as the hops left it."""
+    c = Compare(runner, job_dir, enterprise, hops, target, addons)
     steps = [
         (1, "Records per model", c.records),
         (2, "Trial balance", c.trial_balance),
@@ -427,6 +420,9 @@ def quality(
         (6, "Users, groups and companies", c.users),
         (7, "Upgrade log", lambda: c.log(hop_logs)),
         (8, "Apps installed", c.modules),
+        (13, "Every value", c.values),
+        (9, "Every screen opens", c.screens),
+        (14, "Automations, filters and templates", c.set_up),
     ]
     out = []
     for n, name, run in steps:
@@ -437,8 +433,4 @@ def quality(
                 raise
             log.warning("check %d not finished: %s", n, exc.reason)
             out.append(check(n, name, None, NOT_FINISHED[exc.reason]))
-    return [
-        *out,
-        check(9, "Every view renders", None, "not run in v1"),
-        check(10, "Smoke flow", None, "not run in v1"),
-    ]
+    return [*out, check(10, "Smoke flow", None, "not run in v1")]

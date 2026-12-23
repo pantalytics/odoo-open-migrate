@@ -1,0 +1,260 @@
+{
+ "16.0 to 17.0": {
+  "columns": {
+   "account_tax": {
+    "description": "invoice_label"
+   },
+   "crm_lead": {
+    "date_action_last": "date_automation_last"
+   },
+   "discuss_channel_res_groups_rel": {
+    "mail_channel_id": "discuss_channel_id"
+   },
+   "hr_attendance": {
+    "check_in_latitude": "in_latitude",
+    "check_in_longitude": "in_longitude",
+    "check_out_latitude": "out_latitude",
+    "check_out_longitude": "out_longitude"
+   },
+   "hr_department_hr_leave_mandatory_day_rel": {
+    "hr_leave_stress_day_id": "hr_leave_mandatory_day_id"
+   },
+   "hr_expense": {
+    "amount_tax": "tax_amount_currency",
+    "amount_tax_company": "tax_amount",
+    "total_amount": "total_amount_currency",
+    "total_amount_company": "total_amount",
+    "unit_amount": "price_unit",
+    "untaxed_amount": "untaxed_amount_currency"
+   },
+   "hr_expense_sheet": {
+    "total_amount_taxes": "total_tax_amount"
+   },
+   "mail_activity_plan": {
+    "model": "res_model",
+    "model_id": "res_model_id"
+   },
+   "mail_tracking_value": {
+    "field": "field_id"
+   },
+   "mailing_subscription": {
+    "unsubscription_date": "opt_out_datetime"
+   },
+   "maintenance_request": {
+    "note": "instruction_text"
+   },
+   "payment_method_payment_provider_rel": {
+    "payment_icon_id": "payment_method_id"
+   },
+   "payment_provider": {
+    "payment_icon_ids": "payment_method_ids"
+   },
+   "pos_order": {
+    "multiprint_resume": "last_order_preparation_change"
+   },
+   "pos_order_line": {
+    "mp_skip": "skip_change"
+   },
+   "project_task": {
+    "planned_hours": "allocated_hours"
+   },
+   "project_task_type": {
+    "auto_validation_kanban_state": "auto_validation_state"
+   },
+   "res_company": {
+    "invoice_is_print": "invoice_is_download"
+   },
+   "res_config_settings": {
+    "web_pwa_oca": "web_app_name"
+   },
+   "res_partner": {
+    "display_name": "complete_name",
+    "vies_passed": "vies_valid"
+   },
+   "spreadsheet_dashboard": {
+    "data": "spreadsheet_binary_data"
+   },
+   "stock_move": {
+    "quantity_done": "quantity"
+   },
+   "website": {
+    "forums_count": "forum_count"
+   }
+  },
+  "commit": "648a8d35620bcb7ebd306f77dee480de23c1330f",
+  "groups": {
+   "hr_attendance.group_hr_attendance": "hr_attendance.group_hr_attendance_own_reader",
+   "hr_attendance.group_hr_attendance_kiosk": "hr_attendance.group_hr_attendance_own_reader",
+   "hr_attendance.group_hr_attendance_user": "hr_attendance.group_hr_attendance_officer"
+  }
+ },
+ "17.0 to 18.0": {
+  "columns": {
+   "account_move": {
+    "l10n_dk_currency_rate_at_transaction": "invoice_currency_rate",
+    "payment_id": "origin_payment_id",
+    "reversal_move_id": "reversal_move_ids",
+    "send_and_print_values": "sending_data"
+   },
+   "account_payment": {
+    "destination_journal_id": "journal_id",
+    "journal_id": "old_journal_id"
+   },
+   "employee_category_rel": {
+    "emp_id": "employee_id"
+   },
+   "forum_tag_rel": {
+    "forum_id": "forum_post_id"
+   },
+   "hr_applicant": {
+    "description": "applicant_notes"
+   },
+   "hr_leave_allocation": {
+    "private_name": "name"
+   },
+   "mail_push": {
+    "user_device": "mail_push_device_id"
+   },
+   "pos_category": {
+    "child_id": "child_ids"
+   },
+   "pos_config": {
+    "iface_customer_facing_display_background_image_1920": "customer_display_bg_img_name",
+    "self_ordering_alternative_fp_id": "takeaway_fp_id",
+    "self_ordering_takeaway": "takeaway"
+   },
+   "pos_order": {
+    "note": "floating_order_name",
+    "take_away": "takeaway"
+   },
+   "product_combo": {
+    "combo_line_ids": "combo_item_ids"
+   },
+   "product_combo_item": {
+    "combo_price": "extra_price"
+   },
+   "product_combo_product_template_rel": {
+    "pos_combo_id": "product_combo_id"
+   },
+   "product_document": {
+    "attached_on": "attached_on_sale"
+   },
+   "product_product": {
+    "ribbon_id": "variant_ribbon_id"
+   },
+   "product_template": {
+    "description_self_order": "public_description"
+   },
+   "project_project": {
+    "analytic_account_id": "account_id"
+   },
+   "purchase_requisition": {
+    "origin": "reference",
+    "schedule_date": "date_start"
+   },
+   "stock_move": {
+    "location_dest_id": "location_final_id"
+   },
+   "stock_warehouse_orderpoint": {
+    "qty_to_order": "qty_to_order_manual"
+   },
+   "website_controller_page": {
+    "page_name": "name"
+   }
+  },
+  "commit": "bf729ea9fa4c432ec629c2a1435e227fd1073d1a",
+  "groups": {
+   "product.group_discount_per_so_line": "sale.group_discount_per_so_line"
+  }
+ },
+ "18.0 to 19.0": {
+  "columns": {
+   "calendar_alarm": {
+    "sms_notify_responsible": "notify_responsible"
+   },
+   "fleet_vehicle": {
+    "first_contract_date": "contract_date_start"
+   },
+   "hr_applicant_skill": {
+    "candidate_id": "applicant_id"
+   },
+   "hr_attendance": {
+    "in_city": "in_location",
+    "out_city": "out_location"
+   },
+   "hr_attendance_overtime_line": {
+    "duration_real": "manual_duration"
+   },
+   "hr_contract": {
+    "date_end": "contract_date_end",
+    "date_start": "contract_date_start"
+   },
+   "hr_employee": {
+    "gender": "sex"
+   },
+   "hr_expense": {
+    "sheet_id": "former_sheet_id"
+   },
+   "hr_leave_type": {
+    "show_on_dashboard": "hide_on_dashboard"
+   },
+   "ir_ui_menu": {
+    "groups_id": "group_ids"
+   },
+   "ir_ui_view": {
+    "groups_id": "group_ids"
+   },
+   "payment_provider": {
+    "redsys_terminal": "redsys_merchant_terminal"
+   },
+   "pos_config": {
+    "sequence_id": "order_seq_id",
+    "sequence_line_id": "order_line_seq_id"
+   },
+   "pos_order": {
+    "general_note": "general_customer_note"
+   },
+   "product_product": {
+    "packaging_ids": "product_uom_ids"
+   },
+   "purchase_order": {
+    "notes": "note"
+   },
+   "purchase_order_line": {
+    "product_uom": "product_uom_id",
+    "taxes_id": "tax_ids"
+   },
+   "res_company": {
+    "check_account_audit_trail": "restrictive_audit_trail"
+   },
+   "res_groups": {
+    "users": "user_ids"
+   },
+   "res_users": {
+    "groups_id": "group_ids"
+   },
+   "sale_order_line": {
+    "product_uom": "product_uom_id",
+    "tax_id": "tax_ids"
+   },
+   "stock_move_line": {
+    "package_level_id": "package_history_id"
+   },
+   "stock_picking": {
+    "package_level_ids": "package_history_ids"
+   },
+   "stock_reference": {
+    "stock_move_ids": "move_ids"
+   },
+   "stock_route": {
+    "packaging_selectable": "package_type_selectable"
+   },
+   "wip_move_production_rel": {
+    "account_move_id": "move_id",
+    "mrp_production_id": "production_id"
+   }
+  },
+  "commit": "cdd4856eab54c5b7d237e722c6cd30a43175dbf3",
+  "groups": {}
+ }
+}

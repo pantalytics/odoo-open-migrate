@@ -115,6 +115,10 @@ class FakeRunner:
     def settled(self, job_dir: Path) -> dict:
         return {"tables": [], "views": [], "files": 0, "installed": []}
 
+    def screens(self, job_dir: Path, target: str, addons: list[Path], gone: dict) -> dict:
+        self.calls.append(("screens", target))
+        return {"views": [], "actions": [], "refs": [], "pages": [], "looked": {}}
+
     def query(
         self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
     ) -> list[dict]:

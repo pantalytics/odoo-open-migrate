@@ -24,6 +24,12 @@ class FakeRunner:
                 return rows(sql) if callable(rows) else rows
         return []
 
+    def screens(self, job_dir, target, addons, gone):
+        return {"views": [], "actions": [], "refs": [], "pages": [], "looked": {}}
+
+
+SECRETS = {"password": "h1", "second_step": "h2"}
+
 
 def counts(table):
     """Rows for check 1's UNION ALL of counts, from {model: n}."""
@@ -192,8 +198,8 @@ def test_check5_missing_attachment(tmp_path):
 
 def test_check6_template_user_may_go(tmp_path):
     users = [
-        {"id": 2, "login": "admin", "active": True, "owned": True},
-        {"id": 3, "login": "default", "active": False, "owned": True},
+        {"id": 2, "login": "admin", "active": True, "owned": True, **SECRETS},
+        {"id": 3, "login": "default", "active": False, "owned": True, **SECRETS},
     ]
     extra = {
         ("ref", ("FROM res_users",)): users,
@@ -207,7 +213,7 @@ def test_check6_template_user_may_go(tmp_path):
 
 
 def test_check6_lost_group(tmp_path):
-    users = [{"id": 2, "login": "admin", "active": True, "owned": True}]
+    users = [{"id": 2, "login": "admin", "active": True, "owned": True, **SECRETS}]
     extra = {
         ("*", ("FROM res_users",)): users,
         ("ref", ("WITH RECURSIVE",)): [
@@ -261,14 +267,19 @@ def test_check8_apps(tmp_path):
     assert not result["ok"] and "pending: sale (to upgrade)" in result["detail"]
 
 
-def test_quality_returns_ten_checks(tmp_path):
+def by_number(checks):
+    return {c["n"]: c for c in checks}
+
+
+def test_quality_returns_every_check(tmp_path):
     log = tmp_path / "18.0-19.0.log"
     log.write_text("")
     checks = quality(FakeRunner({}), tmp_path, [log])
-    assert [c["n"] for c in checks] == list(range(1, 11))
+    assert [c["n"] for c in checks] == [1, 2, 3, 4, 5, 6, 7, 8, 13, 9, 14, 10]
     assert set(checks[0]) == {"n", "name", "ok", "detail"}
-    assert checks[8]["ok"] is None and checks[8]["detail"] == "not run in v1"
-    assert checks[9]["ok"] is None
+    checks = by_number(checks)
+    assert checks[9]["ok"] and checks[9]["attention"] == []
+    assert checks[10]["ok"] is None and checks[10]["detail"] == "not run in v1"
     json.dumps(checks)
 
 
@@ -406,7 +417,10 @@ def with_ids(model, ref, work, all_ref, all_work, extra=None):
 
     r = runner_for({model: len(ref)}, {model: len(work)})
     words = (f'SELECT t.id FROM "{table}" t',)
+    per_range = ("AS b, bit_xor", f'FROM "{table}" t')
     r.answers = {
+        ("ref", per_range): [{"b": 0, "h": str(ref)}],
+        ("work", per_range): [{"b": 0, "h": str(work)}],
         **(extra or {}),
         ("ref", words): ids(ref, all_ref),
         ("work", words): ids(work, all_work),

@@ -9,6 +9,7 @@ from odoo_open_migrate import deviations
 from odoo_open_migrate.runner import RunError, fixes, streams
 from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.dockerbase import DATA_DIR, OPENUPGRADELIB_COMMIT
+from odoo_open_migrate.runner.screens import FORGET_KEEP
 from odoo_open_migrate.runsteps import RETRYABLE
 
 OWN = "OWNER odoo "  # every job database belongs to the owner, not the superuser
@@ -39,7 +40,12 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
     assert inputs[recipe] == "UPDATE a SET b = 1;"
     rename = "UPDATE ir_module_module SET name = 'new_mod' WHERE name = 'old_mod'"
     assert rename in inputs[recipe + 1]
-    assert inputs[recipe + 2 :] == [*after, "UPDATE c SET d = 2;", fixes.NEUTRALIZE_SQL]
+    assert inputs[recipe + 2 :] == [
+        FORGET_KEEP,  # Odoo writes down every module it finds, ours too
+        *after,
+        "UPDATE c SET d = 2;",
+        fixes.NEUTRALIZE_SQL,
+    ]
     # Every fix runs in one transaction that stops at the first error.
     for call in docker.calls:
         if "psql" in call["cmd"] and sql_of(call["cmd"]) in inputs:
@@ -54,7 +60,7 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
         if ("psql" in c["cmd"] and sql_of(c["cmd"]) in inputs) or "/usr/bin/odoo" in c["cmd"]
     ]
     kinds = ["odoo" if "/usr/bin/odoo" in docker.calls[i]["cmd"] else "sql" for i in order]
-    assert kinds == ["sql"] * (3 + len(before)) + ["odoo"] + ["sql"] * (len(after) + 2)
+    assert kinds == ["sql"] * (3 + len(before)) + ["odoo"] + ["sql"] * (len(after) + 3)
     log = result.log.read_text()
     assert log.index("pre fix p1") < log.index("pre fix p2") < log.index("openupgrade")
     assert log.index("openupgrade") < log.index("own step tax_tags_19") < log.index("post fix q1")
@@ -71,12 +77,12 @@ def test_hop_command_line(docker, runner, job, tmp_path):
     assert image == "mirror.gcr.io/library/odoo:19.0"
     args = cmd[cmd.index(image) + 1 :]
     assert "--db_host=oom-abc123-db" in args and args[args.index("-d") + 1] == "work"
-    paths = "/usr/lib/python3/dist-packages/odoo/addons,/ou,/mnt/addons/0"
+    paths = "/usr/lib/python3/dist-packages/odoo/addons,/ou,/keep,/mnt/addons/0"
     assert f"--addons-path={paths}" in args
     for flag in (
         "--upgrade-path=/ou/openupgrade_scripts/scripts",
         "--update=all",
-        "--load=base,web,openupgrade_framework",
+        "--load=base,web,openupgrade_framework,oom_keep",
         "--stop-after-init",
         "--no-http",
         "--max-cron-threads=0",

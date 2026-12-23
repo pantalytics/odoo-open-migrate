@@ -315,7 +315,15 @@ class RunSteps:
         job = self._set(job_id, hop="")
         job_dir = self.job_dir(job_id)
         logs = [Path(h["log"]) for h in job.report.get("hops", []) if h["ok"]]
-        checks = compare_mod.quality(self.runner, job_dir, logs, self.enterprise_modules(job))
+        checks = compare_mod.quality(
+            self.runner,
+            job_dir,
+            logs,
+            self.enterprise_modules(job),
+            hops=job.hops,
+            target=job.target,
+            addons=self._addons(job),
+        )
         # Crons and mail servers were off for the whole run; a production result gets back
         # what was on in the backup, a test result stays neutralized.
         test = job.mode == "test"

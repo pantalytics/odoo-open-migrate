@@ -55,6 +55,7 @@ from ..recipe import Fix
 from . import HopResult, RunError, dumpguard, fixes, logtail, ownscripts, readonly, streams
 from .community import CommunitySteps
 from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
+from .screens import FORGET_KEEP, KEEP_AT, KEEP_MOUNT, ScreenSteps
 
 QUERY_TIMEOUT_MS = 60_000  # the agent's and the MCP's queries
 FIX_TIMEOUT_MS = 2 * 3600 * 1000  # one SQL fix, or neutralizing
@@ -64,7 +65,7 @@ WORK_IS_REF = ".oom-work-is-ref"  # in the job folder: `work` is a plain copy of
 ACTIVE_BEFORE = "active_before.json"  # in the job folder: what was on in the backup
 
 
-class DockerRunner(CommunitySteps, DockerBase):
+class DockerRunner(CommunitySteps, ScreenSteps, DockerBase):
     def restore(self, job_dir: Path, backup_zip: Path) -> None:
         job_dir = Path(job_dir)
         try:
@@ -443,20 +444,21 @@ class DockerRunner(CommunitySteps, DockerBase):
     def _upgrade(self, job_dir, image, ou, oulib, scripts, addons, neutralize, fh) -> bool:
         args = [*self.db_args(job_dir), "--stop-after-init", "--no-http"]
         args += [
-            f"--addons-path={_paths(addons, '/ou')}",
+            f"--addons-path={_paths(addons, '/ou', KEEP_AT)}",
             f"--upgrade-path={'/own' if scripts else '/ou/openupgrade_scripts/scripts'}",
             "--update=all",
-            "--load=base,web,openupgrade_framework",
+            "--load=base,web,openupgrade_framework,oom_keep",
             "--log-level=info",
         ]
         if neutralize:
             args += fixes.NEUTRALIZE_ARGS
         mounts = ("-v", f"{ou}:/ou:ro", "-v", f"{oulib}:/oulib:ro", "-e", "PYTHONPATH=/oulib")
+        mounts += KEEP_MOUNT
         if scripts:
             mounts += ("-v", f"{scripts}:/own:ro")
         rc = self.odoo(job_dir, image, args, fh, mounts=mounts, addons=tuple(addons))
         fh.write(f"oom: openupgrade exit {rc}\n")
-        return rc == 0
+        return rc == 0 and self._sql(job_dir, FORGET_KEEP, fh)
 
 
 def _paths(addons: list[Path], *more: str) -> str:

@@ -11,16 +11,15 @@ from .compare_data import HOP_MAKES, KEPT_ASIDE, MADE_OF, MADE_WITH_PARENT, PARE
 from .compare_enterprise import came_along, went_along
 
 TABLES = {"ir.actions.server": "ir_act_server"}  # not named after the model
-MOST = 5000  # ids in one statement; a model with more of them stays a difference
+MOST = 5000  # ids in one statement; a model with more that differ stays a difference
+BUCKET = 20_000  # ids in one range that is looked into
 
 
-def explain(cmp, model: str, before: int, after: int) -> str | None:
-    """Why `before` to `after` is no loss, in a few words, or None when it is one."""
-    if max(before, after) > MOST:
-        return None
-    ref, work = _customer_ids(cmp, "ref", model), _customer_ids(cmp, "work", model)
-    if len(ref) != before or len(work) != after:
-        return None
+def explain(cmp, model: str) -> str | None:
+    """Why the records of `model` differ without a loss, in a few words; None when it is one."""
+    ref, work = _customer_ids(cmp, model)
+    if ref == work or max(len(ref - work), len(work - ref)) > MOST:
+        return None  # the counts said there is a difference: not seeing it explains nothing
     gone = (ref - work) - _present(cmp, "work", model, ref - work)
     made = (work - ref) - _present(cmp, "ref", model, work - ref)
     why = []
@@ -62,9 +61,21 @@ def _in(ids: set[int]) -> str:
     return ", ".join(str(int(i)) for i in sorted(ids))
 
 
-def _customer_ids(cmp, db: str, model: str) -> set[int]:
-    table = _table(model)
-    return _ids(cmp.q(db, f'SELECT t.id FROM "{table}" t WHERE {cmp.customers(db, model)}'))
+def _customer_ids(cmp, model: str) -> tuple[set[int], set[int]]:
+    """The customer's ids on each side, of the ranges of ids that differ."""
+    table, sides = _table(model), ("ref", "work")
+    sql = (
+        f"SELECT t.id / {BUCKET} AS b, bit_xor(hashtextextended('', t.id))::text AS h "
+        f'FROM "{table}" t WHERE {{0}} GROUP BY 1'
+    )
+    a, b = ({r["b"]: r["h"] for r in cmp.q(d, sql.format(cmp.customers(d, model)))} for d in sides)
+    out: tuple[set[int], set[int]] = (set(), set())
+    for n in sorted(n for n in a.keys() | b.keys() if a.get(n) != b.get(n)):
+        for ids, db in zip(out, sides, strict=True):
+            where = f"t.id >= {n * BUCKET} AND t.id < {(n + 1) * BUCKET}"
+            sql = f'SELECT t.id FROM "{table}" t WHERE {where} AND {cmp.customers(db, model)}'
+            ids |= _ids(cmp.q(db, sql))
+    return out
 
 
 def _present(cmp, db: str, model: str, ids: set[int]) -> set[int]:
