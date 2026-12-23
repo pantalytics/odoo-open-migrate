@@ -41,9 +41,26 @@ def delete(records):
         delete(records[half:])
 
 
+def edited_dashboards(records):
+    """Enterprise's own dashboards that somebody changed: the customer's work by now."""
+    cr.execute(
+        "SELECT kept FROM oom_enterprise.tables WHERE name = 'spreadsheet_revision' "
+        "AND kind = 'table'"
+    )
+    if not (table := cr.fetchone()):
+        return records.browse()
+    cr.execute(
+        f'SELECT DISTINCT res_id FROM oom_enterprise."{table[0]}" '
+        "WHERE res_model = 'spreadsheet.dashboard'"
+    )
+    return records.browse(set(records.ids) & {i for (i,) in cr.fetchall()})
+
+
 for model, ids in cr.fetchall():
     if model in env and model.startswith(ONLY_ODOOS):
         records = env[model].browse(ids).exists()
+        if model == "spreadsheet.dashboard":
+            records -= edited_dashboards(records)
         if records:
             delete(records)
 for model, n in left.items():

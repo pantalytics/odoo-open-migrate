@@ -379,12 +379,13 @@
       "app": "Knowledge",
       "verdict": "replaced",
       "install": [
-        "document_page"
+        "document_page",
+        "document_page_access_group"
       ],
       "repos": [
         "https://github.com/OCA/knowledge"
       ],
-      "note": "OCA's document pages take over, with your articles and their order."
+      "note": "OCA's document pages take over, with your articles. Their manual order does not come along."
     },
     "dashboards": {
       "app": "Dashboards and spreadsheets",

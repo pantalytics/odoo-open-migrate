@@ -10,6 +10,7 @@ HERE = Path(__file__).parent
 # what an earlier one made (a field service job to its ticket).
 LOADS = {
     "accounting": "pan_accounting",
+    "payments": "pan_accounting",
     "subscriptions": "product_contract",
     "helpdesk": "pan_helpdesk",
     "field_service": "pan_field_service",
