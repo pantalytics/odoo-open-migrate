@@ -222,7 +222,10 @@ def test_mcp_upload_by_link_and_a_broken_download(server, monkeypatch):
     monkeypatch.setattr(fetch_mod, "fetch", lambda url, max_bytes: ("b.zip", Broken()))
     with pytest.raises(ToolError, match="fetch_failed: The download broke off"):
         call(server, "migrate_upload", url="https://files.example/b.zip")
-    assert len(list(pipeline.store.root.iterdir())) == 1  # no orphan for the broken one
+    # no orphan for the broken one
+    assert (
+        len([p for p in pipeline.store.root.iterdir() if p.is_dir()]) == 1
+    )  # no orphan for the broken one
 
 
 def test_mcp_read_log_is_redacted(server):

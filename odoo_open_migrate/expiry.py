@@ -40,6 +40,7 @@ class ExpirySteps:
 
     def expire(self) -> list[str]:
         """Remove every job past `KEEP_DAYS`; the ids removed."""
+        self.store.flush()
         gone = []
         for job in self.store.all():
             if self._expire_one(job.id):

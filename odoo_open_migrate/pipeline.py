@@ -97,7 +97,7 @@ class Pipeline(
                     reason="worker_restarted",
                     detail="The worker restarted while the AI was looking. Ask it again.",
                 )
-            self.store.save(job)
+            self.store.settle(job)
         self._sweep()
         self._resume_checks()
 

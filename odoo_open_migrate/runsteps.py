@@ -32,8 +32,9 @@ from . import oca as oca_mod
 from . import themes as themes_mod
 from .agentsteps import ai_working
 from .community import steps
-from .job import MAX_FIXES_PER_HOP, Error, Job, PipelineError
+from .job import FULL, MAX_FIXES_PER_HOP, Error, Job, PipelineError
 from .runner import RunError
+from .runner.streams import NO_DISK
 from .stops import hop_words, summary
 
 LOG_LINES = 40
@@ -102,7 +103,7 @@ class RunSteps:
             with self.lock(job_id):
                 job = self.store.get(job_id)
                 job.report["cleanup"] = {"reason": exc.reason, "detail": exc.detail}
-                self.store.save(job)
+                self.store.settle(job)
 
     def _sweep(self) -> None:
         """At startup: jobs past their days go (`expiry.py`), then what jobs that are not
@@ -112,20 +113,27 @@ class RunSteps:
             if job.state in KEEP_STATES:
                 continue
             if self._old_result(job) or job.report.pop("snapshots_kept", None) is not None:
-                self.store.save(job)
+                self.store.settle(job)
             self._cleanup(job.id)
 
     def _fail(self, job_id: str, reason: str, detail: str, step: str = "") -> None:
+        """The run stopped. First what it left goes, then the state is saved: on a full disk
+        that is what makes the room to save it in."""
+        keep = reason in RETRYABLE and bool(self.store.get(job_id).done_hops) and step in RESUME
+        try:
+            for part in self.job_dir(job_id).glob("*.tmp"):  # a result that was not finished
+                part.unlink(missing_ok=True)
+            if not keep:
+                self._cleanup(job_id)
+        except Exception as exc:  # whatever stays behind, the job must not stay `running`
+            log.error("job %s: not cleaned up: %s", job_id, type(exc).__name__)
         with self.lock(job_id):
             job = self.store.get(job_id)
             job.state = "failed"
             job.error = Error(reason, detail, job.hop)
-            keep = reason in RETRYABLE and bool(job.done_hops) and step in RESUME
             if keep:
                 job.report["snapshots_kept"] = RESUME[step]
-            self.store.save(job)
-        if not keep:
-            self._cleanup(job_id)
+            self.store.settle(job)
 
     def retry(self, job_id: str) -> Job:
         """A run that failed for a reason a retry can cure: on from where it broke when the
@@ -175,9 +183,12 @@ class RunSteps:
                 used = float(self.store.get(job_id).report.get("run_seconds", 0.0))
                 deadline = started + MAX_RUN_SECONDS - used
                 propose = self._run_hops(job_id, start_at, how, deadline, at)
-            except RunError as exc:
+            except (RunError, PipelineError) as exc:  # the second: its state was not saved
                 self._fail(job_id, exc.reason, exc.detail, at["step"])
             except Exception as exc:  # the thread must never leave a job running
+                if getattr(exc, "errno", None) in FULL:
+                    self._fail(job_id, *NO_DISK, at["step"])
+                    return
                 at_code = traceback.extract_tb(exc.__traceback__)[-1]
                 # Where, never the message: it can hold a value from the backup.
                 log.error(
@@ -198,7 +209,7 @@ class RunSteps:
         with self.lock(job_id):
             job = self.store.get(job_id)
             job.report["run_seconds"] = round(job.report.get("run_seconds", 0.0) + seconds, 1)
-            self.store.save(job)
+            self.store.settle(job)
 
     def _in_time(self, deadline: float) -> None:
         if self.clock() > deadline:
@@ -318,7 +329,7 @@ class RunSteps:
                 )
                 if self.agent is not None:
                     self._agent_state(job, busy=True)
-            self.store.save(job)
+            self.store.settle(job)
         if gave_up:
             self._cleanup(job_id)
             return False

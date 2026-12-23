@@ -94,8 +94,8 @@ class CheckSteps:
                     job.error = Error(failure.reason, failure.detail)
                     if failure.reason != precheck.TIMED_OUT:
                         (self.job_dir(job_id) / "backup.zip").unlink(missing_ok=True)
-                self.store.save(job)
-        except Exception as exc:  # the disk, say: logged, the job keeps its busy check
+                self.store.settle(job)
+        except Exception as exc:  # logged, the job keeps its busy check
             log.error("the check of job %s was not saved (%s)", job_id, type(exc).__name__)
 
     def _require_check(self, job: Job) -> None:

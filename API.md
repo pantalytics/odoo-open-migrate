@@ -816,7 +816,9 @@ that one and has them off ("Test copy or go live").
 - 2026-12-23, limits: a query whose answer is over 1 MiB is `query_too_big`
   (it was held whole). A job's network has no address of the host on it where
   Docker is 28 or newer. No platform change follows; the worker image of the
-  platform needs Docker 28 for the second.
+  platform needs Docker 28 for the second. On a full disk a job ends `failed`
+  with `no_disk` and never stays `running`; a call whose change cannot be saved
+  is `507 no_disk`, and works again once there is room.
 
 - 2026-12-23, what a fix does: a fix has `effect` and `runs`, and
   `hidden_text` refuses one with characters nobody sees. *Platform change that
