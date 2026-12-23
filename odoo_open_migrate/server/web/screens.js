@@ -219,6 +219,14 @@ function communityFold(j, open) {
   return open ? list : fold("enterprise", plural(apps.length, "Enterprise app", "Enterprise apps"), list);
 }
 
+// What the open apps have no place for, or needs setting by hand (report.community.remarks).
+function remarksFold(j) {
+  const remarks = (j.report.community || {}).remarks || [];
+  if (!remarks.length) return null;
+  return fold("remarks", plural(remarks.length, "note", "notes"),
+    h("ul", { class: "rows" }, remarks.map((r) => h("li", {}, h("span", { class: "what" }, h("span", {}, sentence(r)))))));
+}
+
 function screenApps(j) {
   const apps = otherApps(j);
   const left = apps.filter((a) => a.state === "needs_code").length;
@@ -358,6 +366,7 @@ function screenDone(j) {
       left ? h("a", { class: "btn btn-outline", href: `/api/jobs/${j.id}/left-behind`, download: "", "data-focus": "left-behind" }, "Download other data") : null,
       btn("another", "Upgrade another backup", newBackup, { kind: "outline" })),
     communityFold(j),
+    remarksFold(j),
     rows.length ? fold("report", checks.length ? checksTitle(checks) : plural(leftOut.length, "app left out", "apps left out"), h("ul", { class: "rows" }, rows)) : null,
     fold("restore", "How to restore it", h("ul", { class: "restore" },
       h("li", {}, h("b", {}, "Odoo database manager: "), "Restore, and pick this zip."),

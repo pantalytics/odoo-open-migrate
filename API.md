@@ -475,7 +475,8 @@ depend on Enterprise's). `report.community.apps` is there once the target is
 picked: `[{"app", "verdict", "install", "note"}]`, `verdict` one of
 `replaced` (an open app, with the data), `partly`, `lost` (data exported
 only), `not_needed`. Once done it also has `installed` (`[{"name", "version",
-"repo", "commit"}]`), `python` (pinned packages), `tables` (`{"table",
+"repo", "commit"}]`), `remarks` (sentences for the person: what has no place in
+the open apps, or has to be set or switched on by hand), `python` (pinned packages), `tables` (`{"table",
 "module", "kind", "rows", "carried"}`), `views`, `custom_fields`,
 `selections`, `files`, `messages` and `left_behind` (`{"size"}`).
 `GET /api/jobs/{id}/left-behind` is the zip with what is not in the result

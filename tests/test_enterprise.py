@@ -14,7 +14,7 @@ from odoo_open_migrate.backup import Refused
 from odoo_open_migrate.community import code, plan, steps
 from odoo_open_migrate.community.coverage import App, table
 from odoo_open_migrate.compare import Compare
-from odoo_open_migrate.compare_enterprise import went_along
+from odoo_open_migrate.compare_enterprise import came_along, went_along
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline, PipelineError
 from odoo_open_migrate.runner import RunError
@@ -249,7 +249,7 @@ def test_rows_that_stood_on_enterprise_went_with_it(tmp_path):
     class Runner:
         def query(self, job_dir, db, sql, limit, timeout_ms):
             if "bool_and" in sql:
-                return [{"model": "helpdesk.ticket"}] if db == "ref" else []
+                return [{"model": "helpdesk.ticket"}]
             assert "t.id IN (7, 9)" in sql and "m.model IN ('helpdesk.ticket')" in sql
             return [{"id": 7}]
 
@@ -259,4 +259,5 @@ def test_rows_that_stood_on_enterprise_went_with_it(tmp_path):
     c = Compare(Runner(), tmp_path, ["helpdesk"])
     assert went_along(c, "mail.alias", {7, 9}) == {7}
     assert went_along(c, "res.partner", {7, 9}) == set()
+    assert came_along(c, "mail.alias", {7, 9}) == {7}
     assert went_along(Compare(Runner(), tmp_path), "mail.alias", {7, 9}) == set()

@@ -1,8 +1,9 @@
 # Runs in `odoo shell` on the target version, after the load scripts (kept.py in front).
 # 1. The customer's own views (Studio's, or made by hand): one that no longer fits loses the
 #    parts that point to what is gone, not everything; the whole old text goes in the export.
-# 2. What nobody carried is written to one zip, /var/lib/odoo/oom_left_behind.zip: a CSV per
-#    table with the names of what a row points to, the files, the views.
+# 2. What only Enterprise had is written to one zip, /var/lib/odoo/oom_left_behind.zip: a CSV
+#    per table with the names of what a row points to, the files, the views. Rows an open app
+#    has now are in it too and say so: a column of theirs may have had no place there.
 # 3. Chatter and files of records that did not come along are deleted, and so is the schema.
 import csv
 import io
@@ -149,7 +150,6 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as zf:
         cols = kept.columns(name)
         rows = kept.rows(name, order="id" if "id" in cols else "")
         total, done = len(rows), carried.get(name, set())
-        rows = [r for r in rows if r.get("id") not in done or "id" not in r]
         if kind != "pairs" and total:
             report["tables"].append(
                 {
@@ -157,12 +157,15 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as zf:
                     "module": module or "",
                     "kind": kind,
                     "rows": total,
-                    "carried": total - len(rows),
+                    "carried": sum(r.get("id") in done for r in rows),
                 }
             )
         if not rows:
             continue
         heads = list(rows[0])
+        if done:
+            heads.insert(0, "in the new Odoo")
+            rows = [r | {"in the new Odoo": "yes" if r.get("id") in done else "no"} for r in rows]
         links = {
             c: names(fields_of[model][c][1], {r[c] for r in rows if r[c]})
             for c in heads

@@ -171,6 +171,22 @@ BEGIN
     INSERT INTO oom_enterprise.tables VALUES ('mail_activity', 'e_mail_activity', 'rows', 'mail.activity');
     DELETE FROM mail_activity WHERE res_model IN (SELECT model FROM gone_models);
   END IF;
+  -- What a load script needs of Community's tables, and goes with the models and groups: the
+  -- address of a team, the text of its mails, who had which of Enterprise's rights.
+  FOR t IN SELECT * FROM (VALUES
+      ('mail_alias', 'alias_model_id IN (SELECT id FROM gone_models) OR alias_parent_model_id IN (SELECT id FROM gone_models)'),
+      ('mail_template', 'model_id IN (SELECT id FROM gone_models)')) x(name, col) LOOP
+    IF oom_enterprise.is_table(t.name) THEN
+      EXECUTE format('CREATE TABLE oom_enterprise.%I AS SELECT * FROM %I WHERE %s',
+                     oom_enterprise.kept_name(t.name), t.name, t.col);
+      INSERT INTO oom_enterprise.tables VALUES (t.name, oom_enterprise.kept_name(t.name), 'rows', replace(t.name, '_', '.'));
+    END IF;
+  END LOOP;
+  CREATE TABLE oom_enterprise.e_res_groups_users_rel AS
+    SELECT r.uid, r.gid, d.module || '.' || d.name AS group_name FROM res_groups_users_rel r
+      JOIN ir_model_data d ON d.model = 'res.groups' AND d.res_id = r.gid
+     WHERE d.module IN (SELECT name FROM oom_enterprise.off);
+  INSERT INTO oom_enterprise.tables VALUES ('res_groups_users_rel', 'e_res_groups_users_rel', 'pairs', 'res.groups');
   -- Up to 17.0 a value per company is a row here, not a column of its table.
   IF oom_enterprise.is_table('ir_property') THEN
     CREATE TABLE oom_enterprise.e_ir_property AS
@@ -182,7 +198,7 @@ END $$;
 
 -- 4. The tables: SQL views dropped, Enterprise's columns copied and dropped, its tables moved.
 DO $$
-DECLARE t text; r record; cols text; filled text;
+DECLARE t text; r record; cols text; filled text; called text;
 BEGIN
   FOR r IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'public' AND c.relkind IN ('v', 'm')
@@ -208,9 +224,11 @@ BEGIN
       INTO cols, filled FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = t AND column_name = ANY (r.names);
     CONTINUE WHEN cols IS NULL;
+    -- Rows of this table may be set aside already (section 3).
+    called := t || CASE WHEN EXISTS (SELECT 1 FROM oom_enterprise.tables WHERE name = t) THEN '_columns' ELSE '' END;
     EXECUTE format('CREATE TABLE oom_enterprise.%I AS SELECT id, %s FROM %I WHERE %s',
-                   oom_enterprise.kept_name(t), cols, t, filled);
-    INSERT INTO oom_enterprise.tables VALUES (t, oom_enterprise.kept_name(t), 'columns', r.model);
+                   oom_enterprise.kept_name(called), cols, t, filled);
+    INSERT INTO oom_enterprise.tables VALUES (called, oom_enterprise.kept_name(called), 'columns', r.model);
     EXECUTE format('ALTER TABLE %I %s', t, (SELECT string_agg(format('DROP COLUMN %I CASCADE', column_name), ', ')
       FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = t AND column_name = ANY (r.names)));

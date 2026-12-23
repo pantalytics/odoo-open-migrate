@@ -30,7 +30,8 @@ an Enterprise module it needs code that does not, or is left out.
 3. **Views** of Enterprise, on Enterprise's views, of its models, and of its kinds (gantt, map, ...).
    The customer's own among them are kept for the export.
 4. **Chatter, files, ratings** on records that go get the model name `oom:<old>`, so deleting the
-   model leaves them alone. Activities are set aside whole.
+   model leaves them alone. Activities, email aliases, mail templates and who had which of
+   Enterprise's rights are set aside whole.
 5. **Tables** move to the schema `oom_enterprise` as `e_<table>`; columns on Community's tables are
    copied there and dropped. No foreign key crosses.
 6. **Odoo's own books**: models, fields, constraints, xml ids, the module's state.

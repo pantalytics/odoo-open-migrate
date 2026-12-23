@@ -25,6 +25,7 @@ IN_VOLUME = "oom_left_behind.zip"  # the same, where settle.py writes it
 SETTLED = "settled.json"
 FETCH_FAILED = "open_app_fetch_failed"  # GitHub or PyPI did not answer: a retry can help
 PIP_TIMEOUT = 900
+_LOAD = re.compile(r"^OOM load (\{.*\})$", re.M)
 _SETTLE = re.compile(r"^OOM settle (\{.*\})$", re.M)
 
 
@@ -222,7 +223,8 @@ class CommunitySteps:
         return ("-v", f"{dest}:/python:ro", "-e", "PYTHONPATH=/python")
 
     def _keep_settled(self, job_dir, log, modules, packages) -> None:
-        said = _SETTLE.findall(log.read_text(errors="replace"))
+        text = log.read_text(errors="replace")
+        said = _SETTLE.findall(text)
         if not said:
             raise RunError("docker_failed", "the open apps step left no report")
         n = self.names(job_dir)
@@ -231,6 +233,8 @@ class CommunitySteps:
         self.exec(job_dir, "rm", "-f", inside, user="root", check=False)
         tmp.replace(job_dir / LEFT_BEHIND)
         data = json.loads(said[-1])
+        # What a load script could not give a place, in a sentence for the person.
+        data["remarks"] = [n for found in _LOAD.findall(text) for n in json.loads(found)["notes"]]
         data["installed"] = code_mod.as_dicts(modules)
         data["python"] = packages
         (job_dir / SETTLED).write_text(json.dumps(data, indent=1))

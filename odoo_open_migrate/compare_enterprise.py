@@ -1,5 +1,6 @@
 """Check 1 after Enterprise went: rows no module owned that went because what they stand on
-is Enterprise's. Measured on a filled Enterprise 19.0 (docs/spikes/enterprise_to_community.md).
+is Enterprise's, or that came with a record in an open app. Measured on a filled Enterprise
+19.0 (docs/spikes/enterprise_to_community.md).
 """
 
 import re
@@ -39,11 +40,20 @@ def _in(names) -> str:
 
 def went_along(cmp, model: str, gone: set[int]) -> set[int]:
     """Of `gone`, the rows that cannot be without something of Enterprise's that left."""
+    return _on(cmp, "ref", model, gone)
+
+
+def came_along(cmp, model: str, made: set[int]) -> set[int]:
+    """Of `made`, the rows on a record in an open app, like the address of a helpdesk team."""
+    return _on(cmp, "work", model, made)
+
+
+def _on(cmp, db: str, model: str, found: set[int]) -> set[int]:
     names = [n for n in cmp.enterprise if _NAME.match(n)]
-    if not names or model not in GONE_WITH or not gone:
+    if not names or model not in GONE_WITH or not found:
         return set()
-    where = GONE_WITH[model].format(leaving=_in(names), dead=_in(cmp.one_side("ref")))
-    ids = ", ".join(str(int(i)) for i in sorted(gone))
+    where = GONE_WITH[model].format(leaving=_in(names), dead=_in(cmp.one_side(db)))
+    ids = ", ".join(str(int(i)) for i in sorted(found))
     table = model.replace(".", "_")
-    rows = cmp.q("ref", f'SELECT t.id FROM "{table}" t WHERE t.id IN ({ids}) AND ({where})')
+    rows = cmp.q(db, f'SELECT t.id FROM "{table}" t WHERE t.id IN ({ids}) AND ({where})')
     return {r["id"] for r in rows}

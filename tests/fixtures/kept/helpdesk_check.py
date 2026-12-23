@@ -1,0 +1,101 @@
+from datetime import datetime, timedelta
+
+Ticket = env["helpdesk.ticket"].with_context(active_test=False)
+tickets = Ticket.search([])
+assert sorted(tickets.ids) == [101, 102, 103, 104], tickets.ids
+oven, invoice, gone, away = (Ticket.browse(i) for i in (101, 102, 103, 104))
+
+# the ticket
+assert (oven.number, invoice.number, gone.number) == ("00101", "00102", "00104")
+assert oven.display_name == "00101 - Oven stays cold"
+assert oven.partner_id.id == 9011 and oven.commercial_partner_id.id == 9010
+assert oven.pan_partner_phone == "+31 10 000 0002" and oven.access_token == "token-101"
+assert oven.email_cc == "boss@windmill.example.com"
+assert oven.user_id.login == "rowan" and oven.create_uid.login == "rowan"
+assert (oven.priority, oven.kanban_state, oven.color) == ("1", "blocked", 2)
+assert oven.category_id.name == "Question"
+assert "utm.medium" not in env or oven.channel_id.name == "Email"
+assert oven.tag_ids.mapped("name") == ["Oven"] and len(invoice.tag_ids) == 2
+assert dict(oven.properties) == {"a1b2c3d4e5f60718": "SN-0001"}, oven.properties
+assert invoice.create_date == datetime(2024, 3, 1, 8, 30)
+assert invoice.closed_date == datetime(2024, 3, 4, 10) and invoice.closed
+assert invoice.write_date == datetime(2024, 3, 4, 10), invoice.write_date
+assert not gone.partner_id and gone.partner_name == "Jo Gone" and not gone.user_id
+assert not away.active and not away.team_id and away.priority == "0"
+
+# the setup: the backup's own, and only that
+teams = env["helpdesk.ticket.team"].search([])
+assert teams.mapped("name") == ["Customer Care", "Repairs"], teams.mapped("name")
+care, repairs = teams
+assert care.alias_name == "support" and repairs.alias_name == "repairs"
+assert repairs.alias_contact == "partners"
+assert care.user_ids.mapped("login") == ["rowan", "sky"] and care.use_sla
+assert care.pan_assign_method == "round_robin" and repairs.pan_assign_method == "manual"
+assert care.create_date == datetime(2023, 1, 2, 8)
+stages = env["helpdesk.ticket.stage"].search([])
+names = ["New", "In Progress", "On Hold", "Solved", "Cancelled"]
+assert stages.mapped("name") == names, stages.mapped("name")
+assert len(set(stages.mapped("sequence"))) == 5
+assert stages.filtered("closed").mapped("name") == ["Solved", "Cancelled"]
+assert stages.filtered("unattended").name == "New"
+assert stages.filtered("close_from_portal").name == "Solved"
+assert [bool(s.mail_template_id) for s in stages] == [True, False, False, True, False]
+assert care._get_applicable_stages() == stages and len(repairs._get_applicable_stages()) == 3
+assert not repairs.close_inactive_tickets and repairs.inactive_tickets_day_limit_closing == 10
+assert repairs.closing_ticket_stage.name == "Solved"
+
+# SLAs, with the outcome they had
+slas = env["helpdesk.sla"].search([], order="id")
+assert slas.mapped("name") == ["Answer in 90 minutes", "Solve in two days"]
+assert (slas[0].hours, slas[0].pan_minutes) == (1, 30) and slas[0].stage_id.name == "In Progress"
+assert slas[1].ignore_stage_ids.name == "On Hold"
+old = env["helpdesk.sla"].search([("active", "=", False), ("name", "=", "Old policy")])
+assert old.tag_ids.name == "Oven"
+assert oven.filtered_domain(eval(old.domain)) == oven.browse()
+assert (oven | invoice).filtered_domain(eval(old.domain)[1:]) == (oven | invoice)
+answer, solve = oven.ticket_sla_ids.sorted("id")
+assert answer.state == "expired" and answer.pan_reached_date and answer.pan_breach_notified
+assert solve.state == "in_progress" and oven.pan_sla_deadline == solve.deadline
+assert invoice.ticket_sla_ids.state == "accomplished" and invoice.pan_sla_status == "done"
+assert gone.ticket_sla_ids.sorted("id").mapped("state") == ["on_hold", "expired"]
+assert solve.pan_warning_date and solve.pan_warning_date < solve.deadline
+# OCA recounts to the same deadline, give or take a working-hours edge
+deadline = solve.deadline
+env.add_to_compute(solve._fields["deadline"], solve)
+env.flush_all()
+off = abs(solve.deadline - deadline)
+assert off < timedelta(days=4), off
+hours = care.resource_calendar_id.get_work_hours_count(*sorted((deadline, solve.deadline)))
+assert hours < 0.02, hours
+
+# chatter, file, follower, activity, rating
+assert len(oven.message_ids) == 3, oven.message_ids.mapped("body")
+assert abs(oven.pan_first_response_date - oven.last_stage_update) < timedelta(minutes=1)
+assert oven.attachment_ids.name == "oven.txt"
+assert oven.message_partner_ids.ids == [9011] and care.message_partner_ids.id == 9001
+assert oven.activity_ids.summary == "Order a fuse"
+rating = env["rating.rating"].search([("res_model", "=", "helpdesk.ticket")])
+assert rating.res_id == 102 and rating.feedback == "Quick and kind"
+assert rating.parent_res_id == care.id and invoice.rating_last_value == 5
+
+# nothing went out, and the job for SLAs stays quiet about what was already missed
+assert not env["mail.mail"].search([("model", "=", "helpdesk.ticket")])
+env["helpdesk.ticket.sla"]._cron_pan_sla_check()
+assert not Ticket.search([]).activity_ids.filtered(lambda a: "SLA" in (a.summary or ""))
+
+# the people can work: the next ticket goes on in number, team, stage, assignee
+rowan = env["res.users"].browse(9001)
+assert rowan.has_group("helpdesk_mgmt.group_helpdesk_user")
+new = Ticket.with_user(rowan).create(
+    {"name": "Fresh", "description": "<p>Now.</p>", "team_id": care.id, "priority": "1"}
+)
+assert new.number == "00105" and new.id > 104, (new.number, new.id)
+assert new.stage_id.name == "New" and new.user_id.login == "sky", new.user_id.login
+assert set(new.ticket_sla_ids.sla_id.mapped("name")) == set(slas.mapped("name"))
+
+if "sale_order_ids" in Ticket._fields:
+    assert oven.sale_order_ids.name == "S6001"
+if "ticket_id" in env["account.analytic.line"]._fields if "account.analytic.line" in env else False:
+    assert oven.timesheet_ids.ids == [7001] and oven.total_hours == 1.5
+    assert oven.timesheet_ids.ticket_partner_id.id == 9011
+env.cr.rollback()

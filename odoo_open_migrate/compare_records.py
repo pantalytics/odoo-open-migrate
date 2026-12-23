@@ -8,7 +8,7 @@ which are new.
 """
 
 from .compare_data import HOP_MAKES, KEPT_ASIDE, MADE_OF, MADE_WITH_PARENT, PARENTS
-from .compare_enterprise import went_along
+from .compare_enterprise import came_along, went_along
 
 TABLES = {"ir.actions.server": "ir_act_server"}  # not named after the model
 MOST = 5000  # ids in one statement; a model with more of them stays a difference
@@ -43,6 +43,8 @@ def explain(cmp, model: str, before: int, after: int) -> str | None:
             why.append(f"{len(made)} made with a {PARENTS[model][0]} of Odoo's own")
         elif model in MADE_OF and _made_of(cmp, model, made) == made:
             why.append(f"{len(made)} made of {MADE_OF[model][0]}")
+        elif came_along(cmp, model, made) == made:
+            why.append(f"{len(made)} made for a record in an open app")
         else:
             return None
     return ", ".join(why) or "the same records, a module's xml id came or went"
