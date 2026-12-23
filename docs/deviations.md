@@ -238,6 +238,16 @@ The four steps of 17.0 to 18.0 were measured on a 17.0 database with a case of e
 - **What it does:** sets that quantity to 0 before OpenUpgrade, as 19.0 has it for an option not
   taken. The proposed quantity stays in the old tables, in `oom_quantity`.
 
+### `one_number_19`
+
+- **Hop:** 18.0 to 19.0
+- **Upstream:** not offered yet
+- **Why:** 19.0 has no mobile field on a contact or a lead. OpenUpgrade joins the two
+  numbers as "phone // mobile" when their text differs, so the same number written with
+  other spaces is in the field twice, and nothing can dial that.
+- **What it does:** the same number: the phone as it was. Two that differ stay together, as
+  neither may be lost; check 13 says how many and where to find them.
+
 ### `purchase_lock_19`
 
 - **Hop:** 18.0 to 19.0

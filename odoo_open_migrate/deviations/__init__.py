@@ -147,6 +147,12 @@ ALL = (
         upstream="not offered yet",
     ),
     Deviation(
+        name="one_number_19",
+        hop="18.0 to 19.0",
+        why="A phone and a mobile that are the same number end up twice in one field.",
+        upstream="not offered yet",
+    ),
+    Deviation(
         name="purchase_lock_19",
         hop="18.0 to 19.0",
         why="Purchase orders are locked by the company's setting, not as they were.",

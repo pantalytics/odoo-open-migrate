@@ -98,7 +98,6 @@ def test_a_template(names):
 
 def test_the_whole_script_is_python_and_carries_what_went():
     text = script({"res.partner": ["mobile"]})
-    compile(text, "screens", "exec")
-    assert "GONE = {'res.partner': ['mobile']}" in eval(
-        text[len("exec(compile(") :].split(", 'oom'")[0]
-    )
+    program = ast.literal_eval(ast.parse(text).body[0].value.args[0].args[0])
+    compile(program, "parts", "exec")
+    assert program.startswith("GONE = {'res.partner': ['mobile']}")

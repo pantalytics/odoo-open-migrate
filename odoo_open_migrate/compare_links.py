@@ -293,9 +293,34 @@ def every_value(cmp, values) -> dict:
     return {**check(13, "Every value", not bad, detail), "attention": attention(values)}
 
 
+def two_numbers(values) -> list[dict]:
+    """19.0 has no mobile field: who has their phone and mobile together in the one it has."""
+    items = []
+    for table, what, where in (
+        ("res_partner", "contacts", "Contacts"),
+        ("crm_lead", "leads and opportunities", "CRM"),
+    ):
+        columns = values.work.columns.get(table, {})
+        if "openupgrade_legacy_19_0_phone" not in columns or "mobile" not in columns:
+            continue
+        sql = (
+            f"SELECT count(*) AS n FROM {table} t WHERE t.mobile <> '' "
+            "AND t.phone = t.openupgrade_legacy_19_0_phone || ' // ' || t.mobile"
+        )
+        n = sum(r["n"] for r in values.cmp.q("work", sql))
+        if n:
+            detail = 'The new version has one phone field, with both in it: "phone // mobile".'
+            items.append(
+                {"what": f"{n} {what} with a phone and a mobile number", "stops": False,
+                 "where": f"{where}, search for // in the phone number", "detail": detail
+                 + " Calling or texting such a number does not work until one of them is out."}
+            )  # fmt: skip
+    return items
+
+
 def attention(values) -> list[dict]:
     """What did not get lost by a mistake, but is not in the new version either."""
-    items = []
+    items = two_numbers(values)
     for f in sorted(values.lost_fields, key=lambda f: -f["records"]):
         if f["own"]:
             continue
