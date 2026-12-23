@@ -8,10 +8,10 @@ each that has another text now is in `report.community.views`, and its whole old
 (community/settle.py).
 
 Changed by a person: Odoo marked the text as changed outside its module (`arch_updated`, what the
-view editor and the website builder set), or somebody else than the system wrote it last and the
-text before it (`arch_prev`) was another: a script that wrote `arch_db` past Odoo's own mark. A
-view that somebody only switched off, or gave another place, is not one. `base.user_groups_view`
-is left out: Odoo makes its text itself, from the groups.
+view editor and the website builder set). Without that mark, but written last by somebody else
+than the system and with another text before it (`arch_prev`), it may be: a script that wrote
+`arch_db` past Odoo's own mark looks the same as a view that was only switched off after an update.
+Those are named with `MAYBE`. `base.user_groups_view` is left out: Odoo makes its text itself.
 
 Nothing is put back: the change was made on another version's view, and only a person can say
 where it belongs now.
@@ -24,12 +24,13 @@ from pathlib import Path
 from .runner import Runner
 
 BACK = "put back to the standard view"
+MAYBE = "may have been changed by hand, is the standard view now"
 GONE = "not in the new Odoo"
 MANY = 1_000_000  # rows; the runner caps the bytes
 BATCH = 40  # texts per query
 
 EDITED = """\
-SELECT v.id, v.name, coalesce(v.model, '') AS model, min(d.module) AS app,
+SELECT v.id, v.name, coalesce(v.model, '') AS model, min(d.module) AS app, v.arch_updated AS marked,
        md5(v.arch_db->>'en_US') AS h
   FROM ir_ui_view v
   JOIN ir_model_data d ON d.model = 'ir.ui.view' AND d.res_id = v.id
@@ -52,7 +53,7 @@ def lost(runner: Runner, job_dir: Path) -> list[dict]:
         {
             "id": r["id"],
             "model": r["model"],
-            "what": BACK if r["id"] in now else GONE,
+            "what": GONE if r["id"] not in now else BACK if r["marked"] else MAYBE,
             "app": r["app"],
             "name": r["name"],
         }

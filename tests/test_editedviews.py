@@ -15,13 +15,14 @@ from odoo_open_migrate.pipeline import Pipeline
 from odoo_open_migrate.runner import RunError
 from odoo_open_migrate.runner.fake import FakeRunner
 
-FORM, KEPT, GONE = 11, 12, 13
+FORM, KEPT, GONE, PERHAPS = 11, 12, 13, 14
 REF = {
     FORM: ("res.partner.form", "res.partner", "base", {"en_US": "<form>old</form>"}),
     KEPT: ("Mail layout", "", "digest", {"en_US": "<t>kept</t>"}),
+    PERHAPS: ("sale.list", "sale.order", "sale", {"en_US": "<list>old</list>"}),
     GONE: ("title/form", "res.partner.title", "base", {"en_US": "<a/>", "nl_NL": "<b/>"}),
 }
-WORK = {FORM: "<form>new</form>", KEPT: "<t>kept</t>"}
+WORK = {FORM: "<form>new</form>", KEPT: "<t>kept</t>", PERHAPS: "<list>new</list>"}
 
 
 class Runner(FakeRunner):
@@ -32,7 +33,7 @@ class Runner(FakeRunner):
             if self.broken:
                 raise RunError("query_too_big", "more than fits")
             return [
-                {"id": i, "name": n, "model": m, "app": a, "h": t["en_US"]}
+                {"id": i, "name": n, "model": m, "app": a, "h": t["en_US"], "marked": i != PERHAPS}
                 for i, (n, m, a, t) in REF.items()
             ]
         if sql == editedviews.NOW:
@@ -63,6 +64,8 @@ def test_the_report_names_each_view_and_the_zip_has_its_old_text(tmp_path):
          "app": "base", "name": "res.partner.form"},
         {"id": GONE, "model": "res.partner.title", "what": "not in the new Odoo",
          "app": "base", "name": "title/form"},
+        {"id": PERHAPS, "model": "sale.order", "app": "sale", "name": "sale.list",
+         "what": "may have been changed by hand, is the standard view now"},
     ]  # fmt: skip
     path = p.left_behind(job.id)
     assert said["left_behind"] == {"size": path.stat().st_size}
@@ -74,6 +77,10 @@ def test_the_report_names_each_view_and_the_zip_has_its_old_text(tmp_path):
         ),
         "views/13-res.partner.title-title_form.xml": "<!-- base: not in the new Odoo -->\n<a/>",
         "views/13-res.partner.title-title_form.nl_NL.xml": "<b/>",
+        "views/14-sale.order-sale.list.xml": (
+            "<!-- sale: may have been changed by hand, is the standard view now -->\n"
+            "<list>old</list>"
+        ),
     }
 
 
@@ -100,7 +107,7 @@ def test_when_nobody_could_look_the_report_says_that(tmp_path):
 def test_many_views_are_read_in_parts(tmp_path, monkeypatch):
     monkeypatch.setattr(editedviews, "BATCH", 1)
     p, job = run(tmp_path, Runner())
-    assert len(zipfile.ZipFile(p.left_behind(job.id)).namelist()) == 3
+    assert len(zipfile.ZipFile(p.left_behind(job.id)).namelist()) == 4
 
 
 @needs_node

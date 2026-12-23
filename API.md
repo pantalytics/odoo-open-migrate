@@ -563,8 +563,9 @@ not one regular file, or over 100 GiB; it is never copied or served then.
 **Changed views of a Community backup.** A version hop writes the new version's
 text over Odoo's own views, also over one that somebody changed by hand. After
 a job with a version hop `report.community` is `{"views", "left_behind"}`:
-`views` as above, with `what` `put back to the standard view` or `not in the
-new Odoo`, and `left-behind` is the zip with the old text of each (`null` and
+`views` as above, with `what` `put back to the standard view`, `may have been
+changed by hand, is the standard view now` (Odoo's own mark is not on it, and a
+person wrote it last) or `not in the new Odoo`, and `left-behind` is the zip with the old text of each (`null` and
 `404` when there is none). `views_unknown` (a reason) is there when the
 comparison itself could not run. Nothing is put back: the change was made on
 another version's view (docs/spikes/edited_views.md).
