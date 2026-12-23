@@ -1,10 +1,11 @@
-"""The quality checks of docs/plan.md section 5 that one worker can run (1 to 8).
+"""The quality checks of docs/plan.md section 5 that one worker can run (1 to 9, 13, 14).
 
 Each compares `ref` (the backup as restored) with `work` (upgraded) through
 `runner.query`, read-only, or reads the hop logs. A check returns
 `{n, name, ok, detail}`; `detail` names ids, model names and counts, never
-a customer's values. Checks 9 and 10 are not in v1 (`ok=None`); 11 and 12
-belong to the pipeline.
+a customer's values. Checks 9, 13 and 14 also give `attention`: what a person has to look at
+in Odoo, by the name they gave it (compare_custom.py). Check 10 is not in v1 (`ok=None`); 11
+and 12 belong to the pipeline. Check 13 is in compare_values.py, 6 in compare_users.py.
 
 **Whose records.** Odoo removes records a module stops declaring (its demo
 and data records, which carry an xml id of that module), and the upgrade
@@ -16,7 +17,8 @@ and, for rows attached to a record (`res_model`/`model` with `res_id`, as
 chatter and attachments are), only those attached to such a record.
 
 **Check 1, the rule.** Per model present on both sides (minus `TECHNICAL`),
-the count of the customer's records must be equal. A model on one side only
+the customer's records must be the same ones: their count, and one number made of all their
+ids. A model on one side only
 (removed, renamed or merged by the hop) is listed with its count and does
 not fail the check. A count that differs is *explained*, and listed without
 failing, when a model with records only in the source is moved into it

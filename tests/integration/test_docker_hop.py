@@ -92,7 +92,7 @@ def test_hop_18_to_19(tmp_path):
         result = step("hop 18.0 to 19.0", runner.hop, job, ("18.0", "19.0"), [], [], [], True)
         assert result.ok, result.error_tail
         assert result.log.exists()
-        checks = step("quality", quality, runner, job, [result.log])
+        checks = step("quality", lambda: quality(runner, job, [result.log], hops=["18.0 to 19.0"]))
         step("pack 19.0", runner.pack, job, result_zip, "19.0")
         # The result restores like any backup, as 19.0, with the customer's partner.
         step("restore 19.0", runner.restore, back, result_zip)
@@ -119,11 +119,11 @@ def test_hop_18_to_19(tmp_path):
         print(f"{c['n']:2} {c['ok']!s:5} {c['name']}: {c['detail'][:400]}")
     print(f"--- result: {result_zip.stat().st_size} bytes, {len(names)} files, {packed.version}")
 
-    assert [c["n"] for c in checks] == list(range(1, 11))
-    assert all(c["ok"] is not None for c in checks[:8])
-    assert checks[8]["ok"] is None and checks[9]["ok"] is None
-    for n in (1, 2, 3, 4, 5, 6, 8):
-        assert checks[n - 1]["ok"], checks[n - 1]
+    checks = {c["n"]: c for c in checks}
+    assert sorted(checks) == [*range(1, 11), 13, 14]
+    assert checks[7]["ok"] is not None and checks[10]["ok"] is None
+    for n in (1, 2, 3, 4, 5, 6, 8, 9, 13, 14):
+        assert checks[n]["ok"], checks[n]
     assert packed.major == 19 and packed.edition == backup.COMMUNITY
     assert base[0]["v"].startswith("19.0.") and partner == [{"n": 1}]
     assert names[0] == "dump.sql" and "manifest.json" in names

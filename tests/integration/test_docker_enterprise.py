@@ -51,7 +51,9 @@ def test_enterprise_becomes_community(tmp_path):
     job = p.wait(job.id, 3600)
     assert job.state == "done", job.error
     checks = {c["n"]: c for c in job.report["checks"]}
-    assert all(checks[n]["ok"] for n in range(1, 9)), [c for c in checks.values() if not c["ok"]]
+    assert all(checks[n]["ok"] for n in (*range(1, 10), 13, 14)), [
+        c for c in checks.values() if not c["ok"]
+    ]
     assert job.report["community"]["installed"] and job.report["community"]["tables"]
     assert p.left_behind(job.id).stat().st_size
     result = backup.read(p.result(job.id))

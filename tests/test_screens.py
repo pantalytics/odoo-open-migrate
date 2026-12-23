@@ -75,6 +75,24 @@ def test_the_log_fold_shows_the_newest_run_of_the_hop():
     assert "LOG 2" in two["text"] and "LOG 1" not in two["text"]
 
 
+def test_what_needs_attention_is_named_with_the_broken_first():
+    look = {"what": 'View "Mine"', "where": "Views", "detail": "Switched off.", "stops": False}
+    stop = {"what": 'Automation rule "Call"', "where": "Rules", "detail": "Gone.", "stops": True}
+    checks = [
+        {"n": 9, "name": "Every screen opens", "ok": True, "detail": "", "attention": [look]},
+        {"n": 14, "name": "Automations", "ok": False, "detail": "x", "attention": [stop]},
+    ]
+    shown = render(job(state="needs_review", report={"checks": checks}))[0]["text"]
+    assert "2 things need attention" in shown
+    assert (
+        shown.index("Does not work") < shown.index('View "Mine"') < shown.index("Needs attention")
+    )
+    assert "Where: Rules." in shown
+    checks = [checks[0] | {"attention": []}]
+    none = render(job(state="done", report={"checks": checks}))[0]["text"]
+    assert "attention" not in none
+
+
 def test_a_check_that_did_not_finish_is_not_a_check_that_was_not_run():
     checks = [
         {"n": 1, "name": "Trial balance", "ok": True, "detail": ""},

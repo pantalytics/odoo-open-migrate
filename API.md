@@ -441,9 +441,22 @@ its state. The worker removes it as `DELETE` does (folder with backup and
 result zip, containers, volumes) at startup and then every hour; a job
 `running` or being checked at that moment waits for the next round.
 `retryable` is true on a `failed` job that `retry` takes. `checks` is the
-quality test (docs/plan.md section 5); `ok: null` means not run
+quality test (docs/plan.md section 5), in the order they ran, each with its
+number `n` (1 to 10, 13 and 14); `ok: null` means not run
 (`detail` "not run in v1") or not finished
 (`detail` `check_timeout`, or `check_failed` when its query stopped on an error).
+Checks 9, 13 and 14 also have `attention`, a list of what a person has to look
+at in the new Odoo: `{"what": "Automation rule \"Call back\"", "where":
+"Settings, Technical (with developer mode on), Automation, Automation Rules",
+"detail": "It uses the field mobile (of res.partner), not in the new version.",
+"stops": true}`. `stops` true: it does not work until somebody mends it, and
+the check fails. False: it was adjusted or switched off so that its screen
+opens, or something went with the new version. The names are the customer's
+own; `detail` of a check still has only counts, model names and ids.
+
+*Platform change that follows.* The platform shows `attention` beside the
+failed checks, with `stops` first, wherever it shows `problems`. It must not
+count on ten checks or on their place in the list: a check is found by `n`.
 
 ### Signed links
 

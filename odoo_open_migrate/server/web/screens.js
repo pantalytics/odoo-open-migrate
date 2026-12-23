@@ -397,6 +397,18 @@ function modeChoice(j) {
     option("live", "Go live", startsAgain(live)));
 }
 
+// What a person made in Odoo that no longer works or was changed so it does (`attention` of the
+// checks, compare_custom.py): what it is, where to find it, what is wrong with it.
+function attentionFold(j) {
+  const items = (j.report.checks || []).flatMap((c) => c.attention || []);
+  if (!items.length) return null;
+  const list = [...items.filter((i) => i.stops), ...items.filter((i) => !i.stops)];
+  return fold("attention", `${plural(list.length, "thing needs", "things need")} attention`,
+    h("ul", { class: "rows" }, list.map((i) => h("li", {},
+      h("span", { class: "what" }, h("b", {}, i.what), h("span", {}, i.detail), h("span", {}, sentence(`Where: ${i.where}`))),
+      badge(i.stops ? "bad" : "warn", i.stops ? "Does not work" : "Needs attention")))));
+}
+
 function screenDone(j) {
   const checks = j.report.checks || [];
   const leftOut = otherApps(j).filter((a) => a.state === "left_out");
@@ -420,6 +432,7 @@ function screenDone(j) {
       btn("download", ui.downloading ? "Preparing download" : label, () => download(j), { disabled: ui.downloading, attrs: { "aria-busy": ui.downloading ? "true" : null } }),
       left ? h("a", { class: "btn btn-outline", href: `/api/jobs/${j.id}/left-behind`, download: "", "data-focus": "left-behind" }, "Download other data") : null,
       btn("another", "Upgrade another backup", newBackup, { kind: "outline" })),
+    attentionFold(j),
     communityFold(j),
     remarksFold(j),
     rows.length ? fold("report", checks.length ? checksTitle(checks) : plural(leftOut.length, "app left out", "apps left out"), h("ul", { class: "rows" }, rows)) : null,

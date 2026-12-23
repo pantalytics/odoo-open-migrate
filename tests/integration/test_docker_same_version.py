@@ -114,7 +114,9 @@ def through(p: Pipeline, path: Path, code: dict[str, bytes], out: tuple[str, ...
     for c in job.report["checks"]:
         print(c["n"], c["ok"], c["name"], "|", c["detail"])
     checks = {c["n"]: c for c in job.report["checks"]}
-    assert all(checks[n]["ok"] for n in range(1, 9)), [c for c in checks.values() if not c["ok"]]
+    assert all(checks[n]["ok"] for n in (*range(1, 10), 13, 14)), [
+        c for c in checks.values() if not c["ok"]
+    ]
     result = backup.read(p.result(job.id))
     assert (result.series, result.edition, result.has_filestore) == ("19.0", "community", True)
     return job, result

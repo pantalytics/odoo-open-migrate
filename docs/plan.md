@@ -239,16 +239,24 @@ A job passes only if all of these hold. The report shows each line.
 3. Open receivables and payables per partner equal.
 4. Stock quantity per product per location equal; stock value equal.
 5. Every attachment present, filestore checksums equal.
-6. Users, their groups and their companies equal.
+6. Users, their passwords, second step, companies and effective rights equal: a
+   right that was added fails, whoever got it; one that went is named.
+13. Every stored value of every record equal, the links between records, the values
+    per company and the customer's own fields and tables included, minus a short
+    list of measured differences per hop ([checks.md](checks.md)).
 
 **Working Odoo:**
 7. Upgrade log without ERROR; warnings listed in the report.
 8. Every installed module installed, none `to upgrade` or broken.
-9. Every view of every installed model renders.
+9. Every screen opens: every active view put together and checked by the new Odoo,
+   every menu's screen asked for as the browser does, website and portal pages.
 10. Smoke flow in the test copy: quotation, sales order, delivery, invoice,
     payment, reconciled. Same for a purchase. Website pages answer 200.
 11. Every app the customer pointed to installs on the target and passes its
     own tests and an upgrade with the customer's data.
+
+14. What a person set up still works: automations, server and scheduled actions,
+    filters, templates, reports, rules and own fields name nothing that is gone.
 
 **Process:**
 12. A production run with the test's recipe passes without the agent.
