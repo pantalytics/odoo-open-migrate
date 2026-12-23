@@ -43,6 +43,7 @@ from pathlib import Path
 
 from . import compare_files, compare_stock
 from .compare_data import ADDED, MOVES, ONLY, PARTIAL, TECHNICAL
+from .compare_enterprise import one_sided
 from .compare_records import explain
 from .compare_sql import check, few, owned, parent_owned
 from .recipe import Recipe
@@ -58,7 +59,6 @@ BIG_TABLE = 1_000_000  # rows (pg_class.reltuples): counted in a statement of it
 CHECK_TIMEOUT_MS = 30 * 60 * 1000
 
 _MODEL = re.compile(r"^[a-z0-9_.]+$")
-_NAME = re.compile(r"^[a-z0-9_]+$")
 
 
 class Compare:
@@ -129,26 +129,14 @@ class Compare:
         return self._models[db]
 
     def one_side(self, db: str) -> set[str]:
-        """After Enterprise went: the models only its modules have (`ref`), or only the open
-        apps (`work`). A message or a file on a ticket is then on another model, or in what
-        stayed behind, and not compared by count."""
+        """After Enterprise went: the models only one side has (compare_enterprise.py). A
+        message or a file on a ticket is then on another model, or in what stayed behind,
+        and not compared by count."""
         if not self.enterprise:
             return set()
         if not self._one_side:
             opened = {m["name"] for m in self.runner.settled(self.job_dir).get("installed", [])}
-            for d, modules in (("ref", self.enterprise), ("work", opened)):
-                names = ", ".join(repr(m) for m in sorted(modules) if _NAME.match(m)) or "''"
-                rows = self.q(
-                    d,
-                    "WITH RECURSIVE l AS (SELECT name FROM ir_module_module "
-                    f"WHERE name IN ({names}) UNION SELECT m.name FROM l "
-                    "JOIN ir_module_module_dependency d ON d.name = l.name "
-                    "JOIN ir_module_module m ON m.id = d.module_id AND m.state = 'installed') "
-                    "SELECT m.model FROM ir_model m JOIN ir_model_data x "
-                    "ON x.model = 'ir.model' AND x.res_id = m.id "
-                    "GROUP BY m.model HAVING bool_and(x.module IN (SELECT name FROM l))",
-                )
-                self._one_side[d] = {r["model"] for r in rows if _MODEL.match(r["model"])}
+            self._one_side = one_sided(self, opened)
         return self._one_side[db]
 
     def views_gone(self) -> int:

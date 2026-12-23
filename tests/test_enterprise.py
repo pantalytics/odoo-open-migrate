@@ -3,7 +3,6 @@
 import io
 import json
 import zipfile
-from typing import ClassVar
 
 import pytest
 from engine_fakes import install
@@ -210,22 +209,86 @@ def test_every_repository_is_pinned_and_every_load_has_its_app():
 # -- the checks ----------------------------------------------------------------------
 
 
+class Sides:
+    """Answers checks 1 and 5's questions from {side: ({model: its modules}, {module: needs})}."""
+
+    def __init__(self, sides, opened=("pan_helpdesk",)):
+        self.sides, self.opened = sides, opened
+
+    def query(self, job_dir, db, sql, limit=0, timeout_ms=0):
+        owners, needs = self.sides[db]
+        if "AS needs" in sql:
+            return [{"name": m, "needs": n} for m, on in needs.items() for n in on]
+        if "FROM ir_model m LEFT JOIN" in sql:
+            pairs = [(m, x) for m, names in owners.items() for x in names or [None]]
+            return [{"model": m, "module": x} for m, x in pairs]
+        return self.rows(db, sql)
+
+    def settled(self, job_dir):
+        return {"installed": [{"name": m} for m in self.opened]}
+
+
+HELPDESK_REF = (
+    {
+        "res.partner": ["base", "x_quote"],
+        "helpdesk.ticket": ["helpdesk", "x_quote"],
+        "x.quote": ["x_quote", "x_quote_more"],
+        "x_custom": [],
+    },
+    {"helpdesk": ["base"], "x_quote": ["helpdesk"], "x_quote_more": ["x_quote"]},
+)
+
+
 def test_what_hangs_on_enterprises_models_is_not_counted(tmp_path):
-    class Runner:
-        seen: ClassVar[list] = []
-
-        def query(self, job_dir, db, sql, limit=0, timeout_ms=0):
-            self.seen.append((db, sql))
-            return [{"model": "helpdesk.ticket" if db == "ref" else "helpdesk.mgmt.ticket"}]
-
-        def settled(self, job_dir):
-            return {"installed": [{"name": "pan_helpdesk"}]}
-
-    cmp = Compare(Runner(), tmp_path, ["helpdesk"])
-    assert "NOT IN ('helpdesk.ticket')" in cmp.on_both("ref", "res_model")
+    """The customer's app that needed Enterprise was left out: its model went too."""
+    work = {"res.partner": ["base"], "helpdesk.mgmt.ticket": ["pan_helpdesk"], "x_custom": []}
+    runner = Sides({"ref": HELPDESK_REF, "work": (work, {"pan_helpdesk": ["base"]})})
+    cmp = Compare(runner, tmp_path, ["helpdesk"])
+    assert "NOT IN ('helpdesk.ticket', 'x.quote')" in cmp.on_both("ref", "res_model")
     assert "NOT IN ('helpdesk.mgmt.ticket')" in cmp.on_both("work", "res_model")
-    assert "IN ('helpdesk')" in Runner.seen[0][1] and "IN ('pan_helpdesk')" in Runner.seen[1][1]
-    assert Compare(Runner(), tmp_path).on_both("ref", "res_model") == ""
+    assert Compare(runner, tmp_path).on_both("ref", "res_model") == ""
+
+
+@pytest.mark.parametrize("needs", ["base", "pan_helpdesk"])
+def test_an_app_kept_with_new_code_is_compared_on_both_sides(tmp_path, needs):
+    """Its messages and files must be there after the run, whatever its new code needs."""
+    work = (
+        {
+            "res.partner": ["base"],
+            "helpdesk.mgmt.ticket": ["pan_helpdesk", "x_quote"],
+            "x.quote": ["x_quote"],
+            "x_custom": [],
+        },
+        {"pan_helpdesk": ["base"], "x_quote": [needs]},
+    )
+    cmp = Compare(Sides({"ref": HELPDESK_REF, "work": work}), tmp_path, ["helpdesk"])
+    assert cmp.one_side("ref") == {"helpdesk.ticket"}
+    assert "x.quote" not in cmp.one_side("work")
+
+
+def test_a_model_an_open_app_has_under_enterprises_name_is_on_neither_side(tmp_path):
+    """The old rows were set aside and made again, some with other ids: not one by one."""
+    work = ({"res.partner": ["base"], "helpdesk.ticket": ["pan_helpdesk"]}, {})
+    cmp = Compare(Sides({"ref": HELPDESK_REF, "work": work}), tmp_path, ["helpdesk"])
+    assert "helpdesk.ticket" in cmp.one_side("ref") and "helpdesk.ticket" in cmp.one_side("work")
+
+
+def test_a_lost_file_of_an_app_kept_with_new_code_fails_check_5(tmp_path):
+    class Files(Sides):
+        def rows(self, db, sql):
+            if "pg_class" in sql:
+                return [{"t": "ir_attachment", "r": 1}]
+            left_out = "'x.quote'" in sql.split("NOT IN (")[-1]
+            here = db == "ref" and not left_out  # the one file is on an x.quote, gone in work
+            if "GROUP BY 1" in sql:
+                return [{"b": 0, "n": 1, "h": "a"}] if here else []
+            return [{"id": 7, "c": "a"}] if here else []
+
+    work = ({"res.partner": ["base"], "x.quote": ["x_quote"]}, {"x_quote": ["base"]})
+    result = Compare(
+        Files({"ref": HELPDESK_REF, "work": work}), tmp_path, ["helpdesk"]
+    ).attachments()
+    assert result["ok"] is False and "1 missing: ids 7" in result["detail"]
 
 
 @pytest.mark.parametrize(
@@ -247,18 +310,15 @@ def test_which_module_is_enterprises(name, license_, author, theirs):
 
 
 def test_rows_that_stood_on_enterprise_went_with_it(tmp_path):
-    class Runner:
-        def query(self, job_dir, db, sql, limit, timeout_ms):
-            if "bool_and" in sql:
-                return [{"model": "helpdesk.ticket"}]
+    class Runner(Sides):
+        def rows(self, db, sql):
             assert "t.id IN (7, 9)" in sql and "m.model IN ('helpdesk.ticket')" in sql
             return [{"id": 7}]
 
-        def settled(self, job_dir):
-            return {}
-
-    c = Compare(Runner(), tmp_path, ["helpdesk"])
+    ticket = ({"helpdesk.ticket": ["helpdesk"]}, {})
+    opened = ({"helpdesk.ticket": ["pan_helpdesk"]}, {})
+    c = Compare(Runner({"ref": ticket, "work": opened}), tmp_path, ["helpdesk"])
     assert went_along(c, "mail.alias", {7, 9}) == {7}
     assert went_along(c, "res.partner", {7, 9}) == set()
     assert came_along(c, "mail.alias", {7, 9}) == {7}
-    assert went_along(Compare(Runner(), tmp_path), "mail.alias", {7, 9}) == set()
+    assert went_along(Compare(c.runner, tmp_path), "mail.alias", {7, 9}) == set()

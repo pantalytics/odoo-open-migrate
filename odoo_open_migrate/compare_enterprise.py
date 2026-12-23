@@ -1,11 +1,14 @@
-"""Check 1 after Enterprise went: rows no module owned that went because what they stand on
-is Enterprise's, or that came with a record in an open app. Measured on a filled Enterprise
-19.0 (docs/spikes/enterprise_to_community.md).
+"""Checks 1 and 5 after Enterprise went: the models that are on one side only, and the rows no
+module owned that went because what they stand on is Enterprise's, or that came with a record
+in an open app. Measured on a filled Enterprise 19.0 (docs/spikes/enterprise_to_community.md).
 """
 
 import re
 
+from .backup_dump import STUDIO
+
 _NAME = re.compile(r"^[a-z0-9_]+$")
+_MODEL = re.compile(r"^[a-z0-9_.]+$")
 
 _LEAVES = (
     "SELECT 1 FROM ir_model_data d WHERE d.module IN ({{leaving}}) "
@@ -32,6 +35,61 @@ GONE_WITH = {
         f"AND EXISTS ({_LEAVES.format(model='website.menu', id='o.id')}))"
     ),
 }
+
+
+def one_sided(cmp, opened: set[str]) -> dict[str, set[str]]:
+    """Per database the models whose messages and files are not compared.
+
+    `ref`: what Enterprise's modules had and no module that stays (strip.sql takes those off).
+    An app built on Enterprise, or on such an app, may have gone too, or may have come along
+    with new code: a model of its own is left out only when `work` does not have it.
+    `work`: the same for the open apps in `opened`, against the models `ref` is compared on.
+    """
+    ref, work = _owners(cmp, "ref"), _owners(cmp, "work")
+    gone, leaning = _of(cmp, "ref", ref, cmp.enterprise)
+    new, built = _of(cmp, "work", work, opened)
+    return {
+        "ref": gone | (leaning - work.keys()),
+        "work": (new | built) - (ref.keys() - gone),
+    }
+
+
+def _owners(cmp, db: str) -> dict[str, set[str]]:
+    """Every model and the installed modules with an xml id on it. Studio and an import put
+    ids on models too: those do not make it theirs."""
+    rows = cmp.q(
+        db,
+        "SELECT m.model, x.module FROM ir_model m LEFT JOIN (SELECT d.res_id, d.module "
+        "FROM ir_model_data d JOIN ir_module_module i ON i.name = d.module "
+        f"WHERE d.model = 'ir.model' AND i.state = 'installed' AND i.name <> '{STUDIO}') x "
+        "ON x.res_id = m.id",
+    )
+    owners: dict[str, set[str]] = {}
+    for r in rows:
+        if _MODEL.match(r["model"]):
+            owners.setdefault(r["model"], set()).update({r["module"]} - {None})
+    return owners
+
+
+def _of(cmp, db: str, owners: dict[str, set[str]], modules: set[str]) -> tuple[set, set]:
+    """The models only `modules` and what is built on them have: with an id of `modules`
+    itself, and without one."""
+    rows = cmp.q(
+        db,
+        "SELECT m.name, d.name AS needs FROM ir_module_module m "
+        "JOIN ir_module_module_dependency d ON d.module_id = m.id WHERE m.state = 'installed'",
+    )
+    on: dict[str, set[str]] = {}
+    for r in rows:
+        on.setdefault(r["needs"], set()).add(r["name"])
+    family, todo = set(modules), list(modules)
+    while todo:
+        found = on.get(todo.pop(), set()) - family
+        family |= found
+        todo += found
+    only = {m for m, names in owners.items() if names and names <= family}
+    own = {m for m in only if owners[m] & modules}
+    return own, only - own
 
 
 def _in(names) -> str:
