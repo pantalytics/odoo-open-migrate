@@ -98,9 +98,18 @@ def anchors(root, model):
     return found
 
 
+def rewritten(view):
+    """The view in the new version's words (modern.py) opens, with nothing left out."""
+    root = etree.fromstring(view.with_context(lang=None).arch_db)
+    if not modern(root) or not fits(view, etree.tostring(root, encoding="unicode")):
+        return False
+    return not problem(view)
+
+
 def adjusted(view, gone):
     """Take out what no longer fits; False when nothing of the view does."""
     root = etree.fromstring(view.with_context(lang=None).arch_db)
+    modern(root)
     gone += anchors(root, view.model)
     if view.model in env:
         prune(root, view.model, gone)
@@ -188,8 +197,13 @@ def repair(root, theirs):
         gone, copy = [], keep_copy(view.id)
         cr.execute("SELECT arch_db::text FROM ir_ui_view WHERE id = %s", (view.id,))
         old = cr.fetchone()[0]
-        if adjusted(view, gone) and not problem(view):
-            tell(view, "adjusted", why, gone)
+        what = "rewritten" if rewritten(view) else None
+        if what is None:
+            cr.execute("UPDATE ir_ui_view SET arch_db = %s::jsonb WHERE id = %s", (old, view.id))
+            env.invalidate_all()
+            what = "adjusted" if adjusted(view, gone) and not problem(view) else None
+        if what:
+            tell(view, what, why, gone)
             out["views"][-1]["copy"] = copy
             continue
         # Nothing of it fits: the view itself is the copy that keeps the text.

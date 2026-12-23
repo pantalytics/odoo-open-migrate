@@ -80,6 +80,31 @@ HOP_MAKES = {
         "EXISTS (SELECT 1 FROM stock_warehouse w "
         "WHERE t.id::text = to_jsonb(w)->>'repair_mto_pull_id')"
     ),
+    # A challenge of an app takes in every user, with a goal for each.
+    "gamification.goal": (
+        "EXISTS (SELECT 1 FROM ir_model_data cd JOIN ir_module_module cm ON cm.name = cd.module "
+        "WHERE cd.model = 'gamification.challenge' AND cd.res_id = t.challenge_id)"
+    ),
+    # The mail address of a maintenance team, that was the equipment category's before 19.0.
+    "mail.alias": (
+        "EXISTS (SELECT 1 FROM ir_model m WHERE m.id = t.alias_parent_model_id "
+        "AND m.model = 'maintenance.team')"
+    ),
+    # Wire transfer for each company, switched off.
+    "payment.provider": "t.state = 'disabled'",
+    # The hours of a schedule that an app brings.
+    "resource.calendar.attendance": (
+        "EXISTS (SELECT 1 FROM ir_model_data cd JOIN ir_module_module cm ON cm.name = cd.module "
+        "WHERE cd.model = 'resource.calendar' AND cd.res_id = t.calendar_id)"
+    ),
+    # An app's page in the menu of each website, as the app has it in the menu they are made from.
+    "website.menu": (
+        "EXISTS (SELECT 1 FROM website_menu o JOIN ir_model_data cd ON cd.res_id = o.id "
+        "AND cd.model = 'website.menu' JOIN ir_module_module cm ON cm.name = cd.module "
+        "WHERE o.url = t.url)"
+    ),
+    # The customer's own screen as it was, switched off, beside the adjusted one (screens/views.py).
+    "ir.ui.view": "NOT t.active AND t.name LIKE '%(before the upgrade)'",
     # The administrator joins a channel that a module made.
     "discuss.channel.member": (
         "EXISTS (SELECT 1 FROM ir_model_data cd JOIN ir_module_module cm ON cm.name = cd.module "
@@ -92,6 +117,8 @@ HOP_MAKES = {
 PARENTS = {
     "resource.calendar.attendance": ("resource.calendar", "calendar_id"),
     "ir.actions.server.history": ("ir.actions.server", "action_id"),
+    # 19.0 has no route "Dropship Subcontractor on Order" any more.
+    "stock.rule": ("stock.route", "route_id"),
 }
 
 # Lines Odoo makes itself with a record of a module: the versions of the code of a

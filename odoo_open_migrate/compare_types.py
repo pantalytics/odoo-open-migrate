@@ -7,16 +7,20 @@ on the two texts.
 
 import json
 import re
+from html import unescape
 
 from .compare_data import TECHNICAL
 from .compare_records import TABLES
 
+_TAG, _BREAK = re.compile(r"</?[a-zA-Z][^>]*>"), re.compile(r"<br\s*/?>")
 _NAME = re.compile(r"^[a-z0-9_]+$")
 _NUMBERS = ("numeric", "float8", "float4")
 _WHOLE = ("int2", "int4", "int8")
 _TEXTS = ("varchar", "text", "bpchar", "name")
 _JSON = ("jsonb", "json")
 _TIMES = ("timestamp", "timestamptz")
+# Models check 1 does not count, as a hop makes and drops rows of them; what stays is compared.
+VALUES_TOO = {"ir.attachment", "ir.config_parameter", "ir.default", "mail.tracking.value"}
 # Columns that hold the name of a model, which a hop may rename.
 MODEL_NAMES = {"model", "res_model", "model_name", "parent_res_model", "mailing_model_real"}
 
@@ -46,7 +50,7 @@ class Side:
             "WHERE m.transient IS NOT TRUE",
         ):
             self.fields.setdefault(r["model"], {})[r["name"]] = {**r, "own": r["state"] == "manual"}
-        self.models = {m for m in self.fields if self.table_of(m)} - TECHNICAL
+        self.models = {m for m in self.fields if self.table_of(m)} - (TECHNICAL - VALUES_TOO)
 
     def table_of(self, model: str) -> str | None:
         table = TABLES.get(model, model.replace(".", "_"))
@@ -94,7 +98,7 @@ def text_sql(column: str, mine: str, other: str, moves: dict[str, str]) -> str:
     if mine in _JSON:
         if other and other not in _JSON:  # one value, now per language or per company
             return (
-                "coalesce((SELECT string_agg(DISTINCT v.value, '|') FROM jsonb_each_text(CASE "
+                "coalesce((SELECT string_agg(DISTINCT v.value, chr(31)) FROM jsonb_each_text(CASE "
                 f"WHEN jsonb_typeof({q}::jsonb) = 'object' THEN {q}::jsonb ELSE '{{}}' END) v "
                 "WHERE v.value NOT IN ('', 'false', '0')), '')"
             )
@@ -111,14 +115,37 @@ def _loads(text: str):
         return None
 
 
+def _plain(html: str) -> str:
+    text = _TAG.sub(" ", _BREAK.sub(" ", html))
+    return " ".join(unescape(text).split())
+
+
+def _same_text(old: str, new: str) -> bool:
+    """Equal, or the text became a piece of HTML that says the same."""
+    if old == new or (not old and not new):
+        return True
+    return new[:1] == "<" and old[:1] != "<" and " ".join(old.split()) == _plain(new)
+
+
 def same(old: str, new: str) -> bool:
-    """The two texts say the same: a number written another way, or a text per language or
-    company that has every value it had (a language more is no loss)."""
+    """The two texts say the same: a number written another way, a text that became HTML, or one
+    per language or company that has every value it had (a language more is no loss)."""
+    if not old and not new:
+        return True
+    if chr(31) in new and chr(31) not in old:
+        return any(_same_text(old, x) for x in new.split(chr(31)))
     if old[:1] in "{[" and new[:1] in "{[" and old and new:
         a, b = _loads(old), _loads(new)
         if isinstance(a, dict) and isinstance(b, dict):
-            return all(b.get(k) == v or (not v and not b.get(k)) for k, v in a.items())
+            return all(
+                b.get(k) == v
+                or (not v and not b.get(k))
+                or (isinstance(v, str) and isinstance(b.get(k), str) and _same_text(v, b[k]))
+                for k, v in a.items()
+            )
         return a is not None and a == b
+    if _same_text(old, new):
+        return True
     try:
         return abs(float(old or 0) - float(new or 0)) < 1e-6
     except ValueError:

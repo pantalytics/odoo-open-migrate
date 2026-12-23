@@ -16,7 +16,13 @@ from .compare_sql import check, few, owned
 RENAMES = json.loads((Path(__file__).parent / "data" / "renames.json").read_text())
 
 # Rights a hop gives by itself, as (what the user has, what comes with it).
-GIVEN: dict[str, dict[tuple[str, str], str]] = {}
+GIVEN: dict[str, dict[tuple[str, str], str]] = {
+    "18.0 to 19.0": {
+        ("base.group_user", "project.group_project_recurring_tasks"): (
+            "a setting, not a right: shows recurring tasks, on as soon as one project has them"
+        ),
+    },
+}
 
 USERS = (
     "SELECT t.id, t.login, t.active, md5(coalesce(t.password, '')) AS password, "

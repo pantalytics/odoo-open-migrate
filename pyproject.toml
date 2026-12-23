@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.8", "httpx>=0.27", "moto[server]"]
+dev = ["pytest>=8", "ruff>=0.8", "httpx>=0.27", "moto[server]", "lxml>=5"]
 
 [project.scripts]
 odoo-open-migrate = "odoo_open_migrate.__main__:main"

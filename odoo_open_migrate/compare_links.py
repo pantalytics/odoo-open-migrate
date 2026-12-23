@@ -15,6 +15,7 @@ from .compare_sql import check, few
 from .compare_types import text_sql
 
 BUCKET = 20_000
+SMALL = 50_000  # links read at once
 WINDOW = 200_000  # ids of one model whose values per company are read at a time
 
 
@@ -64,7 +65,7 @@ def links(values) -> tuple[list[str], int]:
     wrong = []
     for link, (model, f, new) in todo.items():
         if sums[0][link] != sums[1][link]:
-            lost, made = _pairs(values, model, f, new)
+            lost, made = _pairs(values, model, f, new, [s[link][0] for s in sums])
             what = [f"{len(x)} {w}" for x, w in ((lost, "gone"), (made, "new")) if x]
             if what:
                 ids = few(sorted({a for a, _ in lost | made}), 5)
@@ -74,9 +75,33 @@ def links(values) -> tuple[list[str], int]:
     return wrong, len(todo)
 
 
-def _pairs(values, model: str, f: dict, new: dict) -> tuple[set, set]:
+def _pairs(values, model: str, f: dict, new: dict, sizes: list[int]) -> tuple[set, set]:
     """The links that went and that came, of records that are on both sides."""
     cmp, sides = values.cmp, ((values.ref, f), (values.work, new))
+    if max(sizes) < SMALL:
+        found = []
+        for side, x in sides:
+            sql = f'SELECT t.{x["a"]} AS a, t.{x["b"]} AS b FROM "{x["link"]}" t'
+            found.append({(r["a"], r["b"]) for r in cmp.q(side.db, sql)})
+        lost, made = found[0] - found[1], found[1] - found[0]
+    else:
+        lost, made = _pairs_by_range(cmp, sides)
+    ends = ((model, 0), (f["relation"], 1))
+    for name, end in ends:
+        ids = {pair[end] for pair in lost | made}
+        now = values.moves.get(name, name)
+        bad = _gone(values, values.ref, name, ids) | _gone(values, values.work, now, ids)
+        bad |= values.shipped["ref"].get(name, set()) | values.shipped["work"].get(now, set())
+        bad -= values.changed_by_person.get(name, set())
+        if name in known.SETUP:
+            bad |= values.untouched.get(name, set())
+        lost = {p for p in lost if p[end] not in bad}
+        made = {p for p in made if p[end] not in bad}
+    return lost, made
+
+
+def _pairs_by_range(cmp, sides) -> tuple[set, set]:
+    """The same for a table too big to read whole: only the ranges that differ."""
     hashed = []
     for side, x in sides:
         rows = cmp.q(
@@ -100,17 +125,6 @@ def _pairs(values, model: str, f: dict, new: dict) -> tuple[set, set]:
             found.append({(r["a"], r["b"]) for r in rows})
         lost |= found[0] - found[1]
         made |= found[1] - found[0]
-    ends = ((model, 0), (f["relation"], 1))
-    for name, end in ends:
-        ids = {pair[end] for pair in lost | made}
-        now = values.moves.get(name, name)
-        bad = _gone(values, values.ref, name, ids) | _gone(values, values.work, now, ids)
-        bad |= values.shipped["ref"].get(name, set()) | values.shipped["work"].get(now, set())
-        bad -= values.changed_by_person.get(name, set())
-        if name in known.SETUP:
-            bad |= values.untouched.get(name, set())
-        lost = {p for p in lost if p[end] not in bad}
-        made = {p for p in made if p[end] not in bad}
     return lost, made
 
 
@@ -326,6 +340,18 @@ def two_numbers(values) -> list[dict]:
                  "where": f"{where}, search for // in the phone number", "detail": detail
                  + " Calling or texting such a number does not work until one of them is out."}
             )  # fmt: skip
+    if "partner_mobile" in values.ref.columns.get("hr_applicant", {}):
+        sql = (
+            "SELECT count(*) AS n FROM hr_applicant t WHERE t.partner_phone <> '' "
+            "AND t.partner_mobile <> '' AND t.partner_phone <> t.partner_mobile"
+        )
+        if n := values.cmp.q("ref", sql)[0]["n"]:
+            items.append(
+                {"what": f"{n} applicants with a phone and a mobile number", "stops": False,
+                 "where": "Recruitment, Applications",
+                 "detail": "An application has one number now: the mobile one. The phone number is "
+                 "still on the contact, when the applicant has one."}
+            )  # fmt: skip
     return items
 
 
@@ -338,19 +364,23 @@ def attention(values) -> list[dict]:
             continue
         if f["field"] not in known.CARRIED_NAMES and not f["model"].startswith(known.PROGRAM):
             by_model.setdefault(f["model"], []).append(f)
-    for model, fields in sorted(by_model.items()):
+    if by_model:
+        said = []
+        for model, fields in sorted(by_model.items()):
+            some = [f"{f['label']} ({f['field']}, on {f['records']})" for f in fields]
+            said.append(f"{model}: {few(some, 6)}")
+        items.append(
+            {"what": f"{sum(map(len, by_model.values()))} fields that had a value",
+             "where": "nowhere: the new version of Odoo does not have them", "stops": False,
+             "detail": f"{'; '.join(said)}."}
+        )  # fmt: skip
+    if values.went:
         said = [
-            f"{f['label']} ({f['field']}, on {f['records']})"
-            for f in sorted(fields, key=lambda f: -f["records"])
+            f"{n} of {model}{f' ({names})' if names else ''}" for model, names, n in values.went
         ]
         items.append(
-            {"what": f"Fields of {model} the new version does not have", "stops": False,
-             "where": "nowhere: it is no longer part of Odoo", "detail": f"{few(said, 12)}."}
-        )  # fmt: skip
-    for model, names, n in values.went:
-        items.append(
-            {"what": f"{n} records of {model} that came with an app",
-             "where": "not in the new version", "stops": False,
-             "detail": f"The app no longer has them, and nobody changed or used them: {names}."}
+            {"what": f"{sum(n for *_, n in values.went)} demo and standard records",
+             "where": "nowhere: the apps they came with no longer have them", "stops": False,
+             "detail": f"Nobody had changed or used them: {'; '.join(said)}."}
         )  # fmt: skip
     return items

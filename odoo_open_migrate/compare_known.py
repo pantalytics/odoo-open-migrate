@@ -11,8 +11,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 NOT_VALUES = {"id", "write_date", "write_uid"}
-STRUCTURE: set[str] = set()
-STRUCTURE_PREFIXES: tuple[str, ...] = ("ir.model", "ir.module")
+# Parts of the program: made from the code by every update.
+STRUCTURE = {
+    "ir.model", "ir.model.fields", "ir.model.fields.selection", "ir.model.constraint",
+    "ir.model.relation", "ir.model.data", "ir.model.inherit", "mail.message.subtype",
+}  # fmt: skip
+STRUCTURE_PREFIXES: tuple[str, ...] = ("ir.module",)
+STRICT = {("ir_rule", "active")}  # a rule of a module that is off lets everybody see all
+
 # Models that became another one with ids of its own, and the column there that has the old id.
 OTHER_IDS = {
     "hr.contract": "openupgrade_legacy_19_0_contract_id",
@@ -20,6 +26,8 @@ OTHER_IDS = {
     "sale.order.template.option": "openupgrade_legacy_19_0_option_id",
     "sale.order.option": "",  # nothing keeps it: check 1 counts them
 }
+# Shipped records that go with another one or that no customer knows by name.
+QUIET = ("account.report", "mail.", "onboarding.", "survey.question", "survey.user", "website.")
 PROGRAM = ("ir.", "res.groups", "mail.message.subtype")  # parts of Odoo itself, not named when gone
 
 # Set-up a module ships and that is no business record. On a row nobody changed (its last
@@ -73,6 +81,11 @@ def one_of(pairs: dict[str, str | tuple], gone: bool = False) -> Callable:
     return rule
 
 
+def image_size(old: str, new: str) -> bool:
+    """An image field that is kept in another size."""
+    return old == new or (old.startswith("image_") and new.startswith("image_"))
+
+
 def joined(old: str, new: str) -> bool:
     """One value put behind the other, or where there was none."""
     return old == "" or new.startswith(f"{old} // ")
@@ -102,10 +115,12 @@ class Known:
     sql: dict[tuple[str, str], tuple] = field(default_factory=dict)
     # Links that may be empty on anyone's record when the shipped record they named went.
     went: set[tuple[str, str]] = field(default_factory=set)
+    # Rows that became something else (SQL on the source's row `t`), not compared by value.
+    leave_out: dict[str, str] = field(default_factory=dict)
     # Columns that are there with another meaning: named as a field that went.
     dropped: set[tuple[str, str]] = field(default_factory=set)
-    # Allowed only on a module's record that nobody changed.
-    shipped: dict[tuple[str, str], Callable] = field(default_factory=dict)
+    # Table to what is allowed there on a module's record that nobody changed.
+    shipped: dict[str, Callable] = field(default_factory=dict)
     # Xml id to the fields OpenUpgrade writes again on it (data/renames.json).
     noupdate: dict[str, set[str]] = field(default_factory=dict)
 
@@ -120,7 +135,45 @@ _MONTHS = {
 
 HOPS: dict[str, Known] = {
     "16.0 to 17.0": Known(),
-    "17.0 to 18.0": Known(),
+    "17.0 to 18.0": Known(
+        allow={
+            ("account_analytic_plan", "complete_name"): ANY,  # follows the plan's name
+            # A transfer is two payments now, each with its own journal, which is compared.
+            ("account_payment", "destination_journal_id"): ANY,
+            # The outstanding account that was the company's default (deviations/payments_18).
+            ("account_payment_method_line", "payment_account_id"): was_empty,
+            ("fleet_vehicle", "name"): ANY,  # made of brand, model and plate
+            # The candidate has one number, the mobile one where there were two: named.
+            ("hr_applicant", "partner_phone"): ANY,
+            ("hr_applicant", "partner_phone_sanitized"): ANY,
+            ("hr_applicant", "phone_sanitized"): was_empty,
+            ("hr_leave", "duration_display"): ANY,  # days and hours put in words
+            ("ir_ui_view", "type"): one_of({"tree": "list"}),
+            # The field that changed is written out where it is not there any more.
+            ("mail_tracking_value", "field_id"): one_of({}, gone=True),
+            ("mail_tracking_value", "field_info"): was_empty,
+            ("product_template", "service_tracking"): one_of({"no": ("no", "event")}),
+            ("project_task", "progress"): ANY,  # a part of 1, no longer of 100
+            ("purchase_requisition", "state"): one_of(
+                {"in_progress": "confirmed", "ongoing": "confirmed", "open": "confirmed"}
+            ),
+            # The analytic account of the order, on its lines (deviations/sale_analytic_18).
+            ("sale_order_line", "analytic_distribution"): was_empty,
+            ("stock_picking_type", "default_location_src_id"): was_empty,  # now required
+            ("stock_picking_type", "default_location_dest_id"): was_empty,
+            # Worked out from the forecast, kept apart from what a person filled in.
+            ("stock_warehouse_orderpoint", "qty_to_order"): ANY,
+        },
+        # The PDF before and after a quotation, now records of their own; check 5 has the files.
+        leave_out={"ir_attachment": "t.res_field IN ('sale_header', 'sale_footer')"},
+        sql={
+            # "Storable" is a mark on goods now, not a type.
+            ("product_template", "type"): (
+                None,
+                "CASE WHEN t.type = 'consu' AND t.is_storable THEN 'product' ELSE t.type END",
+            ),
+        },
+    ),
     "18.0 to 19.0": Known(
         allow={
             # The boxes of the VAT return: "+1a" and "-1a" are one tag "1a" now. Whether each
@@ -158,7 +211,6 @@ HOPS: dict[str, Known] = {
             ("hr_leave_accrual_plan", "carryover_month"): one_of(_MONTHS),
             ("mrp_workorder", "state"): one_of({"waiting": "blocked", "pending": "blocked"}),
             ("project_task", "priority"): one_of({"1": "2"}),  # three stars now, one was high
-            ("purchase_order", "access_token"): was_empty,
             # The paths follow `parent_id`, which is compared; the top category "All" and the
             # locations "Partners" and "Virtual Locations" are no parents any more.
             ("product_category", "complete_name"): ANY,
@@ -184,7 +236,7 @@ HOPS: dict[str, Known] = {
             ),
         },
         dropped={("hr_contract", "name")},
-        shipped={("survey_user_input", "*"): ANY},  # a demo survey's answers, scored again
+        shipped={"survey_user_input": ANY},  # a demo survey's answers, scored again
     ),
 }
 
@@ -192,16 +244,26 @@ HOPS: dict[str, Known] = {
 def for_hops(hops: list[str]) -> Known:
     renames = json.loads((Path(__file__).parent / "data" / "renames.json").read_text())
     out = Known(
-        shipped={(m.replace(".", "_"), "*"): ANY for m in SETUP},
         allow={
             # A number of ir.model, given out again; the model's name beside it is compared.
             ("mail_activity", "res_model_id"): ANY,
             ("ir_act_server", "model_id"): ANY,
+            ("ir_model_access", "model_id"): ANY,
+            # Of a file its record, name and kind are compared here, its content by check 5.
+            ("ir_attachment", "store_fname"): ANY,
+            ("ir_attachment", "checksum"): ANY,
+            ("ir_attachment", "file_size"): ANY,
+            ("ir_attachment", "index_content"): ANY,
+            ("ir_attachment", "res_field"): image_size,
+            # The secret in a link; one that had none gets it.
+            ("account_move", "access_token"): was_empty,
+            ("purchase_order", "access_token"): was_empty,
         },
     )
     for hop in hops:
         known = HOPS.get(hop, Known())
         out.sql |= known.sql
+        out.leave_out |= known.leave_out
         out.went |= known.went
         out.dropped |= known.dropped
         for mine, theirs in ((out.allow, known.allow), (out.shipped, known.shipped)):

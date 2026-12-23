@@ -99,6 +99,12 @@ ALL = (
         upstream="not offered yet",
     ),
     Deviation(
+        name="pos_tokens_18",
+        hop="17.0 to 18.0",
+        why="Every point of sale gets another token, and printed QR codes open nothing.",
+        upstream="not offered yet",
+    ),
+    Deviation(
         name="fleet_contract_names_18",
         hop="17.0 to 18.0",
         why="The name a person gave a vehicle contract is worked out again.",

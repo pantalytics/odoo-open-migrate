@@ -48,6 +48,9 @@ DAMAGES: dict[str, tuple[int, str]] = {
         "SELECT 'new@example.com', true, partner_id, company_id, 'email' FROM res_users "
         "WHERE login = 'sales@example.com'"),
     "access rule switched off": (13, "UPDATE ir_rule SET active = false"),
+    "a module's access rule switched off": (
+        13, "UPDATE ir_rule t SET active = false WHERE t.active AND EXISTS (SELECT 1 FROM "
+        "ir_model_data d WHERE d.model = 'ir.rule' AND d.res_id = t.id AND d.noupdate)"),
     "access rule lets all through": (
         13, "UPDATE ir_rule t SET domain_force = '[]' WHERE " + OWN.format("ir.rule", "t")),
     "own access rights widened": (

@@ -21,7 +21,7 @@ from .dockerbase import CORE_ADDONS
 log = logging.getLogger(__name__)
 
 HERE = Path(screens.__file__).parent
-PARTS = ("paths", "views", "refs", "pages")
+PARTS = ("paths", "modern", "views", "refs", "pages")
 KEEP = Path(keep.__file__).parent
 KEEP_AT = "/keep"
 KEEP_MOUNT = ("-v", f"{KEEP.resolve()}:{KEEP_AT}:ro")

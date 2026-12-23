@@ -30,14 +30,37 @@ from pathlib import Path
 
 from . import compare_known as known
 from .compare_data import MOVES
-from .compare_look import BUCKET, MAX_RANGES, Difference, Look, Table, ranges, windows, without
+from .compare_look import (
+    BUCKET,
+    COLUMNS_AT_A_TIME,
+    MAX_RANGES,
+    Difference,
+    Look,
+    Table,
+    ranges,
+    windows,
+    without,
+)
 from .compare_sql import few
 from .compare_types import Side, text_sql
+from .runner import RunError
 
 RENAMES = json.loads((Path(__file__).parent / "data" / "renames.json").read_text())
 NAMED = 25  # records that went with an app, shown by name
-COLUMNS_AT_A_TIME = 40
+MAX_ANSWER = 8_000_000  # bytes that one statement is expected to answer
 MAX_SQL = 90_000  # characters in one statement: it is one argument of a command
+
+
+def _named(model: str) -> str:
+    """SQL: the row `t` has an xml id, a product also through its variant."""
+    named = "EXISTS (SELECT 1 FROM ir_model_data d WHERE d.model = '{}' AND d.res_id = {})"
+    if model != "product.template":
+        return named.format(model, "t.id")
+    variant = named.format("product.product", "p.id")
+    return (
+        f"({named.format(model, 't.id')} OR EXISTS (SELECT 1 FROM product_product p "
+        f"WHERE p.product_tmpl_id = t.id AND {variant}))"
+    )
 
 
 class Values(Look):
@@ -51,7 +74,8 @@ class Values(Look):
         self.went: list[tuple[str, str, int]] = []  # model, names, how many: shipped, gone
         self.went_wrong: list[str] = []  # the same, but a person had changed them
         self.went_ids: dict[str, set[int]] = {}  # model to the shipped ids that went
-        self._names: dict[str, dict[int, list[str]]] = {}
+        self.template_of: dict[int, int] = {}  # of the products an app brought
+        self._again: dict[str, dict[int, set[str]]] | None = None
         self.links_gone: list[tuple] = []
         self.shipped: dict[str, dict[str, set[int]]] = {}
         self.changed_by_person: dict[str, set[int]] = {}  # model to shipped ids
@@ -88,9 +112,7 @@ class Values(Look):
             if not name or not new or "id" not in self.ref.columns[name]:
                 continue
             t = Table(name, new, model, f'"{new}"')
-            if model != now and model in known.OTHER_IDS:  # made anew, on another day
-                for column in ("create_date", "create_uid"):
-                    t.pairs.pop(column, None)
+            if model != now and model in known.OTHER_IDS:
                 was = known.OTHER_IDS[model]
                 if was not in self.work.columns[new]:
                     continue
@@ -102,6 +124,10 @@ class Values(Look):
             for column in self.ref.columns[name]:
                 if column in known.NOT_VALUES or column not in self.ref.fields[model]:
                     continue
+                if self.known.allow.get((name, column)) is known.ANY:
+                    continue
+                if t.source[0] == "(" and column in ("create_date", "create_uid"):
+                    continue  # made anew by the hop, on another day
                 if (name, column) in self.known.dropped:
                     t.gone.append(column)
                     continue
@@ -132,24 +158,34 @@ class Values(Look):
         old = self.ref.columns[t.name][column]
         return text_sql(place, self.work.columns[t.now][place], old, {})
 
-    def many(self, side: Side, selects: dict) -> dict:
-        """Run many one-row selects of a json array in as few statements as they fit in."""
-        out, batch, size = {}, [], 0
-
-        def flush():
-            if batch:
-                for r in self.cmp.q(side.db, " UNION ALL ".join(batch)):
-                    out[r["k"]] = r["v"]
-
+    def many(self, side: Side, selects: dict, sizes: dict | None = None) -> dict:
+        """Run many one-row selects of a json value in as few statements as they fit in. A value
+        too big for one answer is None; `sizes` is what each is expected to answer, in bytes."""
+        out, batch, size, answer = {}, {}, 0, 0
         for key, sql in selects.items():
-            part = f"SELECT '{key}' AS k, {sql}"
-            if batch and size + len(part) > MAX_SQL:
-                flush()
-                batch, size = [], 0
-            batch.append(part)
+            part, says = f"SELECT '{key}' AS k, {sql}", (sizes or {}).get(key, 0)
+            if batch and (size + len(part) > MAX_SQL or answer + says > MAX_ANSWER):
+                out |= self._ask(side, batch)
+                batch, size, answer = {}, 0, 0
+            batch[key] = part
             size += len(part) + 11
-        flush()
-        return out
+            answer += says
+        return out | (self._ask(side, batch) if batch else {})
+
+    def _ask(self, side: Side, batch: dict[str, str]) -> dict:
+        try:
+            rows = self.cmp.q(side.db, " UNION ALL ".join(batch.values()))
+        except RunError as exc:
+            if exc.reason != "query_too_big":
+                raise
+            if len(batch) == 1:
+                return dict.fromkeys(batch)
+            keys = list(batch)
+            half = len(keys) // 2
+            return self._ask(side, {k: batch[k] for k in keys[:half]}) | self._ask(
+                side, {k: batch[k] for k in keys[half:]}
+            )
+        return {r["k"]: r["v"] for r in rows}
 
     def _presence(self, tables: list[Table]) -> list[Table]:
         """The tables with records, with the ids to leave out in `skip`."""
@@ -159,11 +195,22 @@ class Values(Look):
         )
         tables = [t for t in tables if some.get(t.name)]
         self.owned = self.ref.owned()
+        if products := self.owned.get("product.product"):  # its template has no name of its own
+            rows = self.cmp.q("ref", "SELECT id, product_tmpl_id AS t FROM product_product")
+            self.template_of = {r["id"]: r["t"] for r in rows if r["id"] in products}
+            self.owned.setdefault("product.template", set()).update(self.template_of.values())
         shipped = self.shipped = {s.db: s.shipped() for s in (self.ref, self.work)}
+        for of in shipped.values():
+            templates = {self.template_of.get(i) for i in of.get("product.product", ())} - {None}
+            of.setdefault("product.template", set()).update(templates)
         for t in tables:
             now = self.moves[t.model]
             t.skip |= shipped["ref"].get(t.model, set()) | shipped["work"].get(now, set())
         self._person(tables)
+        for t in tables:
+            if sql := self.known.leave_out.get(t.name):
+                rows = self.cmp.q("ref", f'SELECT t.id FROM "{t.name}" t WHERE {sql}')
+                t.skip |= {r["id"] for r in rows}
         self._not_on_both(tables)
         for t in tables:
             if went := t.only_ref & self.owned.get(t.model, set()):
@@ -180,8 +227,7 @@ class Values(Look):
             self.ref,
             {
                 t.name: "coalesce(json_agg(t.id), '[]') AS v FROM (SELECT t.id FROM "
-                f'"{t.name}" t WHERE t.write_uid > 1 AND EXISTS (SELECT 1 FROM ir_model_data d '
-                f"WHERE d.model = '{t.model}' AND d.res_id = t.id)) t"
+                f'"{t.name}" t WHERE t.write_uid > 1 AND {_named(t.model)}) t'
                 for t in with_uid
             },
         )
@@ -202,33 +248,38 @@ class Values(Look):
         # A new record has a higher id than any the source had, so most are out at once.
         b = self.many(self.work, {t.name: sql.format(t.rows(1), a[t.name][2]) for t in tables})
         for t in tables:
-            t.top = a[t.name][2]
-            if a[t.name][:2] != b[t.name][:2]:
-                t.skip |= self._differ_ids(t, t.top)
+            t.count, t.top = a[t.name][0], a[t.name][2]
+        differ = [t for t in tables if a[t.name][:2] != b[t.name][:2]]
+        small = [t for t in differ if t.top < BUCKET]
+        sql = "coalesce(json_agg(t.id), '[]') AS v FROM {0} t WHERE t.id <= {1}"
+        ids = [
+            self.many(side, {t.name: sql.format(t.rows(n), t.top) for t in small})
+            for n, side in enumerate((self.ref, self.work))
+        ]
+        for t in differ:
+            old, new = (set(i[t.name]) for i in ids) if t.top < BUCKET else self._differ_ids(t)
+            t.only_ref = old - new
+            t.skip |= old ^ new
 
-    def _differ_ids(self, t: Table, top: int) -> set[int]:
-        """The ids up to `top` that only one side has."""
-        sides = []
+    def _differ_ids(self, t: Table) -> list[set[int]]:
+        """The ids of each side in the ranges where the two are not the same."""
+        sides, ids = [], [set(), set()]
         for n, side in enumerate((self.ref, self.work)):
             sql = (
                 f"SELECT t.id / {BUCKET} AS b, bit_xor(hashtextextended('', t.id))::text AS h "
-                f"FROM {t.rows(n)} t WHERE t.id <= {top} GROUP BY 1"
+                f"FROM {t.rows(n)} t WHERE t.id <= {t.top} GROUP BY 1"
             )
             sides.append({r["b"]: r["h"] for r in self.cmp.q(side.db, sql)})
-        out: set[int] = set()
         for b in sorted(sides[0].keys() | sides[1].keys()):
             if sides[0].get(b) == sides[1].get(b):
                 continue
-            ids = []
             for n, side in enumerate((self.ref, self.work)):
                 sql = (
                     f"SELECT t.id FROM {t.rows(n)} t WHERE t.id >= {b * BUCKET} "
-                    f"AND t.id < {(b + 1) * BUCKET} AND t.id <= {top}"
+                    f"AND t.id < {(b + 1) * BUCKET} AND t.id <= {t.top}"
                 )
-                ids.append({r["id"] for r in self.cmp.q(side.db, sql)})
-            out |= ids[0] ^ ids[1]
-            t.only_ref |= ids[0] - ids[1]
-        return out
+                ids[n] |= {r["id"] for r in self.cmp.q(side.db, sql)}
+        return ids
 
     def _where(self, t: Table, window) -> str:
         return f"t.id <= {t.top} AND {without(t.skip, *window)}"
@@ -280,14 +331,18 @@ class Values(Look):
         by_table: dict[str, dict[str, list[str]]] = {}
         for (name, column), places in self._hashes(tables).items():
             by_table.setdefault(name, {})[column] = places
+        spots = {
+            t.name: [(c, p) for c, places in by_table.get(t.name, {}).items() for p in places]
+            for t in tables
+        }
+        small = [(t, spots[t.name]) for t in tables if t.top < BUCKET and spots[t.name]]
+        found = {t.name: f for (t, _), f in zip(small, self._look_small(small), strict=True)}
         for t in tables:
-            columns = by_table.get(t.name, {})
-            spots = [(c, p) for c, places in columns.items() for p in places]
-            found: dict[tuple, Difference] = {}
-            for n in range(0, len(spots), COLUMNS_AT_A_TIME):
-                found |= self._look(t, spots[n : n + COLUMNS_AT_A_TIME])
-            for column, places in columns.items():
-                self._judge(t, [found[(column, p)] for p in places if (column, p) in found])
+            here = found.setdefault(t.name, {})
+            for n in range(0, len(spots[t.name]) if t.top >= BUCKET else 0, COLUMNS_AT_A_TIME):
+                here |= self._look(t, spots[t.name][n : n + COLUMNS_AT_A_TIME])
+            for column, places in by_table.get(t.name, {}).items():
+                self._judge(t, [here[(column, p)] for p in places if (column, p) in here])
         self._gone_fields(tables)
         self._went(tables)
         self.compared = (len(tables), sum(len(t.pairs) for t in tables))
@@ -325,8 +380,13 @@ class Values(Look):
                 self.went_wrong.append(
                     f"{len(changed)} {t.model} you had changed are gone: ids {few(changed)}"
                 )
+            if t.model in known.SETUP or t.model.startswith(known.QUIET):
+                continue
             columns = self.ref.columns[t.name]
-            label = next((c for c in ("complete_name", "name") if c in columns), "id")
+            label = next((c for c in ("complete_name", "name", "title") if c in columns), None)
+            if label is None:
+                self.went.append((t.model, "", len(went)))
+                continue
             some = ", ".join(map(str, sorted(went)[:NAMED]))
             rows = self.cmp.q(
                 "ref",

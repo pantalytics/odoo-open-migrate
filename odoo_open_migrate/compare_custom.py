@@ -7,8 +7,8 @@ has acted, and fails the check. A view that was switched off or adjusted does no
 opens. The names in these items are the customer's own; `detail` of the check has only counts.
 
 A look at the two databases alone adds what no screen can tell: the customer's own views,
-filters and automations that are gone, standard screens a person had edited and that are
-standard again, and an automation that no longer watches the field it waited for.
+filters and automations that are gone, and an automation that no longer watches the field it
+waited for. Odoo's own views that a person had edited are editedviews.py's.
 """
 
 from .compare_sql import check, few
@@ -83,7 +83,18 @@ def missing_words(missing: list[dict]) -> str:
 def screens(seen: dict) -> dict:
     """Check 9 from what `runner.screens` saw."""
     items, broken, mended = [], 0, 0
+    again = [v["name"] for v in seen.get("views", []) if v["what"] == "rewritten"]
+    if again:
+        items.append(
+            {"what": f"{len(again)} of your own views written the new way", "stops": False,
+             "where": WHERE["view"],
+             "detail": f"{few(again)}: Odoo changed how a list and a condition are written. "
+             f"Nothing was left out. The old text is in a switched off view with the same name "
+             'and "(before the upgrade)" behind it.'}
+        )  # fmt: skip
     for v in seen.get("views", []):
+        if v["what"] == "rewritten":
+            continue
         why = WHY[v["why"]] if v["why"] in WHY else WHY["other"]
         if v["missing"]:
             why = f"it uses {missing_words(v['missing'])}, not in the new version"
@@ -115,6 +126,7 @@ def screens(seen: dict) -> dict:
         f"{looked.get('pages', 0)} pages opened"
     )
     detail += f"; {broken} do not open" if broken else ""
+    detail += f"; {len(again)} of your own views written the new way" if again else ""
     detail += f"; {mended} of your own views adjusted or switched off" if mended else ""
     if left := seen.get("not_looked"):
         detail += f"; not looked at: {few(left)}"
@@ -132,7 +144,7 @@ def set_up(cmp, seen: dict) -> dict:
                  stops=r["kind"] in STOPS)
         )  # fmt: skip
     gone = _gone(cmp)
-    items += gone + _watched(cmp) + _edited(cmp)
+    items += gone + _watched(cmp)
     stop = sum(i["stops"] for i in items)
     n = sum(v for k, v in seen.get("looked", {}).items() if "." in k)
     detail = f"{n} automations, filters, templates, reports, rules and own fields looked at"
@@ -217,28 +229,3 @@ def _watched(cmp) -> list[dict]:
                 item("automation", r["name"], f"It waited for a change of {words}; {what}.", True)
             )
     return items
-
-
-def _edited(cmp) -> list[dict]:
-    """Standard screens a person had edited: a new version writes its own text over them."""
-    sql = (
-        "SELECT t.id, t.name, t.arch_updated, md5(t.arch_db::text) AS h FROM ir_ui_view t "
-        "WHERE t.arch_updated AND t.name <> 'res.users.groups'"  # that one Odoo writes itself
-    )
-    before = {r["id"]: r for r in cmp.q("ref", sql + f" AND NOT ({_own('', 'ir.ui.view')})")}
-    if not before:
-        return []
-    ids = ", ".join(map(str, before))
-    now = {
-        r["id"]: r["h"]
-        for r in cmp.q(
-            "work",
-            f"SELECT id, md5(arch_db::text) AS h FROM ir_ui_view WHERE id IN ({ids})",
-        )
-    }
-    words = "You had edited this standard screen. The new version's own is in its place."
-    return [
-        item("view", r["name"], words)
-        for i, r in list(before.items())[:MOST]
-        if now.get(i) != r["h"]
-    ]

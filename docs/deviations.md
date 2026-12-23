@@ -38,6 +38,15 @@ the steps. What a transfer moves, what an automation writes and when an invoice
 is due were then done in Odoo 17.0 itself. None of the wrong figures failed a
 check: checks 1 to 6 count records and posted amounts.
 
+### `fleet_contract_names_17`
+
+- **Hop:** 16.0 to 17.0
+- **Upstream:** not offered yet
+- **Why:** Odoo works the name of a vehicle contract out again when the kind of contract is
+  written, and an update writes the kinds the app came with. "Lease van Anna" becomes
+  "Leasing Brand/Model/Plate" on every contract of that kind.
+- **What it does:** keeps the names before the hop and puts them back after it.
+
 ### `payment_terms_17`
 
 - **Hop:** 16.0 to 17.0
@@ -135,6 +144,24 @@ check: checks 1 to 6 count records and posted amounts.
 
 The four steps of 17.0 to 18.0 were measured on a 17.0 database with a case of each
 (`tests/integration/test_steps_18.py`), against what 18.0's own code computes.
+
+### `pos_tokens_18`
+
+- **Hop:** 17.0 to 18.0
+- **Upstream:** not offered yet
+- **Why:** OpenUpgrade gives every point of sale a new access token, so that a new column does
+  not have the same value everywhere. Where self-ordering was installed there was one already,
+  and it is in the QR codes on the tables.
+- **What it does:** puts the old token back, unless two points of sale had the same one.
+
+### `fleet_contract_names_18`
+
+- **Hop:** 17.0 to 18.0
+- **Upstream:** not offered yet
+- **Why:** Odoo works the name of a vehicle contract out again when the kind of contract is
+  written, and an update writes the kinds the app came with. "Lease van Anna" becomes
+  "Leasing Brand/Model/Plate" on every contract of that kind.
+- **What it does:** keeps the names before the hop and puts them back after it.
 
 ### `payments_18`
 
@@ -247,6 +274,25 @@ The four steps of 17.0 to 18.0 were measured on a 17.0 database with a case of e
   other spaces is in the field twice, and nothing can dial that.
 - **What it does:** the same number: the phone as it was. Two that differ stay together, as
   neither may be lost; check 13 says how many and where to find them.
+
+### `applicant_skills_19`
+
+- **Hop:** 18.0 to 19.0
+- **Upstream:** not offered yet
+- **Why:** 18.0 moved an applicant's skills to the candidate and left the old table
+  `hr_applicant_hr_skill_rel` behind. The 19.0 script makes a table of that name and stops
+  the hop ("relation already exists") on a database that was 16.0 or 17.0 before.
+- **What it does:** before OpenUpgrade, gives that table another name (`oom_old_...`) when no
+  field uses it.
+
+### `fleet_contract_names_19`
+
+- **Hop:** 18.0 to 19.0
+- **Upstream:** not offered yet
+- **Why:** Odoo works the name of a vehicle contract out again when the kind of contract is
+  written, and an update writes the kinds the app came with. "Lease van Anna" becomes
+  "Leasing Brand/Model/Plate" on every contract of that kind.
+- **What it does:** keeps the names before the hop and puts them back after it.
 
 ### `purchase_lock_19`
 

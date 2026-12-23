@@ -10,11 +10,14 @@ from dataclasses import dataclass, field
 from . import compare_known as known
 from .compare_sql import few
 from .compare_types import same
+from .runner import RunError
 
 BUCKET = 20_000  # ids in one range that is read record by record
 VALUES_AT_A_TIME = 500  # records whose two values are read and compared here
 ENOUGH = 2_000  # differing records of one column: more are not looked for
 MAX_RANGES = 1_500  # id ranges left out in one statement
+COLUMNS_AT_A_TIME = 40
+LONG = ("text", "jsonb", "json", "bytea")  # a value can be a whole page
 HASH = "hashtextextended({}, 0)::text"
 
 
@@ -45,6 +48,7 @@ class Table:
     changed_by_person: set[int] = field(default_factory=set)
     untouched: set[int] = field(default_factory=set)  # a module's, never changed by a person
     only_ref: set[int] = field(default_factory=set)
+    count: int = 0  # records in the source
     top: int = 0  # the highest id in the source: a higher one is new
 
     def rows(self, n: int) -> str:
@@ -79,6 +83,14 @@ def windows(ids: set[int]) -> list[tuple[int, int | None]]:
     return list(zip(edges, [*cuts, None], strict=True))
 
 
+def _in(ids: list[int]) -> str:
+    return f"t.id IN ({', '.join(map(str, ids))})"
+
+
+def _by_id(expr: str, rows: str, where: str) -> str:
+    return f"coalesce(json_object_agg(t.id, {expr}), '{{}}') AS v FROM {rows} t WHERE {where}"
+
+
 class Look:
     """The part of `Values` that reads record by record."""
 
@@ -105,12 +117,8 @@ class Look:
         return found
 
     def _ranges(self, t: Table, spots, exprs):
-        """(SQL for a range of ids, the spots that differ in it); all of them in one range for a
-        small table."""
+        """(SQL for a range of ids, the spots that differ in it)."""
         for window in windows(t.skip):
-            if t.top < BUCKET:
-                yield self._where(t, window), spots
-                continue
             sums = []
             for n in (0, 1):
                 xors = ", ".join(
@@ -128,19 +136,85 @@ class Look:
                     low, high = b * BUCKET, (b + 1) * BUCKET
                     yield f"{self._where(t, window)} AND t.id >= {low} AND t.id < {high}", here
 
+    def _look_small(self, jobs: list[tuple[Table, list]]) -> list[dict[tuple, Difference]]:
+        """`_look` for many small tables at once, in few statements."""
+        jobs = [
+            (t, [s for s in spots if self.known.allow.get((t.name, s[0])) is not known.ANY])
+            for t, spots in jobs
+        ]
+        found = [{s: Difference(t.name, s[0], []) for s in spots} for t, spots in jobs]
+        parts, sizes = {}, {}
+        for k, (t, spots) in enumerate(jobs):
+            for i in range(0, len(spots), COLUMNS_AT_A_TIME):
+                for w, window in enumerate(windows(t.skip)):
+                    some = spots[i : i + COLUMNS_AT_A_TIME]
+                    parts[f"{k}/{i}/{w}"] = (k, some, self._where(t, window))
+                    sizes[f"{k}/{i}/{w}"] = t.count * 24 * len(some)
+        hashes = []
+        for n, side in enumerate((self.ref, self.work)):
+            selects = {}
+            for key, (k, some, where) in parts.items():
+                each = ", ".join(HASH.format(self._expr(side, jobs[k][0], *s)) for s in some)
+                selects[key] = _by_id(f"json_build_array({each})", jobs[k][0].rows(n), where)
+            hashes.append(self.many(side, selects, sizes))
+        reads, sizes = {}, {}
+        for key, (k, some, _where) in parts.items():
+            old, new = hashes[0][key], hashes[1][key]
+            for c, spot in enumerate(some):
+                wrong = [int(i) for i in old if i in new and old[i][c] != new[i][c]]
+                for m in range(0, len(wrong), VALUES_AT_A_TIME):
+                    chunk = wrong[m : m + VALUES_AT_A_TIME]
+                    reads[f"{len(reads)}"] = (k, spot, chunk)
+                    long = self.ref.columns[jobs[k][0].name][spot[0]] in LONG
+                    sizes[f"{len(reads) - 1}"] = len(chunk) * (4000 if long else 100)
+        values = []
+        for n, side in enumerate((self.ref, self.work)):
+            selects = {
+                key: _by_id(self._expr(side, jobs[k][0], *spot), jobs[k][0].rows(n), _in(chunk))
+                for key, (k, spot, chunk) in reads.items()
+            }
+            values.append(self.many(side, selects, sizes))
+        for key, (k, spot, chunk) in reads.items():
+            t = jobs[k][0]
+            if values[0][key] is None or values[1][key] is None:  # too much for one answer
+                exprs = [self._expr(side, t, *spot) for side in (self.ref, self.work)]
+                self._read(t, spot, exprs, chunk, found[k][spot])
+                continue
+            old, new = ({int(i): v for i, v in side[key].items()} for side in values)
+            self._settle(t, spot, old, new, found[k][spot])
+        return found
+
     def _read(self, t: Table, spot, exprs: list[str], wrong: list[int], found: Difference) -> None:
         """Compare the values themselves of the records in `wrong`."""
-        rule = self.known.allow.get((t.name, spot[0]))
-        for n in range(0, len(wrong), VALUES_AT_A_TIME):
-            where = f"t.id IN ({', '.join(map(str, wrong[n : n + VALUES_AT_A_TIME]))})"
-            old, new = (self._rows(t, [exprs[k]], where, k) for k in (0, 1))
-            differ = {i: (old[i][0], new[i][0]) for i in old if not same(old[i][0], new[i][0])}
-            for i in self._not_known(t, spot[0], differ, rule):
-                found.ids.append(i)
-                self.sample(t, spot[0], i, *differ[i])
+        long = self.ref.columns[t.name][spot[0]] in LONG
+        step = VALUES_AT_A_TIME * (1 if long else 10)
+        for n in range(0, len(wrong), step):
+            chunk = wrong[n : n + step]
+            try:
+                old, new = (self._rows(t, [exprs[k]], _in(chunk), k) for k in (0, 1))
+            except RunError as exc:
+                if exc.reason != "query_too_big":
+                    raise
+                if len(chunk) == 1:  # one value of many megabytes: its number differs
+                    found.ids += chunk
+                    continue
+                half = len(chunk) // 2
+                self._read(t, spot, exprs, chunk[:half], found)
+                self._read(t, spot, exprs, chunk[half:], found)
+                continue
+            self._settle(
+                t, spot, {i: v[0] for i, v in old.items()}, {i: v[0] for i, v in new.items()}, found
+            )
             if len(found.ids) >= ENOUGH:
                 found.more = True
                 return
+
+    def _settle(self, t: Table, spot, old: dict, new: dict, found: Difference) -> None:
+        differ = {i: (v, new[i]) for i, v in old.items() if i in new and not same(v, new[i])}
+        rule = self.known.allow.get((t.name, spot[0]))
+        for i in self._not_known(t, spot[0], differ, rule):
+            found.ids.append(i)
+            self.sample(t, spot[0], i, *differ[i])
 
     def _not_known(self, t: Table, column: str, differ: dict, rule) -> list[int]:
         """Of the ids whose values differ, those no known difference of the hop explains."""
@@ -157,26 +231,37 @@ class Look:
                     and (anyone or i in t.untouched)
                 )
             }
-        mine = [i for i in left if i in t.untouched]
-        if mine and self.known.noupdate:
-            names = self._xml_ids(t.model)
-            for i in mine:
-                if any(column in self.known.noupdate.get(x, ()) for x in names.get(i, ())):
-                    del left[i]
-        rule = self.known.shipped.get((t.name, column)) or self.known.shipped.get((t.name, "*"))
-        if rule:
-            left = {i: v for i, v in left.items() if i not in t.untouched or not rule(*v)}
+        if any(i in t.untouched for i in left):
+            again = self._written_again().get(t.model, {})
+            setup = t.model in known.SETUP and (t.name, column) not in known.STRICT
+            rule = known.ANY if setup else self.known.shipped.get(t.name)
+            left = {
+                i: v
+                for i, v in left.items()
+                if i not in t.untouched or not (column in again.get(i, ()) or (rule and rule(*v)))
+            }
         return list(left)
 
-    def _xml_ids(self, model: str) -> dict[int, list[str]]:
-        if model not in self._names:
-            rows = self.cmp.q(
-                "ref",
-                "SELECT d.res_id AS id, json_agg(d.module || '.' || d.name) AS names "
-                f"FROM ir_model_data d WHERE d.model = '{model}' GROUP BY 1",
-            )
-            self._names[model] = {r["id"]: r["names"] for r in rows}
-        return self._names[model]
+    def _written_again(self) -> dict[str, dict[int, set[str]]]:
+        """Model to id to the fields OpenUpgrade writes again on it, whoever had it."""
+        if self._again is None:
+            self._again = {}
+            fields: dict[str, set[str]] = {}  # by name alone: a record can go to another app
+            for name, some in self.known.noupdate.items():
+                fields.setdefault(name.split(".", 1)[1], set()).update(some)
+            names = sorted(n for n in fields if "'" not in n)
+            for n in range(0, len(names), 1000):
+                some = ", ".join(f"'{x}'" for x in names[n : n + 1000])
+                sql = f"SELECT model, res_id AS id, name FROM ir_model_data WHERE name IN ({some})"
+                for r in [*self.cmp.q("ref", sql), *self.cmp.q("work", sql)]:
+                    ids = self._again.setdefault(r["model"], {})
+                    ids.setdefault(r["id"], set()).update(fields[r["name"]])
+            for i, some in self._again.get("product.product", {}).items():
+                template = self.template_of.get(i)
+                self._again.setdefault("product.template", {}).setdefault(template, set()).update(
+                    some
+                )
+        return self._again
 
     def _rows(self, t: Table, exprs: list[str], where: str, n: int) -> dict[int, list[str]]:
         """Id to the values of `exprs`, in `ref` (0) or `work` (1)."""
