@@ -73,11 +73,14 @@ class ResultSteps:
         said = self.runner.copies(
             job_dir, live, test, job.target, [*addons, *([opened] if opened.is_dir() else [])]
         )
+        edited = self._edited_views(job)
         result = {TEST: _packed(test), LIVE: _packed(live) | said}
         with self.lock(job_id):
             job = self.store.get(job_id)
             job.report["checks"] = checks
             job.report["result"] = result
+            if edited is not None:
+                job.report["community"] = edited
             self._community_done(job)
             job.state = "needs_review" if problems(checks) else "done"
             self.store.save(job)

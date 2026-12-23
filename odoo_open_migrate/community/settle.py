@@ -87,7 +87,13 @@ def set_aside(vid, name, model, arch, what):
         "INSERT INTO oom_enterprise.views VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
         (vid, name, model or "", json.dumps(arch), what),
     )
-    report["views"].append({"id": vid, "model": model or "", "what": what})
+    cr.execute(
+        "SELECT min(module) FROM ir_model_data WHERE model = 'ir.ui.view' AND res_id = %s", (vid,)
+    )
+    app = cr.fetchone()[0] or ""
+    report["views"].append(
+        {"id": vid, "model": model or "", "what": what, "app": app, "name": name}
+    )
 
 
 def switch(ids, on):
@@ -445,9 +451,12 @@ cr.execute("SELECT model, field, value, count(*) FROM oom_enterprise.selections 
 report["selections"] = [
     {"model": m, "field": f, "value": v, "rows": n} for m, f, v, n in cr.fetchall()
 ]
-cr.execute("SELECT id, model FROM oom_enterprise.views WHERE why = 'on Enterprise' ORDER BY id")
+cr.execute(
+    "SELECT id, model, name FROM oom_enterprise.views WHERE why = 'on Enterprise' ORDER BY id"
+)
 report["views"] += [
-    {"id": i, "model": m or "", "what": "went with Enterprise"} for i, m in cr.fetchall()
+    {"id": i, "model": m or "", "what": "went with Enterprise", "app": "", "name": n}
+    for i, m, n in cr.fetchall()
 ]
 cr.execute("SELECT what, n FROM oom_enterprise.notes WHERE what NOT LIKE 'selection:%' AND n > 0")
 report["notes"] = [{"what": w, "n": n} for w, n in cr.fetchall()]

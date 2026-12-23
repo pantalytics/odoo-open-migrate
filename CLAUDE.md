@@ -87,6 +87,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/compare_expected.py` | Check 1 after Enterprise: a difference an open app is meant to make, `expected` only when it adds up record by record |
 | `odoo_open_migrate/compare_stock.py`, `compare_files.py`, `compare_sql.py` | Quality check 4: stock quantities, the value of the moves and the cost prices; check 5: attachments; the SQL they share |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
+| `odoo_open_migrate/editedviews.py` | Odoo's own views a person changed by hand that a Community backup's hops wrote back: named in the report, their old text in `left_behind.zip` (docs/spikes/edited_views.md) |
 | `odoo_open_migrate/enterprisesteps.py` | The pipeline's part for an Enterprise backup: what is Enterprise, the two extra steps, `left_behind.zip` |
 | `odoo_open_migrate/community/` | Those steps: `strip.sql` and `strip_records.py` take Enterprise off, `coverage.py` with `data/enterprise.json` says which open app takes over, `plan.py` and `code.py` what is installed from which pinned commit (`repos.json`), `kept.py` and `loads/` put the data in (`needs.json`: what each load uses of an open app, checked by `kept.needs`), `settle.py` exports the rest |
 | `odoo_open_migrate/runner/community.py` | The same steps in Docker, and `same_version`: the one step of a Community backup on the target already (docs/spikes/same_version.md) |
