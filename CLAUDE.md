@@ -94,6 +94,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/keep/oom_keep/` | Loaded beside Odoo in every update: a record a module stops shipping stays when a person changed or uses it (docs/spikes/shipped_records.md) |
 | `odoo_open_migrate/data/renames.json`, `scripts/fetch_renames.py` | Columns and groups OpenUpgrade renames per hop, read from its scripts at the pinned commit |
 | `tests/integration/test_docker_damage.py`, `damages.py`, `tests/fixtures/filled/` | A customer's records on forty apps, and every way to damage them a check must see |
+| `tests/integration/test_docker_broken.py` | A customer's own view, automation, filter and template on a field 19.0 dropped: adjusted, or named |
 | `odoo_open_migrate/compare_stock.py`, `compare_files.py`, `compare_sql.py` | Quality check 4: stock quantities, the value of the moves and the cost prices; check 5: attachments; the SQL they share |
 | `odoo_open_migrate/sqltext.py` | SQL lexer: code, literals, comments; used by the read-only guard and the fix check |
 | `odoo_open_migrate/editedviews.py` | Odoo's own views a person changed by hand that a Community backup's hops wrote back: named in the report, their old text in `left_behind.zip` (docs/spikes/edited_views.md) |
