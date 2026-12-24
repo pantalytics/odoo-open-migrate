@@ -184,7 +184,7 @@ def started(runner, folder, result):
         )
         page = runner.docker("exec", web, "python3", "-c", FETCH, timeout=300).stdout
     finally:
-        runner.docker("rm", "-f", sink, web, check=False)
+        runner.docker("rm", "-f", "-v", sink, web, check=False)
         runner.cleanup(job)
         shutil.rmtree(job, ignore_errors=True)
     lines = [line.split("OOM ", 1)[1] for line in said if "OOM " in line]
