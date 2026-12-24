@@ -10,6 +10,7 @@ file. A model nobody wrote that down for is not compared, and the check says so.
 import json
 
 from .compare_enterprise import _in
+from .compare_sql import few
 from .compare_types import text_sql
 
 # Columns that together say which record a row is about.
@@ -31,6 +32,8 @@ class Opened:
         for s in said.get("selections", []):
             key = (s["model"].replace(".", "_"), s["field"])
             self.selections.setdefault(key, set()).add(str(s["value"]))
+        # The customer's fields that stood on Enterprise's; they went to the download.
+        self.fields = {(f["model"], f["field"]) for f in said.get("custom_fields", [])}
         self.not_compared: list[str] = []
         self.payments = 0  # drafts that got another way to pay
         # What is named elsewhere, by id: a customer's view that was cut to what is left.
@@ -134,9 +137,18 @@ class Opened:
             self._add(column, lambda old, new: not new and _all_in(old, gone))
 
     def attention(self) -> list[dict]:
+        items, had = [], self.values.lost_fields
+        if own := [f for f in had if f["own"] and (f["model"], f["field"]) in self.fields]:
+            names = [f"{f['label']} ({f['field']} of {f['model']})" for f in own]
+            items.append(
+                {"what": f"{len(own)} of your own fields that stood on an Enterprise app",
+                 "where": "the download of what did not come along", "stops": False,
+                 "detail": f"They cannot be in Community, their values are kept: {few(names, 8)}."}
+            )  # fmt: skip
         if not self.payments:
-            return []
+            return items
         return [
+            *items,
             {"what": f"{self.payments} draft payments have another way to pay", "stops": False,
              "where": "Accounting, Payments, filter on Draft",
              "detail": "Theirs was one that only Enterprise has. They are set to the manual one."}

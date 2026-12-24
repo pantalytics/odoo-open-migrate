@@ -63,6 +63,7 @@ class Runner:
             db.executescript(BOOKS + rows)
             db.create_function("hashtextextended", 2, lambda text, seed: hash((text, seed)))
             db.create_aggregate("bit_xor", 1, Xor)
+        self.became = {}
         self.said = {
             "moved": {
                 "account.asset": [
@@ -83,7 +84,7 @@ class Runner:
         return [dict(r) for r in self.dbs[db].execute(sql)]
 
     def settled(self, job_dir):
-        return {"expected": self.said}
+        return {"expected": self.said, "became": self.became}
 
 
 @pytest.fixture
@@ -145,3 +146,15 @@ def test_two_entries_that_became_one_line_do_not_add_up(runner, tmp_path):
 def test_without_enterprise_nothing_is_expected(runner, tmp_path):
     result = Compare(runner, tmp_path).records()
     assert result["ok"] is False and "expected" not in result["detail"]
+
+
+def test_records_that_only_got_other_ids_are_the_same_when_every_one_is_there(runner, tmp_path):
+    """An open app with a model of the same name and records of its own (`helpdesk.ticket`)."""
+    for db, ids in (("ref", "(1), (2), (3)"), ("work", "(11), (12), (13)")):
+        runner.dbs[db].execute("DELETE FROM account_asset")
+        runner.dbs[db].execute(f"INSERT INTO account_asset VALUES {ids}")
+    del runner.said["moved"]["account.asset"]
+    runner.became = {"account.asset": [[1, "account.asset", 11, 3]]}
+    assert "with ids of the open app's own" in records(runner, tmp_path)["detail"]
+    runner.dbs["work"].execute("DELETE FROM account_asset WHERE id = 12")
+    assert "account.asset 3 to 2" in records(runner, tmp_path)["detail"].split("; expected")[0]

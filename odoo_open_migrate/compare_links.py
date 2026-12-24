@@ -324,7 +324,8 @@ def every_value(cmp, values) -> dict:
     cmp.gone_fields = values.not_there()
     lost = [d for d in values.differences if not d.shipped]
     overwritten = [d for d in values.differences if d.shipped]
-    own = [f for f in values.lost_fields if f["own"]]
+    exported = values.opened.fields if values.opened else set()
+    own = [f for f in values.lost_fields if f["own"] and (f["model"], f["field"]) not in exported]
     bad = [d.say(f"{d.table.replace('_', '.')} {d.column}") for d in lost]
     bad += wrong_links + wrong_company + counters(values)
     bad += [f"your own field {f['field']} of {f['model']} is gone" for f in own]

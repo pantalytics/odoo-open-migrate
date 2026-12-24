@@ -15,12 +15,21 @@ class Expected(str):
 LINES = {"account.move.line": ("account.move", "move_id")}  # goes with the record it is a line of
 
 
+MOST = 100_000  # records of one model that are looked at by id
+
+
 def _said(cmp) -> dict:
     return cmp.runner.settled(cmp.job_dir).get("expected", {}) if cmp.enterprise else {}
 
 
 def _moved(cmp, model: str) -> dict[int, tuple[str, int]]:
-    return {old: (there, new) for old, there, new in _said(cmp).get("moved", {}).get(model, [])}
+    if some := _said(cmp).get("moved", {}).get(model):
+        return {old: (there, new) for old, there, new in some}
+    # Only new ids, in a model of the same name: `became`, in runs of ids (kept.py).
+    runs = cmp.runner.settled(cmp.job_dir).get("became", {}).get(model, []) if _said(cmp) else []
+    if sum(n for *_, n in runs) > MOST:
+        return {}
+    return {old + i: (there, new + i) for old, there, new, n in runs for i in range(n)}
 
 
 def _there(cmp, present, now: dict[int, tuple[str, int]]) -> list[str] | None:
@@ -49,7 +58,10 @@ def rewritten(cmp, model: str, ref: set[int], work: set[int], present) -> str | 
     if ref != moved.keys() or work != {new for there, new in moved.values() if there == model}:
         return None
     words = _there(cmp, present, moved)
-    return ", ".join(w for w in words or [] if not w.endswith(f" became {model}")) or None
+    if words is None:
+        return None
+    others = [w for w in words if not w.endswith(f" became {model}")]
+    return ", ".join(others) or "the same records, with ids of the open app's own"
 
 
 def turned(cmp, model: str, gone: set[int], present) -> tuple[set[int], list[str]]:

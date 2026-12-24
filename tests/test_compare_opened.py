@@ -37,7 +37,7 @@ class Cmp:
 
 def values(fields=None, columns=None):
     ref = SimpleNamespace(fields=fields or {}, columns=columns or {})
-    return SimpleNamespace(ref=ref, moves={}, known=SimpleNamespace(allow={}, sql={}))
+    return SimpleNamespace(ref=ref, moves={}, lost_fields=[], known=SimpleNamespace(allow={}, sql={}))
 
 
 def test_a_record_is_found_under_its_new_id():
