@@ -22,6 +22,7 @@ from odoo_open_migrate import backup
 from odoo_open_migrate.agent import Agent
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline
+from odoo_open_migrate.resultsteps import problems
 from odoo_open_migrate.runner.docker import DockerRunner
 
 pytestmark = [
@@ -121,7 +122,7 @@ def test_broken_hop_fixed_after_a_yes(tmp_path):
         pipeline.approve(job.id, proposal["id"])
         job = pipeline.wait(job.id, timeout=1800)
         print(f"--- after the yes: {job.state} in {time.monotonic() - t1:.0f} s")
-        assert job.state == "done", job.error
+        assert job.state == "done", (job.error, problems(job.report.get("checks", [])))
         for check in job.report.get("checks", []):
             print(f"{check['n']:>3} {check['ok']!s:5} {check['name']}: {check['detail'][:110]}")
         result = backup.read(pipeline.result(job.id))

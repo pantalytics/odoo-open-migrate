@@ -25,6 +25,7 @@ from odoo_open_migrate import backup
 from odoo_open_migrate.community import steps
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline
+from odoo_open_migrate.resultsteps import problems
 from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.dockerbase import CORE_ADDONS
 
@@ -109,7 +110,7 @@ def through(p: Pipeline, path: Path, code: dict[str, bytes], out: tuple[str, ...
     if job.state == "needs_fix":  # it keeps its containers for a rerun
         print(p.read_log(job.id))
         p.delete(job.id)
-    assert job.state == "done", job.error
+    assert job.state == "done", (job.error, problems(job.report.get("checks", [])))
     print(f"\n--- {path.name}: {time.monotonic() - started:.0f} s, {job.report['hops']}")
     for c in job.report["checks"]:
         print(c["n"], c["ok"], c["name"], "|", c["detail"])
