@@ -72,11 +72,13 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/server/password.py` | One shared password for a self-hoster (`OOM_PASSWORD`, `_FILE`): its settings, the limit on wrong tries, its `/auth/*` routes, `OOM_API_TOKEN` for the API and MCP |
 | `odoo_open_migrate/server/fetch.py` | `migrate_upload(url=...)`: https only, public addresses only (checked per redirect, at most 3, connection pinned to the checked address), `fetch_failed` otherwise |
 | `odoo_open_migrate/server/links.py` | Signed links that need no sign-in: one PUT of a backup (`migrate_upload_link`), the result zip for 2 hours (`migrate_handover`); each kind its own key, `/api/links/*` |
+| `odoo_open_migrate/server/bucket_upload.py` | A backup the browser sent to an S3 bucket, copied into the job; the filter that keeps link tokens out of the access log |
 | `odoo_open_migrate/server/mcp.py` | The `migrate_*` MCP tools, the same pipeline calls |
 | `odoo_open_migrate/server/web/` | The tool: six screens and the password sign-in (`signin.html`), vanilla JS, brand.pantalytics.com Product UI, Murecho self-hosted (OFL) |
 | `odoo_open_migrate/data/<from>-<to>.json` | OpenUpgrade's coverage per hop, with the URL and commit it was read from and the date |
 | `odoo_open_migrate/data/odoo-<series>.json` | The modules of Odoo Community per version, from odoo/odoo's tree, and those its branch dropped since the release; with commit and date. What is Odoo's own is decided by this |
 | `scripts/fetch_coverage.py` | Refreshes those tables from OCA/OpenUpgrade and odoo/odoo. Run by hand, commit the result; nothing fetches at run time |
+| `scripts/pin_open_apps.py` | Pins the open apps' repositories (`community/repos.json`) to the newest commit of their 19.0 branch |
 | `scripts/trial_hop.py` | The only way to run the hop to 20.0 (`hops.TRIAL`), which nobody can pick yet (docs/spikes/hop_19_20.md) |
 | `scripts/make_test_zip.py` | Makes a filled 18.0, 17.0, 16.0 or 19.0 Community backup zip (Docker, about three minutes) to try the tool with by hand; the zip is not committed |
 | `odoo_open_migrate/hops.py`, `recipe.py`, `job.py` | The hop plan, the fixes, a job as a folder on disk and its states |
@@ -85,8 +87,12 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/resultsteps.py` | The end of a run: the checks, `needs_review` when one failed, the two results (`test`, `live`) and which one a door gives |
 | `odoo_open_migrate/reusesteps.py` | The answers of a finished job given to a newer backup of the same Odoo: target, apps left out, the code itself, approved fixes |
 | `odoo_open_migrate/codezip.py` | Code given as a zip, packed again as it was checked, for the handover's `code` link |
+| `odoo_open_migrate/runner/dockerbase.py`, `checkouts.py`, `streams.py` | Under the Docker runner: names, images, PostgreSQL; OpenUpgrade per commit in the cache; dump and filestore streamed between zip and containers |
+| `odoo_open_migrate/runner/fixes.py`, `logtail.py` | A fix as it goes to the database; the few log lines that leave the worker, values taken out |
+| `odoo_open_migrate/runner/readonly.py`, `sqlscan.py` | The guard in front of every read-only query; where a statement starts in SQL read line by line |
 | `odoo_open_migrate/runner/packing.py`, `testcopy.sql` | The finished database as two zips: a test copy (Odoo's own `neutralize`, then ours, then a look that nothing is on) and one to go live with |
 | `odoo_open_migrate/compare.py`, `compare_records.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; check 1's look at the records themselves when a count differs; the per-hop rename and merge tables |
+| `odoo_open_migrate/compare_enterprise.py` | Checks 1 and 5 after Enterprise: models that are on one side only, and the rows that went with Enterprise or came with a record in an open app |
 | `odoo_open_migrate/compare_expected.py` | Check 1 after Enterprise: a difference an open app is meant to make, `expected` only when it adds up record by record |
 | `odoo_open_migrate/compare_values.py`, `compare_look.py`, `compare_types.py`, `compare_links.py` | Quality check 13: every stored value of every record by a hash per column, then the ids that differ; the links between records, values per company, number series ([docs/checks.md](docs/checks.md)) |
 | `odoo_open_migrate/compare_known.py` | The differences a hop is meant to make, per hop, each measured and with its reason |

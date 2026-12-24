@@ -243,7 +243,7 @@ a 4xx or 5xx status: 401 `unauthorized`, 401 or 403 `upload_refused`, 403
 `bad_link` (a signed link that is changed, expired or of the other kind),
 405 `method_not_allowed` (on `/api/links/*`), 404
 `no_job` / `no_such_app` / `no_such_fix` / `no_log` / `no_bucket` /
-`no_upload`, 409 `wrong_state` (the job is not in a state that
+`no_upload` / `no_result` (the result zip is gone), 409 `wrong_state` (the job is not in a state that
 takes the call; a query while the job is `running` too) / `no_ai_key` /
 `target_changed` (start named another target than the job has: the page
 is stale) / `fix_not_pending` (the fix was already approved) / `other_hop`
@@ -258,19 +258,34 @@ that does not fit (`bad_request`, also a multipart body that is broken, has
 a part header past 8 headers or 4096 bytes, or broke off before its
 closing delimiter: no job is left; `bad_json`, `no_file`, `empty_file` (a
 0-byte upload), `one_source`, `target_unsupported`,
-`edition_change_not_yet`, `not_read_only`, `query_failed`, `query_too_big` (an
-answer over 1 MiB before it is cut), `bad_db`, the
-refusals above, and a code source's own refusal), 413 `too_big` (a backup
+`edition_change_not_yet`, `no_target`, `empty_message` (a chat without text),
+`bad_base64`, `not_read_only`, `query_failed`, `query_too_big` (an
+answer over 1 MiB before it is cut), `query_timeout`, `bad_db`, `no_such_db`, the
+refusals above, a code source's and a fix's, both below), 413 `too_big` (a backup
 over 10 GiB through any door, refused as soon as the `Content-Length` or
 the bytes so far say so; an app's zip over 200 MB; `data_base64` over 64
 MiB), 503 `pypi_unreachable` (picking the target asks PyPI which apps are
 OCA's, and PyPI did not answer; try again), 507 `no_disk` (the worker's
 free disk is less than the zip's size times 3 plus the number of hops,
-checked before the upload is written and before the run starts), 502
+checked before the upload is written and before the run starts, or the disk
+filled up while the bytes came in or a zip was unpacked), 502
 `bucket_unreachable` (the upload bucket did not answer). A
 refused upload leaves no job behind, and its sentence names the file as
 it was sent (or "the file"), never the worker's copy. PyPI's answers are
 kept 10 minutes.
+
+The code of an app is refused (422) with `not_a_zip`, `unsafe_code` (a path
+outside the zip, or a symlink), `not_github`, `clone_failed`, `no_git`,
+`not_a_module` (no `__manifest__.py`), `module_missing` (a module, but not this
+one), `manifest_unreadable` or `wrong_version`; `too_big` is 413.
+
+A proposed fix is refused (422) with `bad_when`, `bad_kind`, `empty_body`,
+`body_too_long`, `bad_module`, `bad_rename`, `bad_skip` (no step of ours on
+this hop has that name), `bad_sql`, `hidden_text` (a character no screen shows)
+or `no_why`.
+
+A run can also end `failed` with `pack_failed` (the result zip could not be
+written) or `own_scripts_overlap` (OpenUpgrade now has a script we ship too).
 
 ### Job states
 
