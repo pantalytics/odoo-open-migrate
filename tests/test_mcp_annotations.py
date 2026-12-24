@@ -26,3 +26,4 @@ def test_only_reads_are_read_only_and_deletes_are_destructive():
     assert by_name["migrate_delete"]["destructiveHint"] is True
     assert by_name["migrate_approve_fix"]["destructiveHint"] is True
     assert by_name["migrate_upload"]["readOnlyHint"] is False
+    assert by_name["migrate_upload"]["openWorldHint"] is True
