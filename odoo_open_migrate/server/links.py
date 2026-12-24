@@ -3,6 +3,7 @@
 - `migrate_upload_link` makes a link for one `PUT` of a backup zip, for a
   file on the person's own computer. It is for that person, to be started
   within 15 minutes, and takes one upload: then it is `POST /api/jobs`.
+- `migrate_code_link` makes the same for the zip with one app's code.
 - `migrate_handover` and `POST /api/jobs/{id}/handover` make a link to one
   job's result zip, for the program that builds a server from it: `GET`
   only, 2 hours, as often as needed, gone with the job. The same kind of link
@@ -39,6 +40,7 @@ from ..expiry import delete_at
 from ..job import App, Job
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from ..resultsteps import check_mode, problems
+from ..sources import MAX_BYTES as CODE_MAX_BYTES
 from . import gate
 from .identity import Signer
 from .upload import content_length, receive_body
@@ -77,7 +79,18 @@ NEXT = (
     "Tell your AI the job id: it follows the check with migrate_status and picks the version with "
     "migrate_set_target. Or go on in the browser."
 )
+CODE_AFTERWARDS = (
+    "The person sends the zip themselves, one upload, started within 15 minutes, at most 200 MB: "
+    "in a terminal, in the folder that holds it, with the curl line and the zip's own name (on "
+    "Windows: curl.exe). It answers with the job's state. Then: migrate_status."
+)
 STOPPED = "This backup cannot be upgraded; the error says why."
+
+
+def code_too_big() -> PipelineError:
+    return PipelineError(
+        "too_big", "The zip is larger than 200 MB, the most we take for an app.", 413
+    )
 
 
 def _iso(seconds: float) -> str:
@@ -119,6 +132,19 @@ class Links:
             "curl": f"curl --globoff -T {shlex.quote(name)} {url}",
             "expires_at": _iso(until),
             "afterwards": AFTERWARDS.format(proxy=way),
+        }
+
+    def code_link(self, owner: str, job_id: str, module: str) -> dict:
+        """A link for one `PUT` of a zip with the code of one app of this job."""
+        self.pipeline.takes_code(self.pipeline.mine(job_id, owner).id, module)
+        data = {"id": secrets.token_urlsafe(12), "sub": owner, "job": job_id, "module": module}
+        until = time.time() + UPLOAD_SECONDS
+        url = f"{gate.base.get()}{gate.LINKS}upload/{self.uploads.dumps(data, UPLOAD_SECONDS)}"
+        return {
+            "upload_url": url,
+            "curl": f"curl --globoff -T {module}.zip {url}",
+            "expires_at": _iso(until),
+            "afterwards": CODE_AFTERWARDS,
         }
 
     def handover(self, owner: str, job_id: str, mode: str | None = None) -> dict:
@@ -198,16 +224,29 @@ class Links:
         return job.result_name(mode), self.pipeline.result(job.id, mode)
 
     def begin(self, token: str, size: int | None) -> tuple[str, Path, dict]:
-        """Use an upload link: a new job's folder. Refused here, the link stays usable."""
+        """Use an upload link: a new job's folder, or a place in the job the code is for.
+        Refused here, the link stays usable."""
         data = self._read(self.uploads, token)
         with self._guard:
             now = time.time()
             self._used = {k: exp for k, exp in self._used.items() if exp > now}
             if data["id"] in self._used:
                 raise PipelineError("link_used", USED)
-            job_id, path = self.pipeline.begin_upload(size, data["sub"])
+            if "module" in data:
+                if size is not None and size > CODE_MAX_BYTES:
+                    raise code_too_big()
+                job_id = self.pipeline.mine(data["job"], data["sub"]).id
+                self.pipeline.takes_code(job_id, data["module"])
+                path = self.pipeline.scratch(job_id)
+            else:
+                job_id, path = self.pipeline.begin_upload(size, data["sub"])
             self._used[data["id"]] = data["exp"]
         return job_id, path, data
+
+    def take_code(self, job_id: str, module: str, path: Path) -> dict:
+        with path.open("rb") as fh:
+            self.pipeline.add_code(job_id, module, zip_data=fh)
+        return self.pipeline.view(job_id)
 
 
 class NoStore:
@@ -219,7 +258,7 @@ class NoStore:
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
         if scope["type"] != "http" or not (
-            path.startswith(gate.LINKS) or path.endswith("/handover")
+            path.startswith(gate.LINKS) or path.endswith(("/handover", "/link"))
         ):
             return await self.app(scope, receive, send)
 
@@ -239,10 +278,21 @@ def install(app: FastAPI, pipeline: Pipeline, links: Links) -> None:
     def handover(job_id: str, request: Request, mode: str = ""):
         return links.handover(gate.who(request).sub, job_id, mode)
 
+    @app.post("/api/jobs/{job_id}/apps/{module}/link")
+    def code_link(job_id: str, module: str, request: Request):
+        return links.code_link(gate.who(request).sub, job_id, module)
+
     @app.put(gate.LINKS + "upload/{token}", status_code=201)
     async def upload(token: str, request: Request):
         size = content_length(request)
         job_id, path, data = await run_in_threadpool(links.begin, token, size)
+        if "module" in data:
+            try:
+                await receive_body(request, path, CODE_MAX_BYTES, code_too_big())
+                view = await run_in_threadpool(links.take_code, job_id, data["module"], path)
+            finally:
+                await run_in_threadpool(path.unlink, missing_ok=True)
+            return {"job": job_id, "module": data["module"], "state": view["state"]}
         try:
             await receive_body(request, path, MAX_BACKUP_BYTES, too_big())
         except BaseException:

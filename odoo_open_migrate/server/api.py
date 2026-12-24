@@ -32,8 +32,8 @@ from ..job import NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from ..resultsteps import TEST
 from ..serveconf import SOURCE_URL
-from ..sources import MAX_BYTES as CODE_MAX_BYTES
 from . import bucket_upload, gate, links
+from .links import CODE_MAX_BYTES, code_too_big
 from .mcp import create_mcp
 from .upload import SLACK, content_length, receive_file
 
@@ -42,12 +42,6 @@ WEB = Path(__file__).parent / "web"
 
 def error(status: int, reason: str, detail: str) -> JSONResponse:
     return JSONResponse({"reason": reason, "detail": detail}, status_code=status)
-
-
-def code_too_big() -> PipelineError:
-    return PipelineError(
-        "too_big", "The zip is larger than 200 MB, the most we take for an app.", 413
-    )
 
 
 async def body_json(request: Request, *, empty_ok: bool = False) -> dict:

@@ -361,6 +361,7 @@ gVisor) stays the boundary; this gate is in front of it.
 | `GET /api/jobs/{id}` | | the job (below) |
 | `DELETE /api/jobs/{id}` | | `{"job": "<id>", "deleted": true}`: the job's containers and volumes and its folder (backup, copies, logs, result) are gone. Not while `running` or while the AI looks or chats (`409 wrong_state`) |
 | `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
+| `POST /api/jobs/{id}/apps/{module}/link` | | `{upload_url, curl, expires_at, afterwards}`: a link that takes one `PUT` of a zip with that app's code ("Signed links"), at most 200 MB, and answers `201 {job, module, state}` or the refusals of the route above |
 | `POST /api/jobs/{id}/reuse` | `{"from_job": "<id>"}`, a finished job of the same person | the job, answered as that one was: its target, the apps left out, the code given (a copy of what was tested) and its approved fixes. An app that is new in this backup stays `needs_code`. `other_backup` for another version or edition, `same_job`, `wrong_state` when that job is not finished |
 | `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
 | `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed`; `checking`, `check_not_passed` as above |
@@ -733,6 +734,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` (uninstalls the app and deletes its data) | `.../apps/{module}` |
+| `migrate_code_link` | `job`, `module` | `.../apps/{module}/link`, for a zip on the person's own computer |
 | `migrate_reuse` | `job`, `from_job` | `.../reuse` |
 | `migrate_start` | `job`, `target` (optional, the version expected) | `.../start`. While the backup is checked it is `checking` (poll `migrate_status` until `checking` is false, then start again); `check_not_passed` when the check failed |
 | `migrate_retry` | `job` | `.../retry`, on `failed` with `retryable` and on `needs_fix` |
@@ -852,7 +854,8 @@ that one and has them off ("Test copy or go live").
   in the handover, a link to its code. New: `POST /api/jobs/{id}/reuse` and
   `migrate_reuse`, which answer a newer backup as a finished job was, and
   `report.answers_from`, the id of that job. An entry of `report.approvals` made
-  that way has `from`. *Platform change that follows.* Fetch `code.url` server
+  that way has `from`. Also new: `POST /api/jobs/{id}/apps/{module}/link` and
+  `migrate_code_link`, a link for one `PUT` of an app's code as a zip. *Platform change that follows.* Fetch `code.url` server
   side, compare `size` and `sha256`, never log the link, and put the module on
   the new server before the data. For going live with today's data, call
   `migrate_reuse` on the new job in place of `migrate_set_target`; on `no_job`

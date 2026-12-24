@@ -249,6 +249,14 @@ class Pipeline(
         self.store.get(job_id)
         return self.job_dir(job_id) / f".upload-{secrets.token_hex(4)}.zip"
 
+    def takes_code(self, job_id: str, module: str) -> tuple[Job, int]:
+        """The job and which of its apps `module` is, while it takes code for one."""
+        job = self._job(job_id, "needs_code", "ready")
+        index = next((i for i, a in enumerate(job.apps) if a.module == module), None)
+        if index is None:
+            raise PipelineError("no_such_app", f"{module} is not an app of this job", 404)
+        return job, index
+
     def add_code(
         self,
         job_id: str,
@@ -264,10 +272,7 @@ class Pipeline(
                 "one_source", "give one of: a zip, a GitHub URL, or leave the app out", 422
             )
         with self.lock(job_id):
-            job = self._job(job_id, "needs_code", "ready")
-            index = next((i for i, a in enumerate(job.apps) if a.module == module), None)
-            if index is None:
-                raise PipelineError("no_such_app", f"{module} is not an app of this job", 404)
+            job, index = self.takes_code(job_id, module)
             app = job.apps[index]
             try:
                 if leave_out:

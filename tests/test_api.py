@@ -116,6 +116,7 @@ def test_mcp_lists_the_tools(pipeline):
         "migrate_status",
         "migrate_set_target",
         "migrate_add_code",
+        "migrate_code_link",
         "migrate_start",
         "migrate_read_log",
         "migrate_query",

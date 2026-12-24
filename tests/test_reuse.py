@@ -15,6 +15,7 @@ from test_identity import tool
 from test_links import answer, bob, carol, client, idp, oidc, pipeline  # noqa: F401
 
 import odoo_open_migrate.codezip as codezip_mod
+import odoo_open_migrate.server.links as links_mod
 from odoo_open_migrate.job import NoJob, PipelineError
 from odoo_open_migrate.recipe import Fix
 
@@ -90,6 +91,50 @@ def test_a_full_disk_while_the_code_is_packed_is_named(client, pipeline, bob, mo
     assert (exc.value.reason, exc.value.status) == ("no_disk", 507)
     assert not list((pipeline.job_dir(jid) / "code").glob("*.zip"))
     assert not list((pipeline.job_dir(jid) / "code").glob(".*.zip"))
+
+
+def waiting(client, token):
+    jid = upload(client, token)
+    auth = {"Authorization": f"Bearer {token}"}
+    client.post(f"/api/jobs/{jid}/target", json={"target": "19.0"}, headers=auth)
+    return jid
+
+
+def test_a_link_takes_the_zip_of_one_app_once(client, pipeline, bob, carol):
+    jid = waiting(client, bob)
+    link = answer(tool(client, bob, "migrate_code_link", job=jid, module="x_theme"))
+    assert "x_theme.zip" in link["curl"]
+    r = client.put(link["upload_url"], content=module_zip("x_theme"))
+    assert (r.status_code, r.json()) == (
+        201,
+        {"job": jid, "module": "x_theme", "state": r.json()["state"]},
+    )
+    app = next(a for a in pipeline.store.get(jid).apps if a.module == "x_theme")
+    assert (app.state, app.source) == ("found", "zip")
+    again = client.put(link["upload_url"], content=module_zip("x_theme"))
+    assert (again.status_code, again.json()["reason"]) == (409, "link_used")
+    # Another person gets none, and an app that is not there has none.
+    for token, module, reason in ((carol, "x_theme", "no_job"), (bob, "nope", "no_such_app")):
+        url = f"/api/jobs/{jid}/apps/{module}/link"
+        r = client.post(url, headers={"Authorization": f"Bearer {token}"})
+        assert (r.status_code, r.json()["reason"]) == (404, reason)
+    assert not list(pipeline.job_dir(jid).glob(".upload-*"))
+
+
+def test_a_code_link_refuses_a_wrong_or_large_zip(client, pipeline, bob, monkeypatch):
+    jid = waiting(client, bob)
+    auth = {"Authorization": f"Bearer {bob}"}
+
+    def put(body):
+        r = client.post(f"/api/jobs/{jid}/apps/x_theme/link", headers=auth)
+        assert r.headers["cache-control"] == "no-store"
+        r = client.put(r.json()["upload_url"], content=body)
+        return r.status_code, r.json()["reason"]
+
+    assert put(module_zip("x_other")) == (422, "module_missing")
+    monkeypatch.setattr(links_mod, "CODE_MAX_BYTES", 10)
+    assert put(module_zip("x_theme")) == (413, "too_big")
+    assert not list(pipeline.job_dir(jid).glob(".upload-*"))
 
 
 # -- the answers again ---------------------------------------------------------------------

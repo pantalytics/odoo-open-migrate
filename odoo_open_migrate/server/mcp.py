@@ -84,7 +84,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
             "Upgrade an Odoo backup zip one major version at a time. A job goes: "
             "migrate_upload_link (the backup is on the person's own computer: they send it "
             "themselves) or migrate_upload (it is at a public link), migrate_set_target, "
-            "migrate_add_code for each app that needs code, migrate_start. migrate_status "
+            "migrate_add_code (GitHub, or leave it out) or migrate_code_link (a zip) for each app "
+            "that needs code, migrate_start. migrate_status "
             "shows where a job stands. After upload the backup is checked in the background "
             "(status says checking: true); while it is, migrate_start answers checking. "
             "On needs_fix: migrate_read_log and migrate_query show why, migrate_propose_fix "
@@ -169,6 +170,17 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         only after the person said so."""
         pipeline.add_code(mine(job), module, github=github or None, leave_out=leave_out)
         return pipeline.view(job)
+
+    @server.tool(title="Make an upload link for an app's code", annotations=ADD)
+    @_guard
+    def migrate_code_link(job: str, module: str) -> dict:
+        """A link for a zip with an app's target-version code, on the person's own computer. The
+        person sends it themselves: the result has `curl` for that, and `afterwards`.
+
+        `upload_url` takes one PUT, started within 15 minutes. It is a secret. For code on
+        GitHub: migrate_add_code.
+        """
+        return links.code_link(_owner(), job, module)
 
     @server.tool(title="Reuse the answers of an earlier upgrade", annotations=ADD)
     @_guard
