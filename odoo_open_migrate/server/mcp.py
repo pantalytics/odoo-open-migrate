@@ -160,7 +160,7 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
 
         target: the version you expect (for example 19.0); another is target_changed.
         While the backup is still checked after upload this answers checking;
-        migrate_status says when that is over.
+        the job's status says when that is over.
         """
         pipeline.start(mine(job), target or None)
         return pipeline.view(job)
@@ -191,7 +191,7 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @server.tool()
     @_guard
     def migrate_propose_fix(job: str, when: str, kind: str, body: str, why: str) -> dict:
-        """Propose a fix for the hop the job stopped at. Runs only after migrate_approve_fix.
+        """Propose a fix for the hop the job stopped at. It runs only once the person approves it.
 
         when: pre | post. kind: sql (body is SQL), uninstall (body is a module),
         rename (body is "old new"), skip (body is one of our own steps, named
