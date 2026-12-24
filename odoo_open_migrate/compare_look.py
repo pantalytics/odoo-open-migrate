@@ -218,7 +218,8 @@ class Look:
 
     def _not_known(self, t: Table, column: str, differ: dict, rule) -> list[int]:
         """Of the ids whose values differ, those no known difference of the hop explains."""
-        left = {i: v for i, v in differ.items() if not (rule and rule(*v))}
+        named = self.opened.named.get((t.name, column), ()) if self.opened else ()
+        left = {i: v for i, v in differ.items() if i not in named and not (rule and rule(*v))}
         link = self.ref.fields[t.model].get(column, {}).get("relation")
         if link and link in self.went_ids:  # what it pointed to went, and is named itself
             anyone = (t.name, column) in self.known.went

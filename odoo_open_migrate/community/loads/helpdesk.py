@@ -239,7 +239,7 @@ def load_simple(table, model, extra=()):
         kept.translate(record, "name", row["name"])
         out[row["id"]] = record.id
     kept.stamp(env[model].browse(list(out.values())), rows)
-    return out
+    return kept.moved(table.replace("_", "."), model, out)
 
 
 def load_slas(teams, stages, tags, types):
@@ -465,9 +465,9 @@ def main():
         env["helpdesk.sla"].search([]).active = False
         env["helpdesk.ticket.team"].search([]).write({"active": False, "alias_name": False})
         env["helpdesk.ticket.stage"].search([]).active = False
-    teams = load_teams(team_rows)
-    stage_rows = kept.rows("helpdesk_stage")
+    teams, stage_rows = load_teams(team_rows), kept.rows("helpdesk_stage")
     stages = load_stages(stage_rows, teams, team_rows, ticket_rows)
+    kept.moved("helpdesk.stage", "helpdesk.ticket.stage", stages)
     set_auto_close(team_rows, teams, stages)
     leftover(team_rows, WEBSITE + " use_helpdesk_timesheet project_id", "Helpdesk team")
     tags = load_simple("helpdesk_tag", "helpdesk.ticket.tag", ["color"])

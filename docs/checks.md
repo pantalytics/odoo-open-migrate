@@ -59,6 +59,14 @@ A new difference on a good result is measured first: what wrote it, on which rec
 lost for the customer? Lost is a step in [deviations](deviations.md). Meant is a line in
 `compare_known.py`, as narrow as it can be, with the reason.
 
+## After Enterprise
+
+A record of an Enterprise app is one of an open app's now, sometimes in a model of the same name
+with other ids (`helpdesk.ticket`). The load scripts write down which became which (`kept.moved`),
+and check 13 compares it with that one; what points to it (a link, the model and id on a message
+or a file) has to point there too (`compare_opened.py`). A model of the same name nobody wrote
+that down for is not compared one by one, and the check says which.
+
 ## Check 6: users
 
 Users, passwords, second step, companies and groups with everything they imply. An added right
@@ -102,4 +110,15 @@ that does not open is never touched: that fails check 9.
 database, and the check named beside it must fail (`test_docker_damage.py`). The same test first
 wants every check to pass on the result as it is.
 
-MEASURED
+## Time and memory
+
+2026-12-23, on a shared machine with 4 cores.
+
+| Database | Check 13 | All checks | Of which opening the screens |
+|---|---|---|---|
+| filled, 250 apps, 100 to 150 MB, 18.0 to 19.0 | 12 s | 75 s | about 50 s |
+| the same, 16.0 to 19.0 | 14 s | 64 s | about 45 s |
+| the same with a million journal items and a million messages, 1.1 GB | 36 s | | |
+
+On the large one check 1 took 18 s, checks 5 and 6 a second each. PostgreSQL's container used at
+most 2.1 GB, its shared buffers included, and the worker itself 85 MB: rows are never read whole.

@@ -1,0 +1,105 @@
+"""Check 13 after Enterprise went: a record is compared with what it is now."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from odoo_open_migrate.compare_opened import Opened
+
+SAID = {
+    "became": {
+        "helpdesk.ticket": [[1, "helpdesk.ticket", 13, 3], [9, "helpdesk.ticket", 16, 1]],
+        "helpdesk.team": [[1, "helpdesk.ticket.team", 4, 2]],
+    },
+    "views": [{"id": 77, "what": "adjusted"}],
+    "selections": [{"model": "project.task", "field": "priority", "value": "9", "rows": 1}],
+}
+GONE = {"helpdesk.ticket", "helpdesk.team", "helpdesk.sla"}
+
+
+class Cmp:
+    job_dir = None
+    enterprise = {"helpdesk"}  # noqa: RUF012
+    runner = SimpleNamespace(settled=lambda _dir: SAID)
+
+    def __init__(self, tables=()):
+        self.tables = tables
+
+    def one_side(self, db):
+        return GONE
+
+    def both(self, *names):
+        return set(names) <= set(self.tables)
+
+    def q(self, db, sql):
+        return [{"id": 5}] if sql.startswith("SELECT id") else [{"id": 2}]
+
+
+def values(fields=None, columns=None):
+    ref = SimpleNamespace(fields=fields or {}, columns=columns or {})
+    return SimpleNamespace(ref=ref, moves={}, known=SimpleNamespace(allow={}, sql={}))
+
+
+def test_a_record_is_found_under_its_new_id():
+    opened = Opened(Cmp(), values())
+    assert opened.now("helpdesk.ticket", 3) == ("helpdesk.ticket", 15)
+    assert opened.now("helpdesk.ticket", 9) == ("helpdesk.ticket", 16)
+    assert opened.now("helpdesk.ticket", 4) is None
+    sql = opened.rows("helpdesk.ticket", "helpdesk.ticket", "helpdesk_ticket", ["id", "name"])
+    assert "(1, 13, 3), (9, 16, 1)" in sql and 't."name"' in sql and opened.not_compared == []
+
+
+def test_a_model_nobody_wrote_down_is_said_to_be_not_compared():
+    opened = Opened(Cmp(), values())
+    assert opened.rows("helpdesk.sla", "helpdesk.sla", "helpdesk_sla", ["id"]) is None
+    assert opened.not_compared == ["helpdesk.sla"]
+
+
+def test_what_points_to_a_record_points_to_what_it_became():
+    fields = {
+        "helpdesk.ticket": {
+            "team_id": {"ttype": "many2one", "relation": "helpdesk.team"},
+            "sla_id": {"ttype": "many2one", "relation": "helpdesk.sla"},
+            "partner_id": {"ttype": "many2one", "relation": "res.partner"},
+        }
+    }
+    v = values(fields)
+    Opened(Cmp(), v).rules("helpdesk_ticket", "helpdesk.ticket", list(fields["helpdesk.ticket"]))
+    team = v.known.allow["helpdesk_ticket", "team_id"]
+    assert team("1", "4") and team("2", "5")
+    assert not team("1", "5") and not team("1", "") and not team("", "4")
+    assert v.known.allow["helpdesk_ticket", "sla_id"]("1", "8")  # nobody wrote it down
+    assert ("helpdesk_ticket", "partner_id") not in v.known.allow
+
+
+@pytest.mark.parametrize(
+    "old, new, fine",
+    [
+        ("helpdesk.team,2", "helpdesk.ticket.team,5", True),
+        ("helpdesk.team,2", "helpdesk.ticket.team,4", False),
+        ("helpdesk.team,2", "", False),
+        ("helpdesk.sla,2", "oom:helpdesk.sla,2", True),
+        ("res.partner,2", "res.partner,3", False),
+    ],
+)
+def test_a_message_or_file_is_on_what_its_record_became(old, new, fine):
+    v = values({"mail.message": {}}, {"mail_message": {"model": "varchar", "res_id": "int4"}})
+    Opened(Cmp(), v).rules("mail_message", "mail.message", ["model", "res_id"])
+    assert v.known.allow["mail_message", "res_id"](old, new) is fine
+    assert 't."model", \',\', t."res_id"' in v.known.sql["mail_message", "res_id"][1]
+
+
+def test_a_choice_only_enterprise_had_may_go_and_no_other():
+    v = values({"project.task": {"priority": {"ttype": "selection"}}})
+    Opened(Cmp(), v).rules("project_task", "project.task", ["priority"])
+    rule = v.known.allow["project_task", "priority"]
+    assert rule("9", "") and not rule("1", "")
+
+
+def test_drafts_with_a_way_to_pay_of_enterprises_are_named():
+    v = values()
+    opened = Opened(Cmp(("account_payment", "account_payment_method_line")), v)
+    assert opened.named["account_payment", "payment_method_line_id"] == {2}
+    assert opened.attention()[0]["what"] == "1 draft payments have another way to pay"
+    rule = v.known.allow["res_partner", "property_outbound_payment_method_line_id"]
+    assert rule('{"1": 5}', "") and not rule('{"1": 6}', "") and not rule('{"1": 5}', "7")

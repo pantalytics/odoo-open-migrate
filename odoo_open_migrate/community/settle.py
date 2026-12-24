@@ -414,6 +414,7 @@ def texts(arch):
 
 
 report["expected"] = kept.expected()
+report["became"] = kept.became()
 
 
 # A field change whose message has a record here came along with it.

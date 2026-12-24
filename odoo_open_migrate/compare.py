@@ -163,6 +163,11 @@ class Compare:
         views = self.runner.settled(self.job_dir).get("views", []) if self.enterprise else []
         return sum(1 for v in views if v["what"] == "went with Enterprise")
 
+    def views_named(self) -> set[int]:
+        """The customer's views the open apps step says something of (settled.json)."""
+        said = self.runner.settled(self.job_dir).get("views", []) if self.enterprise else []
+        return {v["id"] for v in said}
+
     def on_both(self, db: str, column: str) -> str:
         """SQL: the record the row `t` is attached to is of a model both sides have."""
         names = ", ".join(repr(m) for m in sorted(self.one_side(db)))

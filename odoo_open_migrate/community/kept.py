@@ -103,6 +103,7 @@ class Kept:
             "new = excluded.new",
             (old_model, new_model, list(ids), list(ids.values())),
         )
+        return ids
 
     def made(self, model, ids, why):
         """Records a script adds to a model of Community's by itself, and in a few words what
@@ -134,6 +135,19 @@ class Kept:
         for model, why, ids in self.cr.fetchall():
             made.setdefault(model, []).append([why, ids])
         return {"moved": moved, "made": made}
+
+    def became(self):
+        """For quality check 13, which compares each record with what it is now: {model: [[old,
+        new model, new, n]]}, `n` records from the ids `old` and `new` on."""
+        self.cr.execute(
+            "SELECT model, min(old), new_model, min(new), count(*) FROM (SELECT *, old - "
+            "row_number() OVER (PARTITION BY model, new_model, new - old ORDER BY old) AS run "
+            f"FROM {self.SCHEMA}.moved) t GROUP BY model, new_model, new - old, run ORDER BY 1, 2"
+        )
+        out = {}
+        for model, *run in self.cr.fetchall():
+            out.setdefault(model, []).append(run)
+        return out
 
     def now(self, refs):
         """{(model, id) of the backup: (model, id) here} for the records that are here.
@@ -259,7 +273,8 @@ class Kept:
             new |= {"res_model": new_model, "res_model_id": model_id, "res_id": ids[row["res_id"]]}
             if row["activity_type_id"] not in types:
                 new["activity_type_id"] = None
-            new["user_id"] = row["user_id"] if row["user_id"] in users else self.env.uid
+            if row["user_id"] and row["user_id"] not in users:
+                new["user_id"] = self.env.uid
             for gone in (
                 "calendar_event_id",
                 "request_partner_id",

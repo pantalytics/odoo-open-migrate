@@ -87,11 +87,16 @@ def links(values) -> tuple[list[str], int]:
 def _pairs(values, model: str, f: dict, new: dict, sizes: list[int]) -> tuple[set, set]:
     """The links that went and that came, of records that are on both sides."""
     cmp, sides = values.cmp, ((values.ref, f), (values.work, new))
-    if max(sizes) < SMALL:
+    became = values.opened.became if values.opened else {}
+    if values.opened and {model, f["relation"]} & (values.opened.models - became.keys()):
+        return set(), set()  # nobody wrote down which record is which
+    if max(sizes) < SMALL or {model, f["relation"]} & became.keys():
         found = []
         for side, x in sides:
             sql = f'SELECT t.{x["a"]} AS a, t.{x["b"]} AS b FROM "{x["link"]}" t'
             found.append({(r["a"], r["b"]) for r in cmp.q(side.db, sql)})
+        if {model, f["relation"]} & became.keys():
+            return _became(values.opened, model, f["relation"], *found), set()
         lost, made = found[0] - found[1], found[1] - found[0]
     else:
         lost, made = _pairs_by_range(cmp, sides)
@@ -107,6 +112,17 @@ def _pairs(values, model: str, f: dict, new: dict, sizes: list[int]) -> tuple[se
         lost = {p for p in lost if p[end] not in bad}
         made = {p for p in made if p[end] not in bad}
     return lost, made
+
+
+def _became(opened, model: str, to: str, old: set, new: set) -> set:
+    """The links of an Enterprise model that are not on what its records became."""
+
+    def now(name: str, i: int):
+        if name not in opened.became:
+            return i
+        return (opened.now(name, i) or (None, None))[1]
+
+    return {(a, b) for a, b in old if (now(model, a), now(to, b)) not in new}
 
 
 def _pairs_by_range(cmp, sides) -> tuple[set, set]:
@@ -321,6 +337,9 @@ def every_value(cmp, values) -> dict:
     if bad:
         detail += f"; {len(bad)} differ: {'; '.join(bad[:SHOWN])}"
         detail += f"; and {len(bad) - SHOWN} more" if len(bad) > SHOWN else ""
+    if values.opened and values.opened.not_compared:
+        detail += "; in an open app with numbers of its own, not compared one by one: "
+        detail += few(sorted(values.opened.not_compared), 8)
     if overwritten:
         said = few([d.say(f"{d.table} {d.column}") for d in overwritten], 5)
         detail += f"; changes to standard records written over: {said}"
@@ -388,6 +407,8 @@ def _by_the_hop(values) -> list[dict]:
 def attention(values) -> list[dict]:
     """What did not get lost by a mistake, but is not in the new version either."""
     items = two_numbers(values)
+    if values.opened:
+        items += values.opened.attention()
     by_model: dict[str, list[dict]] = {}
     for f in values.lost_fields:
         if f["own"] or (f["model"], f["field"]) in known.CARRIED:

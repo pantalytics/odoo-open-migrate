@@ -41,6 +41,7 @@ from .compare_look import (
     windows,
     without,
 )
+from .compare_opened import Opened
 from .compare_sql import few
 from .compare_types import Side, text_sql
 from .runner import RunError
@@ -69,6 +70,7 @@ class Values(Look):
         self.known = known.for_hops(hops)
         self.ref, self.work = Side(cmp, "ref"), Side(cmp, "work")
         self.moves = self._moves()
+        self.opened = Opened(cmp, self) if cmp.enterprise else None
         self.lost_fields: list[dict] = []  # what the report names: fields the target has not
         self.differences: list[Difference] = []
         self.went: list[tuple[str, str, int]] = []  # model, names, how many: shipped, gone
@@ -123,6 +125,12 @@ class Values(Look):
                     f'(SELECT DISTINCT ON ("{was}") "{was}" AS id, {columns} FROM "{new}" '
                     f'WHERE "{was}" IS NOT NULL ORDER BY "{was}", "{new}".id)'
                 )
+            if self.opened and model in self.opened.models:
+                t.source = self.opened.rows(model, now, new, self.work.columns[new])
+                if not t.source:
+                    continue
+            if self.opened:
+                self.opened.rules(name, model, self.ref.columns[name])
             for column in self.ref.columns[name]:
                 if column in known.NOT_VALUES or column not in self.ref.fields[model]:
                     continue

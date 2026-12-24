@@ -179,6 +179,8 @@ def _gone(cmp) -> list[dict]:
         if not rows:
             continue
         left = {r["id"] for r in cmp.q("work", f"SELECT id FROM {table}")}
+        if model == "ir.ui.view":  # what stood on Enterprise's screens is named with those
+            left |= cmp.views_named()
         went = [r for r in rows if r["id"] not in left]
         words = "You made this, and it is not in the new version."
         items += [item(kind, r["name"] or r["id"], words, stops=True) for r in went[:MOST]]
