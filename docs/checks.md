@@ -35,7 +35,7 @@ value. What Odoo changed on purpose and a person may want otherwise goes to `att
 ## Differences a hop is meant to make
 
 `compare_known.py` has them, each with its reason beside it. They were measured on a database with
-forty apps and records in each, per version (`tests/fixtures/filled/customer.py`). Four kinds:
+forty apps and records in each, per version (`tests/fixtures/filled/customer*.py`). Four kinds:
 
 | Rule | Means | Example |
 |---|---|---|
@@ -66,6 +66,13 @@ with other ids (`helpdesk.ticket`). The load scripts write down which became whi
 and check 13 compares it with that one; what points to it (a link, the model and id on a message
 or a file) has to point there too (`compare_opened.py`). A model of the same name nobody wrote
 that down for is not compared one by one, and the check says which.
+
+Meant, and no difference: what a contract of the open app invoices now is not invoiced from its
+order (`_contracts`); the file of a document hangs on a field of the open app's record; an edited
+dashboard has its edits in the file (check 5); what an open app brings with it, such as an access
+rule on its own model or the analytic account of a project it makes (`CAME_WITH`, check 1); and
+rights an open app gives to who runs Odoo, or that Enterprise's Accounting gave the same group
+(`GIVEN_OPEN`, check 6), which are named.
 
 ## Check 6: users
 

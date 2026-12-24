@@ -1,6 +1,6 @@
 """Damage a customer would notice, made by hand in an upgraded database: a check must fail.
 
-One 18.0 backup with a customer's records on forty apps (tests/fixtures/filled/customer.py) goes
+One 18.0 backup with a customer's records on forty apps (tests/fixtures/filled/customer*.py) goes
 to 19.0 once. First every check that compares must pass on it: a check that also fails on a
 good result proves nothing below. Then each change of damages.py is made on a fresh copy of the
 result, one at a time, and the check named there must fail.
@@ -56,7 +56,8 @@ def upgraded(tmp_path_factory):
     job.mkdir()
     apps = (FILLED / "apps.txt").read_text().split()
     try:
-        text = script((FILLED / "customer.py").read_text())
+        parts = [(FILLED / f).read_text() for f in ("customer.py", "customer_more.py")]
+        text = script("\n".join(parts))
         runner.make_demo(seed, "18.0", [*apps, "hr_contract"], text)
         log = (seed / "logs" / "demo-18.0.log").read_text()
         assert "FILLED failed []" in log, log[-3000:]
