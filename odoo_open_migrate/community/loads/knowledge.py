@@ -165,7 +165,7 @@ def rules():
     if Rule.search_count([("name", "=", name)]):
         return
     model = env["ir.model"]._get_id("document.page.history")
-    Rule.create([
+    made = Rule.create([
         {"name": name, "model_id": model,
          "groups": [Command.link(env.ref("document_knowledge.group_document_user").id)],
          "domain_force": "['|', ('page_id.groups_id', 'in', user.group_ids.ids), '|', "
@@ -175,6 +175,7 @@ def rules():
          "groups": [Command.link(env.ref("document_page.group_document_manager").id)],
          "domain_force": "[(1, '=', 1)]"},
     ])
+    kept.made("ir.rule", made.ids, "access to the versions of a page")
 
 
 def main():
