@@ -83,11 +83,17 @@ def test_an_answer_too_big_to_read_is_an_unfinished_check():
 def test_what_odoo_changed_by_itself_is_named():
     values = SimpleNamespace(
         links_made={"product_taxes_rel": {4, 5}},
-        renamed={("account_fiscal_position", "name"): [("Inside", "Domestic")]},
+        renamed={
+            ("account_fiscal_position", "name"): [("Inside", "Domestic")],
+            ("account_tax_group", "name"): [
+                ('{"en_US": "BTW 9%", "nl_NL": "9%"}', '{"en_US": "VAT 9%"}')
+            ],
+        },
     )
-    taxes, names = compare_links._by_the_hop(values)
+    taxes, names, groups = compare_links._by_the_hop(values)
     assert taxes["what"] == "2 products got a customer tax of another company"
     assert names["detail"] == 'Odoo wrote its own names again: "Inside" is "Domestic".'
+    assert groups["detail"] == 'Odoo wrote its own names again: "BTW 9%" is "VAT 9%".'
 
 
 def test_a_tax_group_of_the_chart_that_got_odoos_name_again_is_named():

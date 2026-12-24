@@ -115,6 +115,12 @@ def _loads(text: str):
         return None
 
 
+def in_english(text: str) -> str:
+    """A translated value as it reads, not as its column keeps it."""
+    said = _loads(text)
+    return (said.get("en_US") or next(iter(said.values()), "")) if isinstance(said, dict) else text
+
+
 def _plain(html: str) -> str:
     text = _TAG.sub(" ", _BREAK.sub(" ", html))
     return " ".join(unescape(text).split())

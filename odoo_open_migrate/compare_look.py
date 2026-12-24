@@ -250,10 +250,11 @@ class Look:
         return list(left)
 
     def _chart(self, model: str) -> set[int]:
-        """The records that came with a country's chart of accounts: `<company>_<name>`."""
+        """The records that came with a country's chart of accounts: `<company>_<name>`, and
+        in 16.0 a tax group, which every company shares, by the name in its own app."""
         sql = (
-            "SELECT DISTINCT d.res_id AS id FROM ir_model_data d WHERE d.name ~ '^[0-9]+_' "
-            f"AND d.model = '{model}' AND (d.module = 'account' OR d.module LIKE 'l10n%')"
+            f"SELECT DISTINCT d.res_id AS id FROM ir_model_data d WHERE d.model = '{model}' "
+            "AND (d.module LIKE 'l10n%' OR (d.module = 'account' AND d.name ~ '^[0-9]+_'))"
         )
         return {r["id"] for r in self.cmp.q("ref", sql)}
 

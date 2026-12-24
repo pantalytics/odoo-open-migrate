@@ -12,7 +12,7 @@ that has none of its own. A value the target has as its default is not lost.
 
 from . import compare_known as known
 from .compare_sql import check, few
-from .compare_types import text_sql
+from .compare_types import in_english, text_sql
 
 SAME_LINK = ("ttype", "link", "a", "b")
 BUCKET = 20_000
@@ -396,7 +396,7 @@ def _by_the_hop(values) -> list[dict]:
              f"them the usual tax of that other company (ids {few(sorted(ids), 5)})."}
         )  # fmt: skip
     for (table, _column), names in values.renamed.items():
-        some = [f'"{old}" is "{new}"' for old, new in names]
+        some = [f'"{in_english(old)}" is "{in_english(new)}"' for old, new in names]
         items.append(
             {"what": f"{len(names)} names from the chart of accounts were changed",
              "where": f"Accounting, Configuration ({table.replace('_', '.')})", "stops": False,

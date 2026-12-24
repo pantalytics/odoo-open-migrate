@@ -6,6 +6,7 @@ OOM_DOCKER=1 pytest tests/integration/test_every_value_sql.py   (about a minute)
 import json
 import os
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -205,3 +206,23 @@ def test_a_damage_is_named_with_its_field_and_ids(runner, tmp_path, name):
 def test_what_a_hop_may_do_is_no_difference(runner, tmp_path, sql):
     result = look(runner, tmp_path, sql)
     assert result["ok"], result["detail"]
+
+
+def test_what_came_with_the_chart_of_accounts(runner):
+    """16.0 names a tax group without a company (`l10n_nl.tax_group_21`), 17.0 with one."""
+    runner.run("postgres", "CREATE DATABASE chart")
+    rows = [
+        ("l10n_nl", "tax_group_21", 1),
+        ("account", "3_tax_group_9", 2),
+        ("account", "tax_group_taxes", 3),
+        ("__export__", "account_tax_group_4", 4),  # a person's own, exported once
+    ]
+    data = ", ".join(f"('{m}', '{n}', 'account.tax.group', {i})" for m, n, i in rows)
+    runner.run(
+        "chart",
+        "CREATE TABLE ir_model_data (module text, name text, model text, res_id int);"
+        f"INSERT INTO ir_model_data VALUES {data}",
+    )
+    values = Values.__new__(Values)
+    values.cmp = SimpleNamespace(q=lambda db, sql: runner.query(None, "chart", sql))
+    assert values._chart("account.tax.group") == {1, 2}
