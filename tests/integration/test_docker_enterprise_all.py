@@ -16,6 +16,7 @@ import pytest
 
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline
+from odoo_open_migrate.resultsteps import problems
 from odoo_open_migrate.runner.community import script
 from odoo_open_migrate.runner.docker import DockerRunner
 
@@ -43,7 +44,7 @@ def test_every_app_lands_in_its_open_app(tmp_path):
         time.sleep(1)
     p.start(job.id)
     job = p.wait(job.id, 3600)
-    assert job.state == "done", job.error
+    assert job.state in ("done", "needs_review"), job.error
 
     addons, look = p.job_dir(job.id) / "open" / "addons", tmp_path / "look"
     look.mkdir()
@@ -69,4 +70,4 @@ def test_every_app_lands_in_its_open_app(tmp_path):
     finally:
         runner.cleanup(look)
     said = [ln for ln in (look / "check.log").read_text().splitlines() if ln.startswith("CHECK")]
-    assert said == ["CHECK ok"]
+    assert (said, problems(job.report["checks"])) == (["CHECK ok"], [])

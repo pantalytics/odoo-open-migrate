@@ -18,6 +18,7 @@ import pytest
 from odoo_open_migrate import backup
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline
+from odoo_open_migrate.resultsteps import problems
 from odoo_open_migrate.runner.docker import DockerRunner
 
 pytestmark = [
@@ -69,7 +70,7 @@ def test_a_killed_container_costs_one_hop_and_not_the_job(tmp_path):
 
         assert pipeline.retry(job.id).state == "running"
         job = pipeline.wait(job.id, timeout=1800)
-        assert job.state == "done", job.error
+        assert job.state == "done", (job.error, problems(job.report.get("checks", [])))
         assert [h["hop"] for h in job.report["hops"] if h["ok"]] == [FIRST, SECOND]
         assert {c["n"]: c["ok"] for c in job.report["checks"] if c["ok"] is False} == {}
         result = pipeline.result(job.id)
