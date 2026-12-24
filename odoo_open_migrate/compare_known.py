@@ -245,10 +245,11 @@ HOPS: dict[str, Known] = {
         # The PDF before and after a quotation, now records of their own; check 5 has the files.
         leave_out={"ir_attachment": "t.res_field IN ('sale_header', 'sale_footer')"},
         sql={
-            # "Storable" is a mark on goods now, not a type.
+            # "Storable" is a mark on goods now, not a type; no such column without Inventory.
             ("product_template", "type"): (
                 None,
-                "CASE WHEN t.type = 'consu' AND t.is_storable THEN 'product' ELSE t.type END",
+                "CASE WHEN t.type = 'consu' AND to_jsonb(t) ->> 'is_storable' = 'true' "
+                "THEN 'product' ELSE t.type END",
             ),
         },
     ),
@@ -346,6 +347,7 @@ def for_hops(hops: list[str]) -> Known:
             # A number of ir.model, given out again; the model's name beside it is compared.
             ("mail_activity", "res_model_id"): ANY,
             ("rating_rating", "res_model_id"): ANY,
+            ("res_partner", "partner_share"): was_empty,  # its user, never used, went
             ("rating_rating", "parent_res_model_id"): ANY,
             # A change of a field that is gone: the message has its name (`field_info`).
             ("mail_tracking_value", "field_id"): one_of({}, gone=True),

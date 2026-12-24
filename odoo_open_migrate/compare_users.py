@@ -30,6 +30,13 @@ GIVEN: dict[str, dict[tuple[str, str], str]] = {
     },
 }
 
+# The same with the open apps: Enterprise's Accounting gives it too.
+GIVEN_OPEN = {
+    ("account.group_account_manager", "account.group_account_user"),
+    ("account.group_account_manager", "account.group_account_readonly"),
+    ("account.group_account_manager", "account.group_account_basic"),
+}
+
 USERS = (
     "SELECT t.id, t.login, t.active, md5(coalesce(t.password, '')) AS password, "
     "md5(coalesce(to_jsonb(t) ->> 'totp_secret', '')) AS second_step, "
@@ -106,6 +113,7 @@ def _rights(cmp, hops: list[str], both: set[int]) -> tuple[list[str], list[str],
     was = {renamed(r["g"], hops) for r in cmp.q("ref", ALL_GROUPS)}
     now = {r["g"] for r in cmp.q("work", ALL_GROUPS)}
     given = {pair for hop in hops for pair in GIVEN.get(hop, {})}
+    given |= GIVEN_OPEN if cmp.enterprise else set()
     groups_of: dict[int, set[str]] = {}
     for uid, g in had:
         groups_of.setdefault(uid, set()).add(g)

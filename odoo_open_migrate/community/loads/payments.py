@@ -298,6 +298,7 @@ def load_old_budgets():
         accounts = [a for a in pairs.get(row["id"], []) if a in alive]
         if accounts:
             posts[row["id"]] = post(kept.text(row["name"]), accounts, company_of(row))
+    kept.moved("account.budget.post", "account.budget.post", posts)
     kept.carried("account_budget_post", list(posts))
     rows = todo("crossovered_budget")
     items, lines, left = todo("crossovered_budget_lines"), defaultdict(list), 0
