@@ -210,8 +210,9 @@ check("page chatter", says(text, "Who keeps this up to date?"))
 # ---- dashboards
 board = one("spreadsheet.dashboard", "Our week")
 book = json.dumps(board.get_spreadsheet_data())
-# The changes of a 16.0 spreadsheet are of an older format: as it was last saved, with a remark.
-changed = globals().get("SOURCE") != "16.0"
+# The changes of a spreadsheet before 18.0 are kept in an older format (dashboards.py): as it was
+# last saved, with a remark.
+changed = globals().get("SOURCE") not in ("16.0", "17.0")
 check("dashboard", "change 1" in book and "change 2" in book, changed)
 sheet = one("spreadsheet.spreadsheet", "Budget 2025")
 check("sheet", "change 2" in json.dumps(sheet.get_spreadsheet_data()), changed)

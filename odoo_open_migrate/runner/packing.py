@@ -10,18 +10,15 @@ Both come from the same `work`, so the person chooses at the end without another
   (they are on the addons path). Then `testcopy.sql` for what those leave, and a look that
   nothing is on (`STILL_ON`); a copy that is not quiet is `test_copy_failed`, never handed out.
 
-A result zip is `manifest.json` and the filestore first and `dump.sql` last, so the second one
-is a copy of the first's front with its own dump behind it. The order means nothing to Odoo,
-which reads a member by its name.
+A result zip has `dump.sql` first, then the filestore and `manifest.json`: Odoo's own backups start
+with the dump, so who reads the zip as a stream has the database before the files.
 
 `pack` writes one zip of `work` as it stands, for the scripts and tests that make a backup.
 """
 
 import errno
 import json
-import shutil
 import subprocess
-import time
 import zipfile
 from pathlib import Path
 
@@ -80,8 +77,8 @@ class Packing:
         try:
             self.copy_db(job_dir, "work", TEST, reason="pack_failed")
             self._neutralize(job_dir, version, addons)
-            self._zip(job_dir, live_zip, version, "work", copy_to=test_zip)
-            self._zip(job_dir, test_zip, version, TEST, front=False)
+            self._zip(job_dir, live_zip, version, "work")
+            self._zip(job_dir, test_zip, version, TEST)
         finally:  # also when it broke off: on a full disk a retry needs the room
             self._drop(job_dir, TEST)
         return {"starts": starts, "was_test_copy": was}
@@ -168,42 +165,22 @@ class Packing:
         self.psql(job_dir, "postgres", sql, reason="pack_failed", single=False)
         self.sh(job_dir, f"rm -rf {FILESTORE}/{db}", reason="pack_failed")
 
-    def _zip(
-        self,
-        job_dir: Path,
-        out_zip: Path,
-        version: str,
-        db: str,
-        *,
-        front: bool = True,
-        copy_to: Path | None = None,
-    ) -> None:
-        """The backup zip of `db`. `front=False`: its first part is there (`copy_to` of an
-        earlier call put it there) and only the dump goes behind it."""
+    def _zip(self, job_dir: Path, out_zip: Path, version: str, db: str) -> None:
+        """The backup zip of `db`, with `work`'s filestore."""
         tmp = out_zip.with_name(out_zip.name + ".tmp")
         folder = job_dir / "logs"
         folder.mkdir(parents=True, exist_ok=True)
+        manifest = self.manifest(job_dir, version)
+        dump = ["docker", "exec", "--user", "postgres", self.names(job_dir)["db"]]
+        dump += ["pg_dump", "-U", OWNER, "--no-owner", db]
         try:
-            with (folder / "pack.log").open("w" if front else "a") as fh:
-                started = time.monotonic()
-                if front:
-                    manifest = self.manifest(job_dir, version)
-                    with _open(tmp, "w") as zf:
-                        self._files_into(job_dir, zf, fh)
-                        zf.writestr("manifest.json", json.dumps(manifest, indent=4))
-                    if copy_to is not None:
-                        shutil.copyfile(tmp, copy_to.with_name(copy_to.name + ".tmp"))
-                left = max(60.0, DUMP_TIMEOUT - (time.monotonic() - started))
-                container = self.names(job_dir)["db"]
-                dump = ["docker", "exec", "--user", "postgres", container]
-                dump += ["pg_dump", "-U", OWNER, "--no-owner", db]
-                with _open(tmp, "a") as zf:
-                    if streams.dump_into(dump, zf, "dump.sql", fh, left) != 0:
-                        raise RunError("pack_failed", "pg_dump failed, see pack.log")
+            with _open(tmp, "w") as zf, (folder / "pack.log").open("a") as fh:
+                if streams.dump_into(dump, zf, "dump.sql", fh, DUMP_TIMEOUT) != 0:
+                    raise RunError("pack_failed", "pg_dump failed, see pack.log")
+                self._files_into(job_dir, zf, fh)
+                zf.writestr("manifest.json", json.dumps(manifest, indent=4))
         except BaseException as exc:
             tmp.unlink(missing_ok=True)
-            if copy_to is not None:
-                copy_to.with_name(copy_to.name + ".tmp").unlink(missing_ok=True)
             if getattr(exc, "errno", None) == errno.ENOSPC:  # the end of the zip
                 raise RunError(*streams.NO_DISK) from None
             raise
