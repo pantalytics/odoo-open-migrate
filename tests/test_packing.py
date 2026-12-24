@@ -81,7 +81,8 @@ def test_each_zip_holds_its_own_database_and_the_same_files(packs):
     for path, db in ((live, "work"), (test, "test")):
         with zipfile.ZipFile(path) as zf:
             assert zf.testzip() is None
-            assert sorted(zf.namelist()) == ["dump.sql", "filestore/a", "manifest.json"]
+            # The dump first, as Odoo writes its own.
+            assert zf.namelist() == ["dump.sql", "filestore/a", "manifest.json"]
             assert zf.read("dump.sql").decode() == f"-- dump of {db}"
     assert not list(live.parent.glob("*.tmp"))
 
