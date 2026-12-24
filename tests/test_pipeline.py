@@ -4,7 +4,7 @@ import shutil
 import zipfile
 
 import pytest
-from engine_fakes import Agent, backup_zip, install, module_zip
+from engine_fakes import Agent, CodeRefused, backup_zip, install, module_zip
 
 import odoo_open_migrate.hops as hops_mod
 import odoo_open_migrate.pipeline as pipeline_mod
@@ -410,3 +410,28 @@ def test_another_target_keeps_left_out_apps_and_says_which_code_was_reset(make):
     assert [(f.body, f.hop, f.approved) for f in uninstalls] == [("x_theme", "16.0 to 17.0", True)]
     job = p.set_target(job.id, "17.0")  # nothing was given for 18.0: nothing to say
     assert "code_reset" not in job.report
+
+
+def test_the_code_of_our_open_apps_is_not_asked_of_the_person(make, monkeypatch):
+    p, asked = make(), []
+    monkeypatch.setattr(
+        pipeline_mod.modules_mod,
+        "sort_apps",
+        lambda modules, source, target: [App(module="pan_sign", kind="other")],
+    )
+    take = pipeline_mod.sources_mod.from_github
+
+    def from_github(job_dir, app, url, target):
+        asked.append((app.module, url, target))
+        if target != "19.0":
+            raise CodeRefused("clone_failed", f"could not clone branch {target}")
+        return take(job_dir, app, url, target)
+
+    monkeypatch.setattr(pipeline_mod.sources_mod, "from_github", from_github)
+    job = p.set_target(p.upload("acme.zip", backup_zip()).id, "19.0")
+    assert asked == [("pan_sign", "https://github.com/pantalytics/odoo-open-sign", "19.0")]
+    assert (job.state, job.apps[0].state) == ("ready", "found")
+    job = p.set_target(job.id, "18.0")  # we have no code for it: the person is asked, with why
+    assert job.state == "needs_code"
+    assert "18.0" in job.apps[0].detail
+    assert "code_reset" not in job.report  # nobody gave it

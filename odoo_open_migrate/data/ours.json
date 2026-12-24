@@ -1,0 +1,12 @@
+{
+  "l10n_nl_xaf_auditfile_export": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_accounting": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_accounting_prepare": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_l10n_nl_books": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_dashboards": "https://github.com/pantalytics/odoo-open-dashboards",
+  "pan_documents": "https://github.com/pantalytics/odoo-open-documents",
+  "pan_field_service": "https://github.com/pantalytics/odoo-open-field-service",
+  "pan_helpdesk": "https://github.com/pantalytics/odoo-open-helpdesk",
+  "pan_sign": "https://github.com/pantalytics/odoo-open-sign",
+  "pan_sign_sale": "https://github.com/pantalytics/odoo-open-sign"
+}

@@ -51,6 +51,7 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/check.py` | The path to the target (`same_version`, `openupgrade`, `not_yet`, `enterprise_to_community`, `too_new`, `too_old`, `saas_series`) and a verdict per module per hop |
 | `odoo_open_migrate/modules.py` | Sorts installed modules: Odoo's own (the target has code for it in Odoo Community's repository) or an app; one Odoo dropped is an app too, OCA (a target release on PyPI) or other; an app a hop renames goes under its new name |
 | `odoo_open_migrate/oca.py` | An OCA app's release from PyPI when the run starts: the wheel for the exact version, SHA-256 checked, only `odoo/addons/<module>/` unpacked and verified; `oca_fetch_failed` otherwise |
+| `odoo_open_migrate/ourapps.py` | Pantalytics' own open apps in a backup: their code from their public repository (`data/ours.json`) when the target is picked |
 | `odoo_open_migrate/themes.py` | Odoo's own website themes (`data/themes.json`): their code from odoo/design-themes at a pinned commit when the run starts |
 | `odoo_open_migrate/sources.py` | An app's new code from a zip or a public GitHub repository, checked (manifest read, never run; target version) |
 | `odoo_open_migrate/agent.py` | The AI that proposes one fix per failed hop and answers the chat; read-only tools, cost cap per job |

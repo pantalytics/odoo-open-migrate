@@ -410,6 +410,10 @@ website themes, from https://github.com/odoo/design-themes at a pinned
 commit; `source` is that repository `@` the commit) or `other` (the person
 gives its code). The first two are `found` from the start and fetched when the
 run starts; a theme that cannot be fetched then is `open_app_fetch_failed`.
+The code of Pantalytics' own open apps (`data/ours.json`) is taken when the
+target is picked, from the target's branch of their public repository: `other`
+and `found`, `source` the repository `@` the branch. The platform needs no
+change: it puts a GitHub `source` on the new server as any other.
 
 `apps[].was` is the app's name in the backup when a hop renames it
 (`spreadsheet_dashboard_purchase` is OCA's `spreadsheet_dashboard_purchase_oca`

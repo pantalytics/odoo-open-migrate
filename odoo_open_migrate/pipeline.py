@@ -23,6 +23,7 @@ from typing import BinaryIO
 from . import backup as backup_mod
 from . import hops as hops_mod
 from . import modules as modules_mod
+from . import ourapps
 from . import sources as sources_mod
 from .agent import MAX_ROWS, capped
 from .agentsteps import AgentSteps, ai_working
@@ -202,7 +203,11 @@ class Pipeline(
                 raise PipelineError(exc.reason, exc.detail, 503) from None
             # Code given was for the old target and goes; an app left out stays out.
             out = {a.was or a.module for a in job.apps if a.state == "left_out"}
-            given = sorted(a.module for a in job.apps if a.state == "found" and a.kind == "other")
+            given = sorted(
+                a.module
+                for a in job.apps
+                if a.state == "found" and a.kind == "other" and a.module not in ourapps.OURS
+            )
             apps = [sources_mod.leave_out(a) if (a.was or a.module) in out else a for a in apps]
             job.report.pop("code_reset", None)
             if job.target:
@@ -210,6 +215,13 @@ class Pipeline(
                 reset = [m for m in given if any(a.module == m for a in apps)]
                 if reset:
                     job.report["code_reset"] = {"target": job.target, "modules": reset}
+            apps = ourapps.with_code(
+                self.job_dir(job_id),
+                apps,
+                f"{want}.0",
+                sources_mod.from_github,
+                sources_mod.CodeRefused,
+            )
             job.target, job.hops, job.apps = f"{want}.0", hops, apps
             job.report["not_analysed"] = not_analysed
             self._own_steps(job, job.target)
