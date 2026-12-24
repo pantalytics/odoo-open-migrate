@@ -170,6 +170,17 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         pipeline.add_code(mine(job), module, github=github or None, leave_out=leave_out)
         return pipeline.view(job)
 
+    @server.tool(title="Reuse the answers of an earlier upgrade", annotations=ADD)
+    @_guard
+    def migrate_reuse(job: str, from_job: str) -> dict:
+        """Answer a new backup of the same Odoo as a finished job was: its target, the apps left
+        out, the code given and the approved fixes. An app that is new in the backup is asked.
+
+        For the last run with today's data, after a test run (`from_job`) that went well.
+        """
+        pipeline.reuse(mine(job), mine(from_job), door="mcp", sub=_owner())
+        return pipeline.view(job)
+
     @server.tool(title="Start the upgrade", annotations=ADD)
     @_guard
     def migrate_start(job: str, target: str = "") -> dict:

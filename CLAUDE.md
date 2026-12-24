@@ -83,6 +83,8 @@ write down what ran and what came out, on demo data.
 | `odoo_open_migrate/fixeffect.py` | What a fix does in one sentence, and the exact text that runs, for the person who says yes |
 | `odoo_open_migrate/runsteps.py` | The background run: hops, snapshots, retry and how it resumes, finish, cleanup |
 | `odoo_open_migrate/resultsteps.py` | The end of a run: the checks, `needs_review` when one failed, the two results (`test`, `live`) and which one a door gives |
+| `odoo_open_migrate/reusesteps.py` | The answers of a finished job given to a newer backup of the same Odoo: target, apps left out, the code itself, approved fixes |
+| `odoo_open_migrate/codezip.py` | Code given as a zip, packed again as it was checked, for the handover's `code` link |
 | `odoo_open_migrate/runner/packing.py`, `testcopy.sql` | The finished database as two zips: a test copy (Odoo's own `neutralize`, then ours, then a look that nothing is on) and one to go live with |
 | `odoo_open_migrate/compare.py`, `compare_records.py`, `compare_data.py` | Quality checks 1 to 8, ref against work, read-only; check 1's look at the records themselves when a count differs; the per-hop rename and merge tables |
 | `odoo_open_migrate/compare_expected.py` | Check 1 after Enterprise: a difference an open app is meant to make, `expected` only when it adds up record by record |

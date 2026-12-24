@@ -123,6 +123,7 @@ def test_mcp_lists_the_tools(pipeline):
         "migrate_approve_fix",
         "migrate_report",
         "migrate_retry",
+        "migrate_reuse",
         "migrate_delete",
     }
 

@@ -10,7 +10,8 @@ recipe's approved fixes) happens in a background thread (`runsteps.py`).
 One run at a time per worker; every change to a job happens under that
 job's lock. The agent's steps are in `agentsteps.py`, the upload's in
 `uploadsteps.py`, an Enterprise backup's and the one step of a backup that is
-on the target already in `enterprisesteps.py`, the results in `resultsteps.py`.
+on the target already in `enterprisesteps.py`, the results in `resultsteps.py`,
+the answers of an earlier job in `reusesteps.py`.
 """
 
 import re
@@ -34,6 +35,7 @@ from .fixeffect import shown
 from .job import Error, Job, JobStore, NoJob, PipelineError, now
 from .recipe import BadFix, Fix
 from .resultsteps import ResultSteps, problems
+from .reusesteps import ReuseSteps
 from .runner import RunError, Runner, logtail, readonly
 from .runner.logtail import redact
 from .runsteps import RETRYABLE, RunSteps, wall_clock
@@ -62,7 +64,14 @@ def _targets(job: Job, major: int) -> list[int]:
 
 
 class Pipeline(
-    UploadSteps, CheckSteps, RunSteps, ResultSteps, AgentSteps, ExpirySteps, EnterpriseSteps
+    UploadSteps,
+    CheckSteps,
+    RunSteps,
+    ResultSteps,
+    ReuseSteps,
+    AgentSteps,
+    ExpirySteps,
+    EnterpriseSteps,
 ):
     def __init__(self, store: JobStore, runner: Runner, agent=None, *, clock=wall_clock):
         self.store = store

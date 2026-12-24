@@ -5,7 +5,9 @@
   within 15 minutes, and takes one upload: then it is `POST /api/jobs`.
 - `migrate_handover` and `POST /api/jobs/{id}/handover` make a link to one
   job's result zip, for the program that builds a server from it: `GET`
-  only, 2 hours, as often as needed, gone with the job.
+  only, 2 hours, as often as needed, gone with the job. The same kind of link
+  goes with it for what is not in that zip: `left_behind`, and the code of an
+  app the person gave as a zip (`codezip.py`).
 
 The link is the whole permission, so each kind has its own key derived from
 the session secret (`identity.Signer`; random per process in local mode): a
@@ -31,8 +33,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 
+from .. import codezip
 from ..backup import COMMUNITY
 from ..expiry import delete_at
+from ..job import App, Job
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from ..resultsteps import check_mode, problems
 from . import gate
@@ -146,11 +150,7 @@ class Links:
             "version": job.target,
             "edition": COMMUNITY,
             "enterprise": self.pipeline.enterprise_modules(job),
-            "apps": [
-                {"module": a.module, "kind": a.kind, "version": a.version, "source": a.source}
-                for a in job.apps
-                if a.state == "found"
-            ]
+            "apps": [self._app(owner, job, a) for a in job.apps if a.state == "found"]
             + [
                 {
                     "module": m["name"],
@@ -164,6 +164,17 @@ class Links:
             "left_behind": left,
             "expires_at": min(until, delete_at(job), key=datetime.fromisoformat),
         }
+
+    def _app(self, owner: str, job: Job, app: App) -> dict:
+        """An app that is in the database; `code` is a link when its code came as a zip."""
+        said = {k: getattr(app, k) for k in ("module", "kind", "version", "source")}
+        if app.source == codezip.ZIP:
+            path = codezip.pack(self.pipeline.job_dir(job.id), app.module)
+            data = {"sub": owner, "job": job.id, "code": app.module}
+            token = self.results.dumps(data, RESULT_SECONDS)
+            url = f"{gate.base.get()}{gate.LINKS}result/{token}"
+            said["code"] = {"url": url, **codezip.described(path)}
+        return said
 
     # -- reading them --------------------------------------------------------------
 
@@ -180,6 +191,9 @@ class Links:
         job = self.pipeline.mine(data["job"], data["sub"])
         if data.get("file") == LEFT_BEHIND:
             return job.left_behind_name, self.pipeline.left_behind(job.id)
+        if module := data.get("code"):
+            path = codezip.pack(self.pipeline.job_dir(job.id), module)
+            return path.name, path
         mode = check_mode(data.get("mode"))
         return job.result_name(mode), self.pipeline.result(job.id, mode)
 

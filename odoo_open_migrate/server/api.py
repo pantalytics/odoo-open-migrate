@@ -178,6 +178,17 @@ def create_app(
         )
         return await run_in_threadpool(pipeline.view, job_id)
 
+    @app.post("/api/jobs/{job_id}/reuse")
+    async def reuse(job_id: str, request: Request):
+        await run_in_threadpool(mine, request, job_id)
+        data = await body_json(request)
+        earlier = await run_in_threadpool(mine, request, str(data.get("from_job") or ""))
+        sub = gate.who(request).sub
+        await run_in_threadpool(
+            functools.partial(pipeline.reuse, job_id, earlier, door=door(request), sub=sub)
+        )
+        return await run_in_threadpool(pipeline.view, job_id)
+
     @app.post("/api/jobs/{job_id}/apps/{module}")
     async def add_code(job_id: str, module: str, request: Request):
         await run_in_threadpool(mine, request, job_id)

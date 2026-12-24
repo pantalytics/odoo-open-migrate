@@ -361,6 +361,7 @@ gVisor) stays the boundary; this gate is in front of it.
 | `GET /api/jobs/{id}` | | the job (below) |
 | `DELETE /api/jobs/{id}` | | `{"job": "<id>", "deleted": true}`: the job's containers and volumes and its folder (backup, copies, logs, result) are gone. Not while `running` or while the AI looks or chats (`409 wrong_state`) |
 | `POST /api/jobs/{id}/target` | `{"target": "19.0", "edition": null}` | the job, `needs_code` or `ready`. Only versions in `targets`; an `edition` other than the backup's is `edition_change_not_yet`. The same target again changes nothing; another target sorts the apps again and removes the code given for them (it was for the other version): `report.code_reset` is then `{"target": "<the old target>", "modules": [...]}`, the apps whose code went. An app left out stays left out |
+| `POST /api/jobs/{id}/reuse` | `{"from_job": "<id>"}`, a finished job of the same person | the job, answered as that one was: its target, the apps left out, the code given (a copy of what was tested) and its approved fixes. An app that is new in this backup stays `needs_code`. `other_backup` for another version or edition, `same_job`, `wrong_state` when that job is not finished |
 | `POST /api/jobs/{id}/apps/{module}` | multipart `file` (a zip of the module, at most 200 MB), or `{"github": "https://github.com/o/r@19.0"}` (`http://` or no scheme is read as `https://`; another host is `not_github`), or `{"leave_out": true}` | the job |
 | `POST /api/jobs/{id}/start` | `{"target": "19.0"}`, optional: the target the screen showed | the job, `running`; another target than the job's is `target_changed`; `checking`, `check_not_passed` as above |
 | `POST /api/jobs/{id}/retry` | | the job, `ready` or `running` (see Job states); from `needs_fix` always `running` |
@@ -651,7 +652,10 @@ It dies earlier when the job is removed (`404 no_job`), by hand or at its
 runs is finished. `sha256` is made when the zip is packed. `apps` are the
 apps not from Odoo that are in the database: the new server needs their
 code. One of Odoo's own website themes is among them with `kind` `theme` and
-`source` its repository at a commit. After an Enterprise backup the open apps are among them, `kind` `open`
+`source` its repository at a commit. An app whose code the person gave as a
+zip has `source` `zip` and `code`, `{"url", "filename", "size", "sha256"}`: a
+link of the same kind to a zip with that one module's folder at its top, as it
+was checked and run. After an Enterprise backup the open apps are among them, `kind` `open`
 and `source` a repository at a commit; `enterprise` names the Enterprise
 modules the backup had and the result does not (`[]` for a Community backup); `python` is what they need installed;
 `left_behind` (else `null`) is a second link, to the zip with what is not in
@@ -729,6 +733,7 @@ tools, two doors). A refusal is a tool error `<reason>: <sentence>`.
 | `migrate_status` | `job` | `GET /api/jobs/{id}` |
 | `migrate_set_target` | `job`, `target` (default `19.0`), `edition` | `.../target` |
 | `migrate_add_code` | `job`, `module`, `github` or `leave_out` (uninstalls the app and deletes its data) | `.../apps/{module}` |
+| `migrate_reuse` | `job`, `from_job` | `.../reuse` |
 | `migrate_start` | `job`, `target` (optional, the version expected) | `.../start`. While the backup is checked it is `checking` (poll `migrate_status` until `checking` is false, then start again); `check_not_passed` when the check failed |
 | `migrate_retry` | `job` | `.../retry`, on `failed` with `retryable` and on `needs_fix` |
 | `migrate_read_log` | `job`, `hop` (default: where the job is), `lines` | the last lines of the hop's log, redacted line by line (quoted values out, names kept) |
@@ -842,6 +847,17 @@ that one and has them off ("Test copy or go live").
 - Keep anything once the server is destroyed.
 
 ## Contract changes
+
+- 2026-12-24, the last run and own code: an app with `source` `zip` has `code`
+  in the handover, a link to its code. New: `POST /api/jobs/{id}/reuse` and
+  `migrate_reuse`, which answer a newer backup as a finished job was, and
+  `report.answers_from`, the id of that job. An entry of `report.approvals` made
+  that way has `from`. *Platform change that follows.* Fetch `code.url` server
+  side, compare `size` and `sha256`, never log the link, and put the module on
+  the new server before the data. For going live with today's data, call
+  `migrate_reuse` on the new job in place of `migrate_set_target`; on `no_job`
+  (the earlier one is past its days) or `other_backup`, `migrate_set_target`,
+  and the questions are asked again.
 
 - 2026-12-23, limits: a query whose answer is over 1 MiB is `query_too_big`
   (it was held whole). A job's network has no address of the host on it where
