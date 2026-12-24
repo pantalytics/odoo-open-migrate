@@ -90,6 +90,21 @@ def test_what_odoo_changed_by_itself_is_named():
     assert names["detail"] == 'Odoo wrote its own names again: "Inside" is "Domestic".'
 
 
+def test_a_tax_group_of_the_chart_that_got_odoos_name_again_is_named():
+    """From 16.0 the Dutch chart comes back as "VAT 21%" where it was "BTW 21%"."""
+    from odoo_open_migrate import compare_known
+    from odoo_open_migrate.compare_values import Values
+
+    values = Values.__new__(Values)
+    values.known, values.opened, values.renamed = compare_known.for_hops(["16.0 to 17.0"]), None, {}
+    values.went_ids, values.ref = {}, SimpleNamespace(fields={"account.tax.group": {}})
+    values._chart = lambda model: {2}  # 9 is the customer's own group
+    table = SimpleNamespace(name="account_tax_group", model="account.tax.group", untouched=set())
+    differ = {2: ("BTW 21%", "VAT 21%"), 9: ("Ours", "Theirs")}
+    assert values._not_known(table, "name", differ, None) == [9]
+    assert values.renamed == {("account_tax_group", "name"): [("BTW 21%", "VAT 21%")]}
+
+
 class Company:
     """One partner's payment term: 3 for company 1, and what the new version has."""
 

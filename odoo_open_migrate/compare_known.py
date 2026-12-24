@@ -185,7 +185,7 @@ HOPS: dict[str, Known] = {
         },
         # 17.0 has no private contacts: their details are hidden, which check 7 says.
         leave_out={"res_partner": "t.type = 'private'"},
-        chart={("account_fiscal_position", "name")},
+        chart={("account_fiscal_position", "name"), ("account_tax_group", "name")},
         # What a part of a repair costs is on the sales order of the repair in 17.0.
         dropped={("repair_line", "price_unit")},
         made={
