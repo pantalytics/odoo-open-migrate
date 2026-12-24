@@ -78,7 +78,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
             "(status says checking: true); while it is, migrate_start answers checking. "
             "On needs_fix: migrate_read_log and migrate_query show why, migrate_propose_fix "
             "offers a fix and migrate_approve_fix runs it once the person says yes. "
-            "On failed with retryable true: migrate_retry. On done: migrate_handover gives "
+            "migrate_retry runs a failed job again when its status says retryable. "
+            "On done: migrate_handover gives "
             "the program that builds a new server a link to the upgraded zip."
         ),
     )
@@ -124,7 +125,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @_guard
     def migrate_upload_link(filename: str = "") -> dict:
         """A link for a backup zip on the person's own computer. The person sends the file
-        themselves, never through you: give them `curl` or `page_url`, as `afterwards` says.
+        themselves, never through you: the result has `curl` and `page_url` for that, and
+        `afterwards` says what happens next.
 
         `upload_url` takes one PUT, started within 15 minutes, and makes a job of theirs. It
         is a secret: whoever has it can upload as this person. filename: the zip's name.
