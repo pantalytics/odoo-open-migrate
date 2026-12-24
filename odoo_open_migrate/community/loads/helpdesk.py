@@ -472,7 +472,7 @@ def main():
     leftover(team_rows, WEBSITE + " use_helpdesk_timesheet project_id", "Helpdesk team")
     tags = load_simple("helpdesk_tag", "helpdesk.ticket.tag", ["color"])
     types = load_simple("helpdesk_ticket_type", "helpdesk.ticket.category", ["active"])
-    slas = load_slas(teams, stages, tags, types)
+    slas = kept.moved("helpdesk.sla", "helpdesk.sla", load_slas(teams, stages, tags, types))
     env.flush_all()
     tickets = load_tickets(ticket_rows, teams, stages, types)
     set_number(ticket_rows)

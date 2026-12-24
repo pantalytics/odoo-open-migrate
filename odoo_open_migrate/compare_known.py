@@ -339,6 +339,10 @@ def for_hops(hops: list[str]) -> Known:
         allow={
             # A number of ir.model, given out again; the model's name beside it is compared.
             ("mail_activity", "res_model_id"): ANY,
+            ("rating_rating", "res_model_id"): ANY,
+            ("rating_rating", "parent_res_model_id"): ANY,
+            # A change of a field that is gone: the message has its name (`field_info`).
+            ("mail_tracking_value", "field_id"): one_of({}, gone=True),
             ("ir_act_server", "model_id"): ANY,
             ("ir_model_access", "model_id"): ANY,
             # Of a file its record, name and kind are compared here, its content by check 5.

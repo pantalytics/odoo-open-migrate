@@ -198,6 +198,7 @@ def load_assets():
     for row in todo("account_asset_group"):
         vals = {"name": kept.text(row["name"])[:64], "company_id": company_of(row)}
         groups[row["id"]] = env["account.asset.group"].create(vals).id
+    kept.moved("account.asset.group", "account.asset.group", groups)
     kept.carried("account_asset_group", list(groups))
 
     moves = defaultdict(list)

@@ -110,6 +110,8 @@ def _rights(cmp, hops: list[str], both: set[int]) -> tuple[list[str], list[str],
     for uid, g in had:
         groups_of.setdefault(uid, set()).add(g)
     problems, notes, with_new = [], [], []
+    # An open app gives its own rights to who runs Odoo, who can give themselves any.
+    rulers = {u for u, gs in groups_of.items() if u == 1 or "base.group_system" in gs}
     lost = sorted(k for k in had - has if k[1] in now and k[0] in both)
     if lost:
         names = sorted({g for _, g in lost})
@@ -119,6 +121,10 @@ def _rights(cmp, hops: list[str], both: set[int]) -> tuple[list[str], list[str],
         if uid not in both or any((x, g) in given for x in groups_of.get(uid, ())):
             continue
         (added if g in was or g.startswith("id ") else with_new).append((uid, g))
+    if cmp.enterprise and (own := [(u, g) for u, g in added if u in rulers]):
+        added = [x for x in added if x not in own]
+        who, names = sorted({u for u, _ in own}), sorted({g for _, g in own})
+        notes.append(f"with the open apps the administrators (ids {few(who)}) got {few(names)}")
     if added:
         who, names = sorted({u for u, _ in added}), sorted({g for _, g in added})
         problems.append(f"rights added for {len(who)} users (ids {few(who)}): {few(names)}")

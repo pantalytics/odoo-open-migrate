@@ -23,13 +23,16 @@ class Cmp:
     runner = SimpleNamespace(settled=lambda _dir: SAID)
 
     def __init__(self, tables=()):
-        self.tables = tables
+        self.names = set(tables)
+
+    def tables(self, db):
+        return self.names
 
     def one_side(self, db):
-        return GONE
+        return GONE if db == "ref" else {"dms.file"}
 
     def both(self, *names):
-        return set(names) <= set(self.tables)
+        return set(names) <= self.names
 
     def q(self, db, sql):
         return [{"id": 5}] if sql.startswith("SELECT id") else [{"id": 2}]
@@ -37,7 +40,8 @@ class Cmp:
 
 def values(fields=None, columns=None):
     ref = SimpleNamespace(fields=fields or {}, columns=columns or {})
-    return SimpleNamespace(ref=ref, moves={}, lost_fields=[], known=SimpleNamespace(allow={}, sql={}))
+    known = SimpleNamespace(allow={}, sql={})
+    return SimpleNamespace(ref=ref, moves={}, lost_fields=[], known=known)
 
 
 def test_a_record_is_found_under_its_new_id():
@@ -79,6 +83,8 @@ def test_what_points_to_a_record_points_to_what_it_became():
         ("helpdesk.team,2", "helpdesk.ticket.team,4", False),
         ("helpdesk.team,2", "", False),
         ("helpdesk.sla,2", "oom:helpdesk.sla,2", True),
+        ("helpdesk.sla,2", "dms.file,9", True),
+        ("helpdesk.team,2", "dms.file,9", False),
         ("res.partner,2", "res.partner,3", False),
     ],
 )
@@ -103,3 +109,9 @@ def test_drafts_with_a_way_to_pay_of_enterprises_are_named():
     assert opened.attention()[0]["what"] == "1 draft payments have another way to pay"
     rule = v.known.allow["res_partner", "property_outbound_payment_method_line_id"]
     assert rule('{"1": 5}', "") and not rule('{"1": 6}', "") and not rule('{"1": 5}', "7")
+
+
+def test_what_a_contract_invoices_now_is_not_invoiced_from_the_order():
+    opened = Opened(Cmp(("sale_order_line", "contract_line")), values())
+    assert opened.named["sale_order_line", "qty_to_invoice"] == {2}
+    assert opened.named["sale_order", "invoice_status"] == {2}

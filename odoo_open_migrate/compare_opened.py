@@ -17,6 +17,11 @@ from .compare_types import text_sql
 ABOUT = (("model", "res_id"), ("res_model", "res_id"), ("parent_res_model", "parent_res_id"))
 MAX_RUNS = 1_500  # of ids in one statement
 PARKED = "oom:"  # the model of what did not come along, until it is in the export
+# The same said in the open app's words.
+WORDS = {
+    ("account_asset", "method_period"): {"1": "month", "12": "year"},
+    ("helpdesk_ticket", "kanban_state"): {"": "normal"},
+}
 # A payment not posted yet, with a way to pay that only Enterprise has: strip_records.py gave it
 # the manual one of its journal.
 PAYMENTS = ("payment_method_line_id", "payment_method_id", "outstanding_account_id")
@@ -40,6 +45,8 @@ class Opened:
         views = {v["id"] for v in said.get("views", [])}
         self.named = {("ir_ui_view", c): views for c in ("arch_db", "arch_prev", "active")}
         self._payments()
+        self._contracts()
+        self._files()
 
     def now(self, model: str, old: int) -> tuple[str, int] | None:
         for first, there, new, n in self.became.get(model, ()):
@@ -73,6 +80,8 @@ class Opened:
             to = fields.get(column, {}).get("relation")
             if fields.get(column, {}).get("ttype") == "many2one" and to in self.models:
                 self._add((table, column), lambda a, b, to=to: self._link(to, a, b))
+            if words := WORDS.get((table, column)):
+                self._add((table, column), lambda a, b, words=words: words.get(a, a) == b)
             if gone := self.selections.get((table, column)):
                 self._add((table, column), lambda a, _b, gone=gone: a in gone)
         for named, record in ABOUT:
@@ -96,14 +105,40 @@ class Opened:
         if old not in self.models:
             return False
         there = {run[1] for run in self.became.get(old, ())}
-        return new in there or new == PARKED + old
+        return new in there or new == PARKED + old or self._taken_in(new)
+
+    def _taken_in(self, model: str) -> bool:
+        """An open app's: the file of a payslip that was in Documents too is there now."""
+        return model in self.cmp.one_side("work")
 
     def _about(self, old: str, new: str) -> bool:
         model, _, record = old.rpartition(",")
         if model not in self.models:
             return False
         now = self.now(model, int(record)) if record.isdigit() else None
+        if not now and self._taken_in(new.rpartition(",")[0]):
+            return True
         return new == ("{},{}".format(*now) if now else f"{PARKED}{model},{record}")
+
+    def _ids(self, db: str, sql: str) -> set[int]:
+        return {r["id"] for r in self.cmp.q(db, sql)}
+
+    def _contracts(self) -> None:
+        """What a contract of the open app invoices now is no longer invoiced from its order."""
+        if "contract_line" not in self.cmp.tables("work") or not self.cmp.both("sale_order_line"):
+            return
+        now = "FROM sale_order_line t JOIN contract_line c ON c.sale_order_line_id = t.id"
+        lines = self._ids("work", f"SELECT DISTINCT t.id {now}")
+        for column in ("invoice_status", "qty_to_invoice", "untaxed_amount_to_invoice"):
+            self.named["sale_order_line", column] = lines
+        orders = self._ids("work", f"SELECT DISTINCT t.order_id AS id {now}")
+        self.named["sale_order", "invoice_status"] = orders
+
+    def _files(self) -> None:
+        """The file of a document is the content of a record in the open app: a field's now."""
+        if self.models and self.cmp.both("ir_attachment"):
+            sql = f"SELECT t.id FROM ir_attachment t WHERE t.res_model IN ({_in(self.models)})"
+            self.named["ir_attachment", "res_field"] = self._ids("ref", sql)
 
     def _payments(self) -> None:
         lines = "account_payment_method_line"
@@ -113,22 +148,16 @@ class Opened:
             "SELECT d.res_id FROM ir_model_data d WHERE d.model = 'account.payment.method' "
             f"AND d.module IN ({_in(self.cmp.enterprise)})"
         )
-        gone = {
-            r["id"]
-            for r in self.cmp.q(
-                "ref", f"SELECT id FROM {lines} WHERE payment_method_id IN ({methods})"
-            )
-        }
+        gone = self._ids("ref", f"SELECT id FROM {lines} WHERE payment_method_id IN ({methods})")
         if not gone:
             return
         some = ", ".join(map(str, sorted(gone)))
         state = "coalesce(to_jsonb(t) ->> 'state', (SELECT m.state FROM account_move m "
-        rows = self.cmp.q(
+        drafts = self._ids(
             "ref",
             f"SELECT t.id FROM account_payment t WHERE t.payment_method_line_id IN ({some}) "
             f"AND {state}WHERE m.id = t.move_id)) = 'draft'",
         )
-        drafts = {r["id"] for r in rows}
         self.payments = len(drafts)
         self.named |= {("account_payment", c): drafts for c in PAYMENTS}
         self.named[lines, "journal_id"] = gone
