@@ -16,6 +16,7 @@ import threading
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
 
 from .. import __version__
 from ..job import NoJob
@@ -30,6 +31,13 @@ LOCAL = TransportSecuritySettings(
 )
 OPEN = TransportSecuritySettings(enable_dns_rebinding_protection=False)
 MAX_BASE64 = 64 * 1024 * 1024  # characters of data_base64; larger goes by url
+
+#: Every tool carries a title and its read/write hints (the Claude directory
+#: requires them): reading, adding to a job, or destroying data.
+READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+ADD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
+
 MAX_DOWNLOADS = 2  # url uploads at a time, on one worker, for everyone
 BUSY = "The worker is already downloading two backups. Try again in a few minutes."
 
@@ -84,7 +92,7 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         ),
     )
 
-    @server.tool()
+    @server.tool(title="Upload an Odoo backup to upgrade", annotations=ADD)
     @_guard
     def migrate_upload(url: str = "", data_base64: str = "", filename: str = "") -> dict:
         """Upload an Odoo backup zip: a public https link the worker can GET, or base64.
@@ -121,7 +129,7 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
             job = pipeline.upload(filename or "backup.zip", data, _owner())
         return pipeline.view(job.id)
 
-    @server.tool()
+    @server.tool(title="Make an upload link for a backup", annotations=ADD)
     @_guard
     def migrate_upload_link(filename: str = "") -> dict:
         """A link for a backup zip on the person's own computer. The person sends the file
@@ -133,27 +141,27 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         """
         return links.upload_link(_owner(), filename)
 
-    @server.tool()
+    @server.tool(title="See where an upgrade job stands", annotations=READ)
     @_guard
     def migrate_status(job: str) -> dict:
         """Where a job stands: state, hop, step, apps, error, the open fix proposal."""
         return pipeline.view(mine(job))
 
-    @server.tool()
+    @server.tool(title="Pick the target Odoo version", annotations=ADD)
     @_guard
     def migrate_set_target(job: str, target: str = "19.0", edition: str = "") -> dict:
         """Pick the target version (one major per hop). The edition stays the backup's."""
         pipeline.set_target(mine(job), target, edition or None)
         return pipeline.view(job)
 
-    @server.tool()
+    @server.tool(title="Point an app to its new code", annotations=ADD)
     @_guard
     def migrate_add_code(job: str, module: str, github: str = "", leave_out: bool = False) -> dict:
         """Point an app to its target-version code (GitHub URL, repo@branch) or leave it out."""
         pipeline.add_code(mine(job), module, github=github or None, leave_out=leave_out)
         return pipeline.view(job)
 
-    @server.tool()
+    @server.tool(title="Start the upgrade", annotations=ADD)
     @_guard
     def migrate_start(job: str, target: str = "") -> dict:
         """Start the upgrade once every app has code or is left out.
@@ -165,14 +173,14 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         pipeline.start(mine(job), target or None)
         return pipeline.view(job)
 
-    @server.tool()
+    @server.tool(title="Retry a failed upgrade", annotations=ADD)
     @_guard
     def migrate_retry(job: str) -> dict:
         """Try a failed job again when its failure is retryable (status says retryable)."""
         pipeline.retry(mine(job))
         return pipeline.view(job)
 
-    @server.tool()
+    @server.tool(title="Read an upgrade log", annotations=READ)
     @_guard
     def migrate_read_log(job: str, hop: str = "", lines: int = 200) -> str:
         """The last lines (at most 2000) of a hop's log ("17.0 to 18.0"; default: the hop
@@ -180,7 +188,7 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         """
         return pipeline.log_text(mine(job), hop or None, lines)
 
-    @server.tool()
+    @server.tool(title="Query the database being upgraded", annotations=READ)
     @_guard
     def migrate_query(job: str, sql: str, db: str = "work") -> list[dict]:
         """One read-only SELECT or WITH on the copy being upgraded (work) or the backup as
@@ -188,7 +196,7 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         """
         return pipeline.query(mine(job), db, sql)
 
-    @server.tool()
+    @server.tool(title="Propose a fix for a stopped upgrade", annotations=ADD)
     @_guard
     def migrate_propose_fix(job: str, when: str, kind: str, body: str, why: str) -> dict:
         """Propose a fix for the hop the job stopped at. It runs only once the person approves it.
@@ -201,14 +209,14 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         fix = pipeline.propose_fix(mine(job), when=when, kind=kind, body=body, why=why)
         return fix.__dict__
 
-    @server.tool()
+    @server.tool(title="Approve and run a proposed fix", annotations=DESTRUCTIVE)
     @_guard
     def migrate_approve_fix(job: str, fix_id: str) -> dict:
         """Approve a proposed fix (only after the person said yes) and rerun its hop."""
         pipeline.approve(mine(job), fix_id, door="mcp", sub=_owner())
         return pipeline.view(job)
 
-    @server.tool()
+    @server.tool(title="Get the upgraded backup for the new server", annotations=READ)
     @_guard
     def migrate_handover(job: str) -> dict:
         """A link to a done job's upgraded zip, for the program that fills a new Odoo server.
@@ -218,18 +226,18 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         """
         return links.handover(_owner(), job)
 
-    @server.tool()
+    @server.tool(title="Delete an upgrade job", annotations=DESTRUCTIVE)
     @_guard
     def migrate_delete(job: str) -> dict:
         """Remove a job that is not running: its backup, copies, logs and result. For good."""
         pipeline.delete(mine(job))
         return {"job": job, "deleted": True}
 
-    @server.tool()
+    @server.tool(title="Report on an upgrade job", annotations=READ)
     @_guard
     def migrate_report(job: str) -> dict:
         """{job, state, error, report}: per hop its outcome and time, the quality checks
-        once done, the AI's tool calls and who approved which fix."""
+        once done, which tool calls changed the job and who approved which fix."""
         return pipeline.report(mine(job))
 
     app = server.streamable_http_app(
