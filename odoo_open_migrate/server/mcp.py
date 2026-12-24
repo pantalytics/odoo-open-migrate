@@ -37,6 +37,8 @@ MAX_BASE64 = 64 * 1024 * 1024  # characters of data_base64; larger goes by url
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 ADD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
+#: migrate_upload fetches a public link the person gives: open to the world.
+FETCH = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True)
 
 MAX_DOWNLOADS = 2  # url uploads at a time, on one worker, for everyone
 BUSY = "The worker is already downloading two backups. Try again in a few minutes."
@@ -92,7 +94,7 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         ),
     )
 
-    @server.tool(title="Upload an Odoo backup to upgrade", annotations=ADD)
+    @server.tool(title="Upload an Odoo backup to upgrade", annotations=FETCH)
     @_guard
     def migrate_upload(url: str = "", data_base64: str = "", filename: str = "") -> dict:
         """Upload an Odoo backup zip: a public https link the worker can GET, or base64.
