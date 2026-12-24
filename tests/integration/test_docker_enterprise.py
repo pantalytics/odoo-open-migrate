@@ -156,7 +156,9 @@ def test_views_edited_by_hand_are_kept_or_in_the_export(done):
         assert "Ask finance first" in views["res.country.form"]["arch_db"]
         assert not [n for n in old if "res.country.form" in n]
         assert ("res.partner", "adjusted") in said  # it had a field of Enterprise
-        contacts = json.loads(views["res.partner.list"]["arch_db"])["en_US"]
+        ids = {(r["module"], r["name"]): r["res_id"] for r in table(dump, "ir_model_data")}
+        by_id = {v["id"]: v for v in table(dump, "ir_ui_view")}  # two are called res.partner.list
+        contacts = json.loads(by_id[ids["base", "view_partner_tree"]]["arch_db"])["en_US"]
         assert "support_level" not in contacts and 'name="ref"' in contacts
     else:
         assert "Ask finance first" not in views["res.country.form"]["arch_db"]

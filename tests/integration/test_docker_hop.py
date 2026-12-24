@@ -89,7 +89,7 @@ def test_hop_18_to_19(tmp_path):
         )
         assert egress.returncode == 0, (egress.returncode, egress.stderr)
         step("snapshot", runner.snapshot, job, 0)
-        result = step("hop 18.0 to 19.0", runner.hop, job, ("18.0", "19.0"), [], [], [], True)
+        result = step("hop 18.0 to 19.0", runner.hop, job, ("18.0", "19.0"), [], [], [])
         assert result.ok, result.error_tail
         assert result.log.exists()
         checks = step("quality", quality, runner, job, [result.log])
