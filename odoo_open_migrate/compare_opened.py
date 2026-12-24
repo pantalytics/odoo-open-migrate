@@ -10,6 +10,7 @@ file. A model nobody wrote that down for is not compared, and the check says so.
 import json
 
 from .compare_enterprise import _in
+from .compare_known import one_of, was_empty
 from .compare_sql import few
 from .compare_types import text_sql
 
@@ -19,8 +20,9 @@ MAX_RUNS = 1_500  # of ids in one statement
 PARKED = "oom:"  # the model of what did not come along, until it is in the export
 # The same said in the open app's words.
 WORDS = {
-    ("account_asset", "method_period"): {"1": "month", "12": "year"},
-    ("helpdesk_ticket", "kanban_state"): {"": "normal"},
+    ("account_asset", "method_period"): one_of({"1": "month", "12": "year"}),
+    ("account_asset_group", "company_id"): was_empty,
+    ("helpdesk_ticket", "kanban_state"): was_empty,
 }
 # A payment not posted yet, with a way to pay that only Enterprise has: strip_records.py gave it
 # the manual one of its journal.
@@ -80,8 +82,8 @@ class Opened:
             to = fields.get(column, {}).get("relation")
             if fields.get(column, {}).get("ttype") == "many2one" and to in self.models:
                 self._add((table, column), lambda a, b, to=to: self._link(to, a, b))
-            if words := WORDS.get((table, column)):
-                self._add((table, column), lambda a, b, words=words: words.get(a, a) == b)
+            if rule := WORDS.get((table, column)):
+                self._add((table, column), rule)
             if gone := self.selections.get((table, column)):
                 self._add((table, column), lambda a, _b, gone=gone: a in gone)
         for named, record in ABOUT:

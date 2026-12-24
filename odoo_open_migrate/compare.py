@@ -154,9 +154,13 @@ class Compare:
         if not self.enterprise:
             return set()
         if not self._one_side:
-            opened = {m["name"] for m in self.runner.settled(self.job_dir).get("installed", [])}
-            self._one_side = one_sided(self, opened)
+            self._one_side = one_sided(self, self.opened())
         return self._one_side[db]
+
+    def opened(self) -> set[str]:
+        """The open apps that were installed for Enterprise's."""
+        said = self.runner.settled(self.job_dir) if self.enterprise else {}
+        return {m["name"] for m in said.get("installed", [])}
 
     def views_gone(self) -> int:
         """The customer's own views that stood on Enterprise's: they went with it."""

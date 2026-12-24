@@ -333,6 +333,12 @@ HOPS: dict[str, Known] = {
 }
 
 
+_SHARED = (
+    "CASE WHEN t.partner_share AND NOT EXISTS (SELECT 1 FROM res_users u "
+    "WHERE u.partner_id = t.id) THEN 't' ELSE '' END"
+)
+
+
 def for_hops(hops: list[str]) -> Known:
     renames = json.loads((Path(__file__).parent / "data" / "renames.json").read_text())
     out = Known(
@@ -356,6 +362,8 @@ def for_hops(hops: list[str]) -> Known:
             ("account_move", "access_token"): was_empty,
             ("purchase_order", "access_token"): was_empty,
         },
+        # Odoo works it out from the user, and leaves an archived one out only at times.
+        sql={("res_partner", "partner_share"): (_SHARED, _SHARED)},
     )
     for hop in hops:
         known = HOPS.get(hop, Known())

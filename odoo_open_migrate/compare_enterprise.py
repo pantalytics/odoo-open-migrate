@@ -35,6 +35,16 @@ GONE_WITH = {
         f"AND EXISTS ({_LEAVES.format(model='website.menu', id='o.id')}))"
     ),
 }
+# The same on the row `t` in `work`, for what came with an open app.
+CAME_WITH = GONE_WITH | {
+    "ir.rule": (
+        "EXISTS (SELECT 1 FROM ir_model m WHERE m.model IN ({dead}) AND m.id = t.model_id)"
+    ),
+    "account.analytic.account": (
+        "EXISTS (SELECT 1 FROM project_project p WHERE p.account_id = t.id "
+        f"AND EXISTS ({_LEAVES.format(model='project.project', id='p.id')}))"
+    ),
+}
 
 
 def one_sided(cmp, opened: set[str]) -> dict[str, set[str]]:
@@ -107,10 +117,15 @@ def came_along(cmp, model: str, made: set[int]) -> set[int]:
 
 
 def _on(cmp, db: str, model: str, found: set[int]) -> set[int]:
-    names = [n for n in cmp.enterprise if _NAME.match(n)]
-    if not names or model not in GONE_WITH or not found:
+    if not cmp.enterprise:
         return set()
-    where = GONE_WITH[model].format(leaving=_in(names), dead=_in(cmp.one_side(db)))
+    which, modules = (GONE_WITH, cmp.enterprise) if db == "ref" else (CAME_WITH, cmp.opened())
+    names = [n for n in modules if _NAME.match(n)]
+    if not names or model not in which or not found:
+        return set()
+    if "project_project" in which[model] and "project_project" not in cmp.tables(db):
+        return set()
+    where = which[model].format(leaving=_in(names), dead=_in(cmp.one_side(db)))
     ids = ", ".join(str(int(i)) for i in sorted(found))
     table = model.replace(".", "_")
     rows = cmp.q(db, f'SELECT t.id FROM "{table}" t WHERE t.id IN ({ids}) AND ({where})')

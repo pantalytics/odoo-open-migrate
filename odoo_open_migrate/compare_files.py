@@ -44,14 +44,33 @@ def attachments(cmp) -> dict:
         )
         missing += [i for i in old if i not in new]
         changed += [i for i in old if i in new and new[i] != old[i]]
+    sheets = _dashboards(cmp, changed)
+    changed = [i for i in changed if i not in sheets]
     detail = f"{total} of the customer's attachments compared by checksum"
     if missing:
         detail += f"; {len(missing)} missing: ids {few(sorted(missing))}"
     if changed:
         detail += f"; {len(changed)} with another checksum: ids {few(sorted(changed))}"
+    if sheets:
+        detail += f"; {len(sheets)} edited dashboards with their edits written into the file"
     rest = len(differ) - MAX_BUCKETS
     if rest > 0:
         detail += f"; {rest} more ranges of {BUCKET} ids differ, not looked into"
     detail += "; files on disk are not opened in v1"
     ok = False if missing or changed else (None if rest > 0 else True)
     return check(5, "Attachments", ok, detail)
+
+
+def _dashboards(cmp, changed: list[int]) -> set[int]:
+    """Of `changed`, the sheets of dashboards that were edited with Enterprise: the edits were
+    beside the file, and the open app has them in it (community/loads/dashboards.py)."""
+    if not changed or not cmp.enterprise or "spreadsheet_revision" not in cmp.tables("ref"):
+        return set()
+    rows = cmp.q(
+        "ref",
+        f"SELECT t.id FROM ir_attachment t WHERE t.id IN ({', '.join(map(str, changed))}) "
+        "AND t.res_model = 'spreadsheet.dashboard' AND t.res_field = 'spreadsheet_binary_data' "
+        "AND EXISTS (SELECT 1 FROM spreadsheet_revision r WHERE r.res_model = t.res_model "
+        "AND r.res_id = t.res_id)",
+    )
+    return {r["id"] for r in rows}
