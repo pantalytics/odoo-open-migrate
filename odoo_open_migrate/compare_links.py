@@ -15,6 +15,7 @@ from .compare_sql import check, few
 from .compare_types import in_english, text_sql
 
 SAME_LINK = ("ttype", "link", "a", "b")
+GROUPS = "res.groups"
 BUCKET = 20_000
 SMALL = 50_000  # links read at once
 WINDOW = 200_000  # ids of one model whose values per company are read at a time
@@ -101,17 +102,31 @@ def _pairs(values, model: str, f: dict, new: dict, sizes: list[int]) -> tuple[se
     else:
         lost, made = _pairs_by_range(cmp, sides)
     ends = ((model, 0), (f["relation"], 1))
+    own = _own_rights(values, model, f["relation"], lost | made)
     for name, end in ends:
         ids = {pair[end] for pair in lost | made}
         now = values.moves.get(name, name)
-        bad = _gone(values, values.ref, name, ids) | _gone(values, values.work, now, ids)
-        bad |= values.shipped["ref"].get(name, set()) | values.shipped["work"].get(now, set())
+        gone = _gone(values, values.ref, name, ids) | _gone(values, values.work, now, ids)
+        own = {p for p in own if p[end] not in gone}
+        bad = gone | (
+            values.shipped["ref"].get(name, set()) | values.shipped["work"].get(now, set())
+        )
         bad -= values.changed_by_person.get(name, set())
         if name in known.SETUP:
             bad |= values.untouched.get(name, set())
-        lost = {p for p in lost if p[end] not in bad}
-        made = {p for p in made if p[end] not in bad}
+        lost = {p for p in lost if p[end] not in bad or p in own}
+        made = {p for p in made if p[end] not in bad or p in own}
     return lost, made
+
+
+def _own_rights(values, model: str, to: str, pairs: set) -> set:
+    """Of the links to a group, those of a record no module ships: a group is a module's, but no
+    module's update writes who may use the customer's own record. Users: check 6."""
+    if GROUPS not in (model, to) or "res.users" in (model, to) or model == to:
+        return set()
+    other, end = (to, 1) if model == GROUPS else (model, 0)
+    shipped = values.owned.get(other, set())
+    return {p for p in pairs if p[end] not in shipped}
 
 
 def _became(opened, model: str, to: str, old: set, new: set) -> set:

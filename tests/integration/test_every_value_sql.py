@@ -44,7 +44,13 @@ CREATE TABLE res_partner_res_partner_category_rel (partner_id int, category_id i
 INSERT INTO res_partner_res_partner_category_rel SELECT i, i % 9 + 1 FROM generate_series(1, 300) i;
 CREATE TABLE x_machine (id serial PRIMARY KEY, x_name text, x_hours float8, write_uid int);
 INSERT INTO x_machine (x_name, x_hours) SELECT 'M' || i, i / 3.0 FROM generate_series(1, 5) i;
+CREATE TABLE res_groups (id serial PRIMARY KEY, name text, write_uid int);
+INSERT INTO res_groups (name, write_uid) VALUES ('Settings', 1), ('User', 1);
+CREATE TABLE x_machine_res_groups_rel (machine_id int, group_id int);
+INSERT INTO x_machine_res_groups_rel VALUES (1, 1), (5, 1);
 INSERT INTO ir_model_data (module, name, model, res_id, noupdate) VALUES
+  ('base', 'group_system', 'res.groups', 1, false), ('base', 'group_user', 'res.groups', 2, true),
+  ('base', 'machine', 'x_machine', 5, false),
   ('base', 'partner_demo', 'res.partner', 1, false),
   ('base', 'partner_used', 'res.partner', 2, false);
 UPDATE res_partner SET write_uid = 2 WHERE id = 2;
@@ -52,8 +58,14 @@ UPDATE res_partner SET write_uid = 2 WHERE id = 2;
 FIELDS = (
     "res.partner:name char,email char,active boolean,parent_id many2one,x_note char,credit float,"
     "property_payment_term_id many2one,category_id many2many;res.partner.category:name char;"
-    "x_machine:x_name char,x_hours float;res.company:name char"
+    "x_machine:x_name char,x_hours float,group_ids many2many;res.groups:name char;"
+    "res.company:name char"
 )
+LINKS = {
+    "category_id": "'res.partner.category', 'res_partner_res_partner_category_rel', 'partner_id', "
+    "'category_id'",
+    "group_ids": "'res.groups', 'x_machine_res_groups_rel', 'machine_id', 'group_id'",
+}
 PROPERTY = """
 CREATE TABLE ir_property (id serial PRIMARY KEY, fields_id int, company_id int, res_id text,
   type text, value_reference text, value_float float8, value_integer int, value_text text,
@@ -78,12 +90,7 @@ def books() -> str:
         out.append(f"INSERT INTO ir_model (model, transient) VALUES ('{model}', false);")
         for field in fields.split(","):
             name, ttype = field.split()
-            link = (
-                "'res.partner.category', 'res_partner_res_partner_category_rel', 'partner_id', "
-                "'category_id'"
-                if ttype == "many2many"
-                else "NULL, NULL, NULL, NULL"
-            )
+            link = LINKS.get(name, "NULL, NULL, NULL, NULL")
             state = "manual" if name.startswith("x_") else "base"
             out.append(
                 "INSERT INTO ir_model_fields (model_id, model, name, ttype, store, state, "
@@ -134,7 +141,7 @@ def look(runner, tmp_path, damage=""):
 def test_the_same_data_is_no_difference(runner, tmp_path):
     result = look(runner, tmp_path)
     assert result["ok"], result["detail"]
-    assert "1 kinds of links and 1 values per company compared" in result["detail"]
+    assert "2 kinds of links and 1 values per company compared" in result["detail"]
 
 
 DAMAGES = {
@@ -170,6 +177,14 @@ DAMAGES = {
         "INSERT INTO res_partner_res_partner_category_rel VALUES (41, 1)",
         "category_id: 1 new (ids 41)",
     ),
+    "an own record open to everybody": (
+        "DELETE FROM x_machine_res_groups_rel WHERE machine_id = 1",
+        "x_machine group_ids: 1 gone (ids 1)",
+    ),
+    "an own record for another group": (
+        "UPDATE x_machine_res_groups_rel SET group_id = 2 WHERE machine_id = 1",
+        "x_machine group_ids: 1 gone, 1 new (ids 1)",
+    ),
     "another value of a company": (
         "UPDATE res_partner SET property_payment_term_id = '{\"1\": 9}' WHERE id = 6",
         "property_payment_term_id on 1 (ids 6)",
@@ -198,6 +213,8 @@ def test_a_damage_is_named_with_its_field_and_ids(runner, tmp_path, name):
     [
         "UPDATE res_partner SET name = 'New text' WHERE id = 1",  # shipped, nobody changed it
         "INSERT INTO res_partner (name) VALUES ('Made by the hop')",
+        "DELETE FROM x_machine_res_groups_rel WHERE machine_id = 5",  # a module's own record
+        "DELETE FROM x_machine_res_groups_rel; DELETE FROM res_groups WHERE id = 1",
         "ALTER TABLE res_partner ALTER credit TYPE float8",
         'UPDATE res_partner_category SET name = name || \'{"fr_FR": "Une"}\'',
         "ALTER TABLE x_machine ALTER x_name TYPE jsonb USING jsonb_build_object('en_US', x_name)",
