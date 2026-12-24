@@ -21,7 +21,9 @@ Three layers, the first two here (docs/spikes/restore_isolation.md):
    file) is `dump_bad_copy`. Data lines (between that header and the `\\.`
    line) pass untouched. Extensions: see `TRUSTED`, `MADE_BY_ADMIN` and
    `ALWAYS_THERE`; any other is `extension_not_allowed`. The setting
-   `NEWER_SETTING` is taken out too.
+   `NEWER_SETTING` is taken out too. A dump that ends inside a COPY or
+   without pg_dump's last line is `dump_unreadable`: psql reads the end of
+   the file as the end of the data and says nothing.
 2. **psql's own restricted mode.** The stream starts with `\\restrict
    <random key>`: from there psql refuses every meta-command but
    `\\unrestrict` with that key, whatever this filter missed (a
@@ -100,6 +102,9 @@ _SCS_ON = b"SET standard_conforming_strings = on;"
 # pg_dump 17's preamble; PostgreSQL 16 does not know the setting and stops the restore.
 # 0 is "no limit", the default, so nothing is lost. Any other value is left to fail.
 NEWER_SETTING = b"SET transaction_timeout = 0;"
+# pg_dump's first and last words. One with the first and not the last was cut off.
+_BEGIN = b"-- PostgreSQL database dump"
+_COMPLETE = b"-- PostgreSQL database dump complete"
 PRESCAN = 16 * 1024**2  # pg_dump writes extensions before any table
 SENTENCE = (
     "dump.sql holds a psql command ({what}), which a backup made by Odoo or pg_dump "
@@ -130,6 +135,7 @@ class GuardedDump:
         self._restrict_key: bytes | None = None
         self._ended = False  # \unrestrict seen: only blank lines may follow
         self._eof = False
+        self._whole = True  # False between pg_dump's first line and its last
         self.line_no = 0
 
     def read(self, size: int = -1) -> bytes:
@@ -146,8 +152,7 @@ class GuardedDump:
         if self._in_data:
             piece = self._stream.readline(CHUNK)
             if not piece:
-                self._eof = True
-                return
+                raise self._cut_off()
             start = self._at_line_start
             self._at_line_start = piece.endswith(b"\n")
             if start:
@@ -159,6 +164,8 @@ class GuardedDump:
             return
         line = self._stream.readline(MAX_LINE + 1)
         if not line:
+            if not self._whole:
+                raise self._cut_off()
             self._eof = True
             return
         if len(line) > MAX_LINE and not line.endswith(b"\n"):
@@ -167,7 +174,16 @@ class GuardedDump:
                 f"a line of dump.sql outside its table data is over {MAX_LINE} bytes",
             )
         self.line_no += 1
+        if line.startswith(_BEGIN):
+            self._whole = line.rstrip() == _COMPLETE
         self._out += self._line(line)
+
+    def _cut_off(self) -> RunError:
+        return RunError(
+            "dump_unreadable",
+            f"dump.sql stops halfway, on line {self.line_no}, so records are missing. "
+            "Make a new backup.",
+        )
 
     def _line(self, line: bytes) -> bytes:
         bare = line.lstrip(b" \t")

@@ -332,7 +332,7 @@ the zip is stored and read, with `report.check` `{"ok": null, "busy": true,
 command such as `\!`), `dump_bad_copy` (a COPY that is not pg_dump's `COPY
 ... FROM stdin;`, for example `TO PROGRAM`), `extension_not_allowed`,
 `dump_custom_format`, `dump_unreadable` (a line over 8 MiB outside table
-data, a damaged entry, or an error the filter did not name). The bound is
+data, one that stops halfway, a damaged entry, or an error the filter did not name). The bound is
 the restore's own, 8 hours: past it the job is `failed` with
 `check_timed_out`, which keeps the zip and is retryable (`retry` checks
 again). A job removed while it is checked stops its check. A check a

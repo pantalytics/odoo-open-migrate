@@ -251,3 +251,11 @@ def test_any_other_extension_is_refused(data):
 def test_wanted_reads_only_the_head():
     data = b"CREATE TABLE t (a int);\n" + EXT.format("pg_buffercache", "public").encode()
     assert dumpguard.wanted(io.BytesIO(data)) == frozenset()
+
+
+@pytest.mark.parametrize("cut", [b"plain\trow\n", b"1\tbase\n\\.\n", b"CREATE TABLE public.t"])
+def test_a_dump_that_stops_halfway_is_refused(cut):
+    """psql takes the end of the file for the end of a COPY and exits 0: records gone, no word."""
+    data = GENUINE[: GENUINE.index(cut) + len(cut)]
+    exc = refused(data)
+    assert exc.reason == "dump_unreadable" and "stops halfway" in exc.detail
