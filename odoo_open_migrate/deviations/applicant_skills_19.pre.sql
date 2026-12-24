@@ -4,9 +4,11 @@
 -- table of that name and stops when there is one. Only a table no field uses is renamed.
 DO $oom$
 BEGIN
-  IF to_regclass('hr_applicant_hr_skill_rel') IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM ir_model_fields
-                      WHERE relation_table = 'hr_applicant_hr_skill_rel') THEN
+  IF to_regclass('hr_applicant_hr_skill_rel') IS NULL THEN
+    RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM ir_model_fields
+                  WHERE relation_table = 'hr_applicant_hr_skill_rel') THEN
     ALTER TABLE hr_applicant_hr_skill_rel RENAME TO oom_old_hr_applicant_hr_skill_rel;
     ALTER INDEX IF EXISTS hr_applicant_hr_skill_rel_pkey
       RENAME TO oom_old_hr_applicant_hr_skill_rel_pkey;
