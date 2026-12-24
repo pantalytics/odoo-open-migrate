@@ -32,7 +32,7 @@ from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-from .job import App
+from .job import FULL, App
 
 MAX_BYTES = 200 * 1024 * 1024
 CLONE_TIMEOUT = 300  # seconds
@@ -175,6 +175,8 @@ def from_zip(job_dir: Path, app: App, data: bytes | BinaryIO, target: str) -> Ap
             try:
                 _extract(zf, _safe_members(zf), work)
             except (zipfile.BadZipFile, NotImplementedError, OSError) as exc:
+                if getattr(exc, "errno", None) in FULL:
+                    raise  # ours, not the zip's
                 raise CodeRefused("not_a_zip", f"the zip cannot be unpacked ({exc})") from None
         folder = _find(work, app.module)
         version = verify(folder, app.module, target)

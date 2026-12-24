@@ -37,7 +37,7 @@ from starlette.datastructures import MutableHeaders
 from .. import codezip
 from ..backup import COMMUNITY
 from ..expiry import delete_at
-from ..job import App, Job
+from ..job import App, Job, NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from ..resultsteps import check_mode, problems
 from ..sources import MAX_BYTES as CODE_MAX_BYTES
@@ -244,7 +244,11 @@ class Links:
         return job_id, path, data
 
     def take_code(self, job_id: str, module: str, path: Path) -> dict:
-        with path.open("rb") as fh:
+        try:
+            fh = path.open("rb")
+        except FileNotFoundError:
+            raise NoJob(job_id) from None  # removed while the zip came in
+        with fh:
             self.pipeline.add_code(job_id, module, zip_data=fh)
         return self.pipeline.view(job_id)
 

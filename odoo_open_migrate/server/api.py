@@ -28,7 +28,7 @@ from odoo_open_file_upload import Bucket
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
-from ..job import NoJob
+from ..job import FULL, NO_ROOM, NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
 from ..resultsteps import TEST
 from ..serveconf import SOURCE_URL
@@ -98,6 +98,12 @@ def create_app(
     @app.exception_handler(PipelineError)
     async def pipeline_error(_request: Request, exc: PipelineError):
         return error(exc.status, exc.reason, exc.detail)
+
+    @app.exception_handler(OSError)
+    async def full_disk(request: Request, exc: OSError):
+        if exc.errno not in FULL:
+            raise exc
+        return await pipeline_error(request, NO_ROOM)
 
     @app.exception_handler(NoJob)
     async def no_job(_request: Request, exc: NoJob):
@@ -194,7 +200,7 @@ def create_app(
             path = await run_in_threadpool(pipeline.scratch, job_id)
             try:
                 await receive_file(request, path, CODE_MAX_BYTES, code_too_big(), "the zip")
-                await run_in_threadpool(add_zip, job_id, module, path)
+                await run_in_threadpool(signed.take_code, job_id, module, path)
             finally:
                 await run_in_threadpool(path.unlink, missing_ok=True)
         else:
@@ -209,10 +215,6 @@ def create_app(
                 )
             )
         return await run_in_threadpool(pipeline.view, job_id)
-
-    def add_zip(job_id: str, module: str, path: Path) -> None:
-        with path.open("rb") as fh:
-            pipeline.add_code(job_id, module, zip_data=fh)
 
     @app.post("/api/jobs/{job_id}/start")
     async def start(job_id: str, request: Request):

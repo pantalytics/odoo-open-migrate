@@ -20,7 +20,7 @@ from mcp.types import ToolAnnotations
 
 from .. import __version__
 from ..fixeffect import shown
-from ..job import NoJob
+from ..job import FULL, NO_ROOM, NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError
 from . import fetch as fetch_mod
 from . import gate
@@ -56,6 +56,10 @@ def _guard(fn):
             raise ToolError(f"{exc.reason}: {exc.detail}") from None
         except NoJob as exc:
             raise ToolError(f"no_job: there is no job {exc.args[0]}") from None
+        except OSError as exc:
+            if exc.errno not in FULL:
+                raise
+            raise ToolError(f"{NO_ROOM.reason}: {NO_ROOM.detail}") from None
 
     return call
 
