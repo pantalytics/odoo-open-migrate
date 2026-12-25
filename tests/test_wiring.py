@@ -32,7 +32,7 @@ def wheel() -> bytes:
 class EmptyDatabases(FakeRunner):
     def query(self, job_dir, db, sql, limit=50, timeout_ms=60_000):
         self.calls.append(("query", db))
-        return []
+        return super().query(job_dir, db, sql, limit, timeout_ms)
 
 
 def test_upload_to_done_with_the_real_modules(tmp_path, monkeypatch):
@@ -83,7 +83,7 @@ def test_upload_to_done_with_the_real_modules(tmp_path, monkeypatch):
     p.start(job.id, "19.0")
     job = p.wait(job.id)
     assert job.state == "done", job.error
-    assert [c["n"] for c in job.report["checks"]] == list(range(1, 11))
+    assert [c["n"] for c in job.report["checks"]] == [1, 2, 3, 4, 5, 6, 7, 8, 13, 9, 14, 10]
     code = p.job_dir(job.id) / "code"
     assert (code / "web_responsive" / "web_responsive" / "__manifest__.py").is_file()
     assert (code / "x_custom_quote" / "x_custom_quote" / "__manifest__.py").is_file()

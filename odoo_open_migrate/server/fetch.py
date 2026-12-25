@@ -43,6 +43,12 @@ def _bad(sentence: str) -> PipelineError:
     return PipelineError("bad_url", sentence, 422)
 
 
+# Global by the letter of the registry, and not a server of anybody's: the anycast relay of
+# 6to4 (RFC 7526 took it back), 6to4 itself, whose address holds an IPv4 one that can be
+# private, and the site-local range, which older networks still use inside (RFC 3879).
+RETIRED = [ipaddress.ip_network(n) for n in ("192.88.99.0/24", "2002::/16", "fec0::/10")]
+
+
 def is_public(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
     if ip.version == 6 and ip.ipv4_mapped:
@@ -56,6 +62,7 @@ def is_public(address: str) -> bool:
         or ip.is_reserved
         or ip.is_multicast
         or ip.is_unspecified
+        or any(ip in net for net in RETIRED if net.version == ip.version)
     )
 
 

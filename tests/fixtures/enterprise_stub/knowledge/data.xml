@@ -1,0 +1,5 @@
+<odoo>
+  <record id="article_action" model="ir.actions.act_window"><field name="name">Articles</field>
+    <field name="res_model">knowledge.article</field><field name="view_mode">list,form</field></record>
+  <menuitem id="menu_root" name="Knowledge" action="article_action"/>
+</odoo>

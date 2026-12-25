@@ -21,7 +21,7 @@ def server():
             time.sleep(0.5)
         yield name
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        subprocess.run(["docker", "rm", "-fv", name], capture_output=True)
 
 
 @pytest.fixture

@@ -1,0 +1,253 @@
+"""What must have come out of customer_all*.py, in `odoo shell` on the result. Every line that is
+not so is printed; `CHECK ok` when all are. Run it before the first change in the result, and for
+a 16.0 backup with `SOURCE = "16.0"` in front."""
+
+import base64
+import json
+
+env = env(context=dict(env.context, active_test=False))
+wrong = []
+
+
+def check(what, is_, must=True):
+    if is_ != must:
+        wrong.append(f"{what}: {is_!r}, not {must!r}")
+
+
+def one(model, name, field="name"):
+    found = env[model].search([(field, "=", name)])
+    if len(found) != 1:
+        wrong.append(f"{model} {name}: {len(found)} of them")
+    return found[:1]
+
+
+def says(record, text):
+    return text in "".join(record.message_ids.mapped("body"))
+
+
+def sees(user, records):
+    model = env[records._name].with_user(user).with_context(active_test=False)
+    return sorted(model.search([("id", "in", records.ids)]).mapped("display_name"))
+
+
+user = {u.login: u for u in env["res.users"].search([])}
+rowan, sky, lou, left, pat = (user[n] for n in ("rowan", "sky", "lou", "left", "pat"))
+bakery = env["res.partner"].search([("email", "=", "a@oven.example.com")])
+kim, gone = one("res.partner", "Kim O'Baker"), one("res.partner", "Closed Shop")
+check("the odd name", bakery.name, "Bäckerei “Zum Ofen” & <Co> 🥖")
+branch = one("res.company", "South Branch")
+
+# ---- helpdesk
+Ticket = env["helpdesk.ticket"]
+oven = one("helpdesk.ticket", 'Oven "Größe 9" stays cold <b>')
+orphan, secret = one("helpdesk.ticket", "Nobody left"), one("helpdesk.ticket", "Between us")
+shipped = env["ir.model.data"].search([("model", "=", "helpdesk.ticket")]).mapped("res_id")
+check("tickets", len(Ticket.search([("id", "not in", shipped)])), 17)  # demo data of OCA's
+check("ticket number", (oven.number, secret.number), ("00020", "00021"))
+check("ticket partner", oven.partner_id, kim)
+check("ticket user", oven.user_id, rowan)
+check("ticket stage", oven.stage_id.name, "Waiting")
+check("ticket tag", oven.tag_ids.name, "Urgent!")
+check("ticket type", oven.category_id.name, "Question")
+check("ticket properties", dict(oven.properties), {"a1b2c3d4e5f60718": "SN-0001"})
+check("ticket chatter", says(oven, "Is it plugged in?"))
+check("ticket followers", {kim, rowan.partner_id} <= set(oven.message_partner_ids))
+check("ticket activity", oven.activity_ids.mapped("summary"), ["Order a fuse"])
+check("ticket of one who left", (orphan.user_id, orphan.partner_id), (left, gone))
+check("its rating", orphan.rating_ids.mapped("rating"), [3.0])
+check("its activity", orphan.activity_ids.user_id, left)
+check("ticket order", oven.sale_order_ids.partner_id, bakery)
+check("ticket hours", oven.timesheet_ids.mapped("unit_amount"), [0.5])
+check("ticket put away", one("helpdesk.ticket", "Put away").active, False)
+check("other company", one("helpdesk.ticket", "From the south").company_id, branch)
+repairs = one("helpdesk.ticket.team", "Repairs / Workshop")
+check("team address", repairs.alias_name, "repairs-in")
+check("team members", set(repairs.user_ids), {rowan, left})
+check("time to answer", oven.ticket_sla_ids.sla_id.name, "Answer in 4 hours")
+check("sees tickets", "Between us" in " ".join(sees(rowan, Ticket.search([]))), False)
+check("no app, no tickets", lou.has_group("helpdesk_mgmt.group_helpdesk_user_own"), False)
+fresh = Ticket.create({"name": "New one", "description": "x", "team_id": repairs.id})
+check("numbers go on", int("".join(c for c in fresh.number if c.isdigit())) > 24)
+
+# ---- accounting
+lathe, bench = one("account.asset", "Lathe"), one("account.asset", "Bench")
+lines = lathe.depreciation_line_ids.filtered(lambda x: x.type == "depreciate")
+check("asset lines", (len(lines), len(lines.filtered("move_check"))), (10, 3))
+check("asset value", lathe.value_residual, 700.0)
+check("asset profile", lathe.profile_id.name, "Machines, 5 years")
+check("asset activity", lathe.activity_ids.mapped("summary"), ["Oil it"])
+check("asset chatter", says(lathe, "Bought second hand"))
+profile = env["account.account"].search([("asset_profile_id", "!=", False)]).asset_profile_id
+check("a bill makes an asset", profile, lathe.profile_id)
+check("asset draft", bench.state, "draft")
+check(
+    "draft entries",
+    env["account.move"].search_count([("ref", "like", "Lathe "), ("state", "=", "draft")]),
+    0,
+)
+bank_line = one("account.bank.statement.line", "OVEN 240", "payment_ref")
+check("bank matched", bank_line.is_reconciled)
+invoice = env["account.move"].search(
+    [("amount_total", "=", 240), ("move_type", "=", "out_invoice")]
+)
+invoice = invoice.filtered(lambda m: m.partner_id == bakery)
+check("invoice paid", invoice.payment_state in ("paid", "in_payment"))
+check("reminders", sorted(env["credit.control.line"].search([]).mapped("level")), [1, 2])
+check("by hand", (bakery.manual_followup, bakery.payment_responsible_id), (True, sky))
+batch = one("account.payment.order", "BATCH/IN/0007")
+check("batch", (batch.payment_count, says(batch, "Sent to the bank")), (2, True))
+budget = one("crossovered.budget", "Costs")
+check("budget", budget.crossovered_budget_line_ids.mapped("planned_amount"), [-1200.0])
+check("fiscal year", bool(one("account.fiscal.year", "Long first year")))
+
+# ---- subscriptions
+contracts = env["contract.contract"].search([])
+check("contracts", len(contracts), 3)
+check("prices", sorted(contracts.contract_line_ids.mapped("price_subtotal")), [50.0, 50.0, 100.0])
+check("nothing invoices", env.ref("contract.contract_cron_for_invoice").active, False)
+check("closed", contracts.filtered("is_terminated").terminate_reason_id.name, "Moved away")
+for model in ("contract.line", "contract.modification"):
+    check(f"{model} in the portal", len(env[model].with_user(pat).search([])), 0)
+contracts[:1].message_subscribe(pat.partner_id.ids)
+seen = env["contract.line"].with_user(pat).search([])
+check("lines of their own contract", seen, contracts[:1].contract_line_ids)
+
+# ---- field service
+Order = env["fsm.order"]
+job, service = (
+    one("fsm.order", "Fix the oven on site", "pan_title"),
+    one("fsm.order", "Yearly service", "pan_title"),
+)
+check("jobs", Order.search_count([]), 3)
+check("job task", job.project_task_id.name, "Fix the oven on site")
+check("job ticket", job.ticket_id if "ticket_id" in job else None, oven)
+check("job people", "Rowan Clerk" in job.person_ids.mapped("name"))
+check("job done", (service.signed_by, bool(service.signature)), ("Kim", True))
+Hours = env["account.analytic.line"]
+idle = Hours.search([("name", "=", "Nothing yet")])
+check("no clock runs", (len(idle), idle.filtered("date_time")), (2, Hours))
+check("job hours", sum(service.project_task_id.timesheet_ids.mapped("unit_amount")), 1.5)
+check("task chatter", says(job.project_task_id, "Bring a ladder"))
+
+# ---- documents
+File, Folder = env["dms.file"], env["dms.directory"]
+
+
+def content(name, about=None):
+    found = File.search([("name", "=", name)])
+    check(f"file {name}", len(found), 1)
+    raw = base64.b64decode(found[:1].content or b"")
+    if about is not None:
+        check(f"{name} is about", found[:1].pan_record_ref, about)
+    return raw
+
+
+signed = one("sign.oca.request", "Contract Kim")
+check("fuse", content("fuse.txt", oven), b"a fuse")
+check("lathe", content("manual lathe.txt", lathe), b"how to turn")
+check("site", content("site.txt", job.project_task_id), b"round the back")
+check("order", content("order.txt", oven.sale_order_ids), b"order")
+check("payslip", content("payslip march.txt", File.pan_record_ref), b"net 2000")
+check("signed file", content("Contract Kim.pdf", signed)[:4], b"%PDF")
+check("cheap", content("price list.txt"), b"cheap")
+check("dear", content("price list(1).txt"), b"dear")
+check("old", content("old.txt"), b"old")
+for name in (
+    "fuse.txt",
+    "Contract Kim.pdf",
+    "site.txt",
+    "order.txt",
+):  # who opens the file reads it
+    check(f"{name} for all", bool(one("dms.file", name).with_user(rowan).content))
+own = one("dms.file", "price list.txt")
+check(
+    "file owner", (own.pan_owner_id, own.pan_partner_id, own.tag_ids.name), (rowan, bakery, "2025")
+)
+check("file chatter", says(own, "Still right?"))
+check("file activity", own.activity_ids.mapped("summary"), ["Check the prices"])
+check("address", one("dms.file", "Handbook").pan_url, "https://docs.example.com")
+check("tree", one("dms.directory", "Bills - 2025").parent_id.name, "Finance")
+all_files = File.search([])
+hidden = {"salaries.txt", "payslip march.txt", "south.txt"}
+for who in (rowan, lou, pat, left):
+    check(f"{who.login} opens", hidden & set(sees(who, all_files)), set())
+check("sky opens", hidden <= set(sees(sky, all_files)))
+check(
+    "the ticket keeps its file",
+    oven.attachment_ids.filtered(lambda a: a.name == "fuse.txt").raw,
+    b"a fuse",
+)
+check(
+    "files on the ticket",
+    sorted(set(oven.attachment_ids.mapped("name"))),
+    ["fuse.txt", "wages.txt"],
+)
+
+# ---- sign
+check("requests", env["sign.oca.request"].search_count([]), 3)
+check("signed", (signed.state, len(signed.signer_ids.filtered("signed_on"))), ("2_signed", 2))
+check("signed pdf", base64.b64decode(signed.pan_signed_pdf or b"")[:4], b"%PDF")
+if signed.record_ref:  # 19.0 on: before, a request had no record
+    check("contract is about", signed.record_ref, oven)
+    check("half way is about", one("sign.oca.request", "Half way").record_ref, lathe)
+check("half way", one("sign.oca.request", "Half way").state, "1_draft")
+template = one("sign.oca.template", "Contract.pdf")
+check("template", (len(template.item_ids), template.pan_tag_ids.name), (4, "NDA"))
+check("no mail", env["mail.mail"].search_count([("model", "=like", "sign.%")]), 0)
+
+# ---- knowledge
+Page = env["document.page"]
+check(
+    "diary",
+    (sees(rowan, one("document.page", "Diary")), sees(lou, one("document.page", "Diary"))),
+    (["Diary"], []),
+)
+text = one("document.page", "📘 Handbook")  # no text of its own: a category only
+ovens = one("document.page", "Ovens")
+check("link", f'/odoo/document.page/{text.id}"' in ovens.content)
+check("page chatter", says(text, "Who keeps this up to date?"))
+
+# ---- dashboards
+board = one("spreadsheet.dashboard", "Our week")
+book = json.dumps(board.get_spreadsheet_data())
+# The changes of a spreadsheet before 18.0 are kept in an older format (dashboards.py): as it was
+# last saved, with a remark.
+changed = globals().get("SOURCE") not in ("16.0", "17.0")
+check("dashboard", "change 1" in book and "change 2" in book, changed)
+sheet = one("spreadsheet.spreadsheet", "Budget 2025")
+check("sheet", "change 2" in json.dumps(sheet.get_spreadsheet_data()), changed)
+check("sheet owner", sheet.owner_id, sky)
+check("quote sheet", bool(one("spreadsheet.spreadsheet", "Quote sheet")))
+
+# ---- nothing left hanging
+env.cr.execute("SELECT count(*) FROM pg_namespace WHERE nspname = 'oom_enterprise'")
+check("schema gone", env.cr.fetchone()[0], 0)
+for table, column in (
+    ("ir_attachment", "res_model"),
+    ("mail_message", "model"),
+    ("mail_followers", "res_model"),
+    ("mail_activity", "res_model"),
+    ("rating_rating", "res_model"),
+):
+    env.cr.execute(f"SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL")
+    check(f"models in {table}", [m for (m,) in env.cr.fetchall() if m not in env], [])
+for model, column, target in (
+    ("ir.attachment", "res_model", "res_id"),
+    ("mail.message", "model", "res_id"),
+    ("mail.activity", "res_model", "res_id"),
+    ("mail.followers", "res_model", "res_id"),
+):
+    for kind, ids in (
+        env[model]
+        .sudo()
+        ._read_group(
+            [(target, ">", 0), (column, "like", "%.%"), (column, "not like", "ir.%")],
+            [column],
+            [f"{target}:array_agg"],
+        )
+    ):
+        lost = set(ids) - set(env[kind].browse(set(ids)).exists().ids)
+        check(f"{model} of a {kind} that is not there", sorted(lost), [])
+# ---- every scheduled action of the open apps can run
+print("\n".join(["CHECK wrong " + w for w in wrong] or ["CHECK ok"]))
+env.cr.rollback()

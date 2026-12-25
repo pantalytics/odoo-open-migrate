@@ -45,6 +45,12 @@ def _read(file: str) -> str:
 
 ALL = (
     Deviation(
+        name="fleet_contract_names_17",
+        hop="16.0 to 17.0",
+        why="The name a person gave a vehicle contract is worked out again.",
+        upstream="not offered yet",
+    ),
+    Deviation(
         name="payment_terms_17",
         hop="16.0 to 17.0",
         why="Payment terms on the end of a month get another due date.",
@@ -90,6 +96,30 @@ ALL = (
         name="private_contacts_17",
         hop="16.0 to 17.0",
         why="The details of private contacts that are no employee's are hidden without a word.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="leave_hours_17",
+        hop="16.0 to 17.0",
+        why="Time off requests from before the upgrade count for 0 hours.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="leave_days_18",
+        hop="17.0 to 18.0",
+        why="A time off request in hours that waits for approval gets another number of days.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="pos_tokens_18",
+        hop="17.0 to 18.0",
+        why="Every point of sale gets another token, and printed QR codes open nothing.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="fleet_contract_names_18",
+        hop="17.0 to 18.0",
+        why="The name a person gave a vehicle contract is worked out again.",
         upstream="not offered yet",
     ),
     Deviation(
@@ -144,6 +174,24 @@ ALL = (
         name="sale_options_19",
         hop="18.0 to 19.0",
         why="Optional products count in the total of every order that has them.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="one_number_19",
+        hop="18.0 to 19.0",
+        why="A phone and a mobile that are the same number end up twice in one field.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="applicant_skills_19",
+        hop="18.0 to 19.0",
+        why="The hop stops on applicants' skills when the database was 17.0 before.",
+        upstream="not offered yet",
+    ),
+    Deviation(
+        name="fleet_contract_names_19",
+        hop="18.0 to 19.0",
+        why="The name a person gave a vehicle contract is worked out again.",
         upstream="not offered yet",
     ),
     Deviation(

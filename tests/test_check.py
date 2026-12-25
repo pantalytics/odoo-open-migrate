@@ -2,7 +2,8 @@ import json
 
 from odoo_open_migrate.__main__ import main
 from odoo_open_migrate.backup import read
-from odoo_open_migrate.check import as_dict, check
+from odoo_open_migrate.check import as_dict, check, trace
+from odoo_open_migrate.coverage import load_hop
 from odoo_open_migrate.stops import NO_FILESTORE
 
 
@@ -42,26 +43,47 @@ def test_a_merged_module_is_followed_under_its_new_name(make_zip, manifest):
     assert verdict.covered
 
 
-def test_enterprise_goes_through_odoo_but_is_not_ready_in_v1(make_zip, capsys):
-    result = run(make_zip, "enterprise_18.json")
-    assert result.path == "odoo_upgrade_service"
-    assert not result.ready
-    assert [r for r, _ in result.stops] == ["enterprise_not_yet"]
-    assert result.modules == []
-    # the command line and the upload say the same
-    assert main(["check", str(make_zip("enterprise_18.json"))]) == 1
-    out = capsys.readouterr().out
-    assert "(enterprise_not_yet)" in out and "Not ready." in out
-    assert "Community.." not in out
+def test_odoos_own_module_without_a_row_is_not_unknown():
+    hops = [load_hop(17), load_hop(18)]
+    steps = [(s.module, s.status) for s in trace("payment_ogone", hops).steps]
+    assert steps == [("payment_ogone", "not analysed"), ("payment_worldline", "not analysed")]
+    assert trace("my_own", hops).first_gap.status == "unknown"
+
+
+def test_a_module_odoo_dropped_is_a_gap_whatever_its_row_says():
+    """OpenUpgrade has `Nothing to do` for membership: 19.0 has no code for it."""
+    gap = trace("membership", [load_hop(18)]).first_gap
+    assert gap.status == "dropped" and "19.0 does not have it" in gap.note
+    gap = trace("spreadsheet_dashboard_purchase", [load_hop(17)]).first_gap
+    assert "spreadsheet_dashboard_purchase_oca is not Odoo's" in gap.note
+
+
+def test_enterprise_goes_to_community_without_its_own_modules(make_zip):
+    path = make_zip("enterprise_18.json")
+    result = check(read(path), enterprise=["helpdesk", "web_enterprise"])
+    assert result.path == "enterprise_to_community"
+    assert result.ready
+    assert [m.module for m in result.modules] == ["account", "base"]
+
+
+def test_enterprise_on_the_target_already_still_has_work(make_zip, manifest):
+    body = manifest("enterprise_18.json") | {"version": "19.0+e", "major_version": "19.0"}
+    result = check(read(make_zip(raw=json.dumps(body))), enterprise=["helpdesk", "web_enterprise"])
+    assert result.path == "enterprise_to_community" and result.ready
 
 
 def test_saas_above_the_target_is_too_new(make_zip):
     assert run(make_zip, "saas_19_2.json").path == "too_new"
 
 
-def test_same_version(make_zip, manifest):
+def test_same_version(make_zip, manifest, capsys):
     body = manifest("community_16_covered.json") | {"version": "19.0", "major_version": "19.0"}
-    assert check(read(make_zip(raw=json.dumps(body)))).path == "same_version"
+    path = make_zip(raw=json.dumps(body))
+    result = check(read(path))
+    assert result.path == "same_version" and result.ready
+    assert main(["check", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "Community 19.0 already" in out and "Ready." in out and "Nothing" not in out
 
 
 def test_too_old(make_zip, manifest):

@@ -246,7 +246,8 @@ def test_a_new_password_or_a_restart_ends_the_sessions():
     assert signin(**fixed).session(cookie).sub == "local"
     assert signin(**fixed, OOM_PASSWORD="another long password").session(cookie) is None
     assert signin().session(cookie) is None  # no secret set: random per process
-    assert first.session(cookie[:-2] + "xx") is None and first.session(None) is None
+    other = cookie[:-10] + ("a" if cookie[-10] != "a" else "b") + cookie[-9:]
+    assert first.session(other) is None and first.session(None) is None
 
 
 # -- the limit ---------------------------------------------------------------------------

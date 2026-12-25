@@ -28,11 +28,12 @@ from odoo_open_file_upload import Bucket
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
-from ..job import NoJob
+from ..job import FULL, NO_ROOM, NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError, too_big
+from ..resultsteps import TEST
 from ..serveconf import SOURCE_URL
-from ..sources import MAX_BYTES as CODE_MAX_BYTES
 from . import bucket_upload, gate, links
+from .links import CODE_MAX_BYTES, code_too_big
 from .mcp import create_mcp
 from .upload import SLACK, content_length, receive_file
 
@@ -41,12 +42,6 @@ WEB = Path(__file__).parent / "web"
 
 def error(status: int, reason: str, detail: str) -> JSONResponse:
     return JSONResponse({"reason": reason, "detail": detail}, status_code=status)
-
-
-def code_too_big() -> PipelineError:
-    return PipelineError(
-        "too_big", "The zip is larger than 200 MB, the most we take for an app.", 413
-    )
 
 
 async def body_json(request: Request, *, empty_ok: bool = False) -> dict:
@@ -103,6 +98,12 @@ def create_app(
     @app.exception_handler(PipelineError)
     async def pipeline_error(_request: Request, exc: PipelineError):
         return error(exc.status, exc.reason, exc.detail)
+
+    @app.exception_handler(OSError)
+    async def full_disk(request: Request, exc: OSError):
+        if exc.errno not in FULL:
+            raise exc
+        return await pipeline_error(request, NO_ROOM)
 
     @app.exception_handler(NoJob)
     async def no_job(_request: Request, exc: NoJob):
@@ -177,6 +178,17 @@ def create_app(
         )
         return await run_in_threadpool(pipeline.view, job_id)
 
+    @app.post("/api/jobs/{job_id}/reuse")
+    async def reuse(job_id: str, request: Request):
+        await run_in_threadpool(mine, request, job_id)
+        data = await body_json(request)
+        earlier = await run_in_threadpool(mine, request, str(data.get("from_job") or ""))
+        sub = gate.who(request).sub
+        await run_in_threadpool(
+            functools.partial(pipeline.reuse, job_id, earlier, door=door(request), sub=sub)
+        )
+        return await run_in_threadpool(pipeline.view, job_id)
+
     @app.post("/api/jobs/{job_id}/apps/{module}")
     async def add_code(job_id: str, module: str, request: Request):
         await run_in_threadpool(mine, request, job_id)
@@ -188,7 +200,7 @@ def create_app(
             path = await run_in_threadpool(pipeline.scratch, job_id)
             try:
                 await receive_file(request, path, CODE_MAX_BYTES, code_too_big(), "the zip")
-                await run_in_threadpool(add_zip, job_id, module, path)
+                await run_in_threadpool(signed.take_code, job_id, module, path)
             finally:
                 await run_in_threadpool(path.unlink, missing_ok=True)
         else:
@@ -203,10 +215,6 @@ def create_app(
                 )
             )
         return await run_in_threadpool(pipeline.view, job_id)
-
-    def add_zip(job_id: str, module: str, path: Path) -> None:
-        with path.open("rb") as fh:
-            pipeline.add_code(job_id, module, zip_data=fh)
 
     @app.post("/api/jobs/{job_id}/start")
     async def start(job_id: str, request: Request):
@@ -249,10 +257,16 @@ def create_app(
         return PlainTextResponse(text + "\n" if text else "")
 
     @app.get("/api/jobs/{job_id}/result")
-    def result(job_id: str, request: Request):
+    def result(job_id: str, request: Request, mode: str = TEST):
         job = pipeline.mine(job_id, gate.who(request).sub)
-        path = pipeline.result(job_id)
-        return FileResponse(path, media_type="application/zip", filename=job.result_name)
+        path = pipeline.result(job_id, mode)
+        return FileResponse(path, media_type="application/zip", filename=job.result_name(mode))
+
+    @app.get("/api/jobs/{job_id}/left-behind")
+    def left_behind(job_id: str, request: Request):
+        job = pipeline.mine(job_id, gate.who(request).sub)
+        path = pipeline.left_behind(job_id)
+        return FileResponse(path, media_type="application/zip", filename=job.left_behind_name)
 
     links.install(app, pipeline, signed)
     bucket_upload.install(app, pipeline, bucket, signin)

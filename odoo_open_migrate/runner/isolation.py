@@ -114,6 +114,13 @@ def copy_capped(src, out, cap: int = MAX_LOG_BYTES, tail: int = TAIL_BYTES) -> i
     return total
 
 
+ERROR_BYTES = 1 << 16
+QUERY_BYTES = 32 << 20  # the answer of one query of ours, a quality check's included
+TOO_BIG = (
+    "the answer is over {} KiB; ask for fewer columns, or for a part of a long one with left(...)"
+)
+
+
 def run_capped(
     args: list[str], fh, cap: int = MAX_LOG_BYTES, **kwargs
 ) -> subprocess.CompletedProcess:
@@ -133,3 +140,36 @@ def run_capped(
         thread.join()
         with contextlib.suppress(OSError):
             reader.close()
+
+
+def run_read(args: list[str], cap: int, **kwargs) -> subprocess.CompletedProcess:
+    """`subprocess.run(args, capture_output=True)` that holds at most `cap` + 1 bytes of the
+    output and `ERROR_BYTES` of the errors, as text; the rest is read and thrown away, so the
+    child ends, and more than `cap` is `query_too_big`. One value of a query can be a gigabyte,
+    and so can the error that quotes it."""
+    held, threads, ends = [], [], []
+    for most in (cap + 1, ERROR_BYTES):
+        read_fd, write_fd = os.pipe()
+        kept = bytearray()
+        thread = threading.Thread(target=_hold, args=(read_fd, kept, most), daemon=True)
+        thread.start()
+        held.append(kept)
+        threads.append(thread)
+        ends.append(write_fd)
+    try:
+        proc = subprocess.run(args, stdout=ends[0], stderr=ends[1], text=True, **kwargs)
+    finally:
+        for fd in ends:
+            os.close(fd)
+        for thread in threads:
+            thread.join()
+    if len(held[0]) > cap:
+        raise RunError("query_too_big", TOO_BIG.format(cap // 1024))
+    out, err = (bytes(b).decode(errors="replace") for b in held)
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
+
+
+def _hold(fd: int, kept: bytearray, most: int) -> None:
+    with os.fdopen(fd, "rb") as pipe:
+        while chunk := pipe.read1(1 << 16):
+            kept += chunk[: max(0, most - len(kept))]

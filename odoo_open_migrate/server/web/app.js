@@ -62,6 +62,7 @@ function milestones(prev, j) {
   else if (j.state === "needs_fix" && prev.state !== "needs_fix") announce(`Paused at ${hopWords(hop)}`);
   else if (j.state === "needs_fix" && j.proposal && !prev.proposal) announce("The AI proposes a fix");
   else if (j.state === "done" && prev.state !== "done") announce(`Your ${odoo(j.target)} is ready`);
+  else if (j.state === "needs_review" && prev.state !== "needs_review") announce(`Your ${odoo(j.target)} needs a look: ${j.problems.map((c) => c.name).join(", ")}`);
 }
 
 // A new answer from the API. The same answer again does no DOM work at all.
@@ -74,7 +75,7 @@ function setJobData(j) {
   if (json === ui.jobJson) { pushNext = false; return poll(); }
   milestones(ui.job, j);
   if (ui.job && ui.job.state !== j.state) { ui.menu = null; ui.chat = false; ui.logs = {}; }
-  if (!ui.job || ui.job.id !== j.id) { ui.folds = {}; ui.rowError = {}; ui.drafts = {}; }
+  if (!ui.job || ui.job.id !== j.id) { ui.mode = "test"; ui.folds = {}; ui.rowError = {}; ui.drafts = {}; }
   ui.job = j; ui.jobJson = json;
   render();
 }
@@ -120,7 +121,7 @@ async function pickTarget(target, autoStart) {
   try {
     let next = await api("POST", `/jobs/${j.id}/target`, { target });
     // While the backup is checked after upload, no auto-start: Start waits for the check.
-    if (autoStart && next.state === "ready" && !otherApps(next).length && !next.checking) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
+    if (autoStart && next.state === "ready" && !otherApps(next).length && !next.checking && !next.report.community) next = await api("POST", `/jobs/${j.id}/start`, { target: next.target });
     ui.busy = false; ui.fresh = false; pushNext = true; setJobData(next); render();
   } catch (err) { fail(err); }
 }
@@ -133,7 +134,7 @@ async function send(j, text) {
 
 // The download starts once the server answers with the file; until then the button is busy.
 async function download(j) {
-  const url = `/api/jobs/${j.id}/result`;
+  const url = `/api/jobs/${j.id}/result?mode=${ui.mode}`;
   ui.downloading = true; ui.alert = null; render();
   const ctl = new AbortController();
   try {
@@ -209,7 +210,8 @@ function bucketZone() {
   }
   if (bucket.el && Date.now() - bucket.at < 3600e3) return bucket.el;
   dropBucket();
-  const el = h("div", { class: "zone zone-s3", "onfile-upload:done": bucketDone, "onfile-upload:error": bucketError });
+  const el = h("div", { class: "zone zone-s3", "onfile-upload:done": bucketDone, "onfile-upload:error": bucketError,
+    "onfile-upload:waiting": bucketWaiting });
   bucket.el = el; bucket.at = Date.now();
   Promise.all([loadAssets(), api("POST", "/uploads")]).then(([, t]) => {
     if (bucket.el !== el) return;
@@ -291,10 +293,17 @@ async function bucketDone(e) {
   if (status === 201) { ui.fresh = true; ui.recent = null; setJob(data.id); setJobData(data); } else fail(data);
 }
 
+// The line is down and the upload goes on by itself (odoo-open-file-upload 0.1.3).
+function bucketWaiting(e) {
+  if (!ui.upload || ui.upload.checking) return;
+  ui.upload.waiting = Boolean(e.detail && e.detail.waiting); render();
+  if (ui.upload.waiting) announce(WAITING);
+}
+
 function bucketError(e) {
-  const { reason } = e.detail || {};
+  const { reason, message } = e.detail || {};
   if (!ui.upload) return;
-  const words = bucket.words[reason] || STOPPED;
+  const words = bucket.words[reason] || message || STOPPED;
   ui.upload = null; dropBucket();
   fail({ reason, detail: navigator.onLine ? words : OFFLINE });
 }

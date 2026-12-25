@@ -41,21 +41,67 @@ class Runner(Protocol):
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
         addons: list[Path],
-        neutralize: bool,
     ) -> HopResult:
         """Run one hop on `work`: pre fixes, OpenUpgrade, post fixes."""
 
+    def strip(
+        self,
+        job_dir: Path,
+        source: str,
+        modules: list[str],
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+    ) -> HopResult:
+        """Take Enterprise's `modules` off `work`, on the series the backup is on."""
+
+    def open_apps(
+        self,
+        job_dir: Path,
+        target: str,
+        install: list[str],
+        repos: list[str],
+        loads: list[str],
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        addons: list[Path],
+        update: bool,
+    ) -> HopResult:
+        """Install the open apps on `work` and put Enterprise's data in them."""
+
+    def same_version(
+        self,
+        job_dir: Path,
+        target: str,
+        fixes_pre: list[Fix],
+        fixes_post: list[Fix],
+        addons: list[Path],
+    ) -> HopResult:
+        """Load `work`, on `target` already, and update the apps in `addons`."""
+
+    def settled(self, job_dir: Path) -> dict:
+        """What the open apps step installed and what did not come along."""
+
     def query(
-        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
-    ) -> list[dict]:
-        """Read-only SQL on `ref` or `work`, at most `limit` rows, within `timeout_ms`.
+        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000,
+        max_bytes: int = 32 << 20,
+    ) -> list[dict]:  # fmt: skip
+        """Read-only SQL on `ref` or `work`, at most `limit` rows, within `timeout_ms`, its
+        answer at most `max_bytes` (`query_too_big`).
 
         The 60 s default is for the agent and the MCP; the quality checks pass
         their own. Past it: RunError `query_timeout`."""
 
-    def reactivate(self, job_dir: Path) -> dict[str, int]:
-        """Switch back on in `work` the crons and mail servers that were on in the backup
-        (the restore switched them off); how many per table. A production run, before pack."""
+    def screens(self, job_dir: Path, target: str, addons: list[Path], gone: dict) -> dict:
+        """Open everything in `work` with the target's Odoo; what does not open, or names a
+        field that is gone (`gone`: model to fields). A view of the customer's own that does
+        not fit is adjusted or switched off. RunError `query_failed` when it cannot look."""
+
+    def copies(
+        self, job_dir: Path, live_zip: Path, test_zip: Path, version: str, addons: list[Path]
+    ) -> dict:
+        """Write `work` twice as an Odoo backup zip for `version`: as it was at the customer
+        (what the restore switched off is on again), and as a test copy that sends nothing.
+        `{"starts": {kind: how many start by themselves in the first}, "was_test_copy": bool}`"""
 
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         """Write `work` as an Odoo backup zip for `version`."""

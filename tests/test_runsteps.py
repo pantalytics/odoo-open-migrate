@@ -22,11 +22,11 @@ class Runner(FakeRunner):
         self.cleaned.append(job_dir.name)
         super().cleanup(job_dir)
 
-    def hop(self, job_dir, hop, fixes_pre, fixes_post, addons, neutralize):
+    def hop(self, job_dir, hop, fixes_pre, fixes_post, addons):
         label = f"{hop[0]} to {hop[1]}"
         if label in self.broken:
             raise RunError(self.broken.pop(label), "it broke")
-        return super().hop(job_dir, hop, fixes_pre, fixes_post, addons, neutralize)
+        return super().hop(job_dir, hop, fixes_pre, fixes_post, addons)
 
 
 @pytest.fixture
@@ -183,7 +183,7 @@ def test_a_proposal_for_a_failure_the_job_left_behind_is_dropped(make):
 
 def test_an_uninstall_that_needs_an_earlier_fix_gets_it_first(make):
     class NeedsSql(Runner):
-        def hop(self, job_dir, hop, fixes_pre, fixes_post, addons, neutralize):
+        def hop(self, job_dir, hop, fixes_pre, fixes_post, addons):
             if hop[0] == "16.0":
                 sql_seen = False
                 for fix in fixes_pre:
@@ -193,7 +193,7 @@ def test_an_uninstall_that_needs_an_earlier_fix_gets_it_first(make):
                         log.parent.mkdir(exist_ok=True)
                         log.write_text("ERROR odoo: uninstall of x_theme needs a column\n")
                         return HopResult(False, 0.0, log, "ERROR odoo: needs a column")
-            return FakeRunner.hop(self, job_dir, hop, fixes_pre, fixes_post, addons, neutralize)
+            return FakeRunner.hop(self, job_dir, hop, fixes_pre, fixes_post, addons)
 
     p = make(NeedsSql(), Agent())
     job = ready_job(p)
@@ -332,7 +332,8 @@ def test_a_run_past_eight_hours_stops_with_too_long(make):
 
 def test_query_uses_the_shared_rule_caps_rows_and_cells_and_waits_for_the_run(make):
     class Rows(Runner):
-        def query(self, job_dir, db, sql, limit=50):
+        def query(self, job_dir, db, sql, limit=50, max_bytes=0):
+            assert max_bytes == 1 << 20  # what is asked from outside, not a check of ours
             self.calls.append(("query", db, sql, limit))
             return [{"id": i, "note": "x" * 500} for i in range(50)]
 
@@ -354,7 +355,7 @@ def test_query_uses_the_shared_rule_caps_rows_and_cells_and_waits_for_the_run(ma
 
 def test_a_failing_query_is_a_named_refusal(make):
     class Fails(Runner):
-        def query(self, job_dir, db, sql, limit=50):
+        def query(self, job_dir, db, sql, limit=50, max_bytes=0):
             raise RunError("query_failed", "relation x does not exist")
 
     p = make(Fails())

@@ -65,7 +65,6 @@ class FakeRunner:
         fixes_pre: list[Fix],
         fixes_post: list[Fix],
         addons: list[Path],
-        neutralize: bool,
     ) -> HopResult:
         label = f"{hop[0]} to {hop[1]}"
         self.calls.append(("hop", label, len(fixes_pre) + len(fixes_post)))
@@ -89,15 +88,49 @@ class FakeRunner:
         tail = FAKE_ERROR if fails else ""
         return HopResult(ok=not fails, seconds=time.monotonic() - started, log=log, error_tail=tail)
 
-    def query(
-        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000
-    ) -> list[dict]:
-        self.calls.append(("query", db, sql))
-        return []  # an empty database: the quality checks have nothing to compare
+    def strip(self, job_dir, source, modules, fixes_pre, fixes_post) -> HopResult:
+        return self._step(job_dir, "strip", source, "enterprise-community.log")
 
-    def reactivate(self, job_dir: Path) -> dict[str, int]:
-        self.calls.append(("reactivate",))
-        return {"ir_cron": 0, "ir_mail_server": 0}
+    def open_apps(
+        self, job_dir, target, install, repos, loads, fixes_pre, fixes_post, addons, update,
+    ) -> HopResult:  # fmt: skip
+        with zipfile.ZipFile(Path(job_dir) / "left_behind.zip", "w") as zf:
+            zf.writestr("fields.csv", "model,field,label\n")
+        return self._step(job_dir, "open_apps", target, "open-apps.log")
+
+    def same_version(self, job_dir, target, fixes_pre, fixes_post, addons) -> HopResult:
+        given, out = [p.name for p in addons], [f.body for f in fixes_pre if f.kind == "uninstall"]
+        return self._step(job_dir, "same_version", target, "same-version.log", given, out)
+
+    def _step(self, job_dir: Path, name: str, series: str, log_name: str, *more) -> HopResult:
+        self.calls.append((name, series, *more))
+        time.sleep(self.delay)
+        log = Path(job_dir) / "logs" / log_name
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(f"INFO odoo: {name} done\n")
+        return HopResult(ok=True, seconds=self.delay, log=log)
+
+    def settled(self, job_dir: Path) -> dict:
+        return {"tables": [], "views": [], "files": 0, "installed": []}
+
+    def screens(self, job_dir: Path, target: str, addons: list[Path], gone: dict) -> dict:
+        self.calls.append(("screens", target))
+        return {"views": [], "actions": [], "refs": [], "pages": [], "looked": {}}
+
+    def query(
+        self, job_dir: Path, db: str, sql: str, limit: int = 50, timeout_ms: int = 60_000,
+        max_bytes: int = 32 << 20,
+    ) -> list[dict]:  # fmt: skip
+        self.calls.append(("query", db, sql))
+        # An empty database, attachments included: the quality checks have nothing to compare.
+        return [{"t": "ir_attachment", "r": 0}] if "SELECT c.relname AS t, c.rel" in sql else []
+
+    def copies(self, job_dir, live_zip, test_zip, version, addons) -> dict:
+        self.calls.append(("copies", version, [p.name for p in addons]))
+        self.pack(job_dir, live_zip, version)
+        self.pack(job_dir, test_zip, version)
+        starts = {"mail_servers": 1, "scheduled_actions": 12, "payment_providers": 0}
+        return {"starts": starts, "was_test_copy": False}
 
     def pack(self, job_dir: Path, out_zip: Path, version: str) -> None:
         self.calls.append(("pack", version))

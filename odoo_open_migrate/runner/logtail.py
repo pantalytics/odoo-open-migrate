@@ -24,6 +24,13 @@ from .. import deviations
 TAIL_LINES = 40
 BEFORE = 5
 BLOCK = 1 << 16
+# While Enterprise is on, every start of Odoo says so: its code is never here.
+_NO_CODE = re.compile(r" odoo\.modules\.loading: Some modules are not loaded, ")
+STRIP_LOG = "enterprise-community.log"
+SAME_LOG = "same-version.log"
+STEP = "=== oom: "
+TAKING_OUT = f"{STEP}Enterprise's screens and rights"
+LEAVING_OUT = f"{STEP}pre fix "  # in SAME_LOG: before the load, without the apps' code
 OWN_WARNING = tuple(f"WARNING:  {d.name}: " for d in deviations.ALL)
 
 # An obsolete record Odoo wants to delete while something still refers to it: PostgreSQL
@@ -33,6 +40,13 @@ _DELETE = re.compile(r"""bad query: (?:b?['"])?DELETE FROM "(\w+)" WHERE id IN \
 _KEPT = re.compile(r"Could not delete obsolete record with ids \[([\d, ]+)\] of model ([\w.]+):")
 # A company without a chart of accounts (a branch, an empty demo company) has none to load.
 _NO_CHART = re.compile(r" OpenUpgrade: chart template False unknown ")
+# Advice to who wrote a script, which does its work all the same.
+_ADVICE = re.compile(r" OpenUpgrade: map_values is called with the same value for source and old ")
+# Two records become one (`merge_records`): a link the other had too cannot be there twice, and
+# is left where it was, to go with the record.
+_LINK = re.compile(r'bad query: (?:b?[\'"])?UPDATE "(\w+_rel)"')
+_LINK_AGAIN = re.compile(r' OpenUpgrade: Error after \S+ running UPDATE "(\w+_rel)"')
+_TWICE = re.compile(r'^ERROR: +duplicate key value violates unique constraint "(\w+_rel)_')
 # An app whose code is for the target version waits here until the last hop.
 _WAITING = re.compile(r" odoo\.modules\.loading: Some modules have inconsistent states, ")
 _ERROR = re.compile(r"\b(ERROR|CRITICAL)\b|^Traceback ")
@@ -142,11 +156,13 @@ def warning_lines(text: str) -> list[str]:
 
 
 def _is_error(row: str) -> bool:
-    return (" ERROR " in row or " CRITICAL " in row) and not _NO_CHART.search(row + " ")
+    if " ERROR " not in row and " CRITICAL " not in row:
+        return False
+    return not _NO_CHART.search(row + " ") and not _ADVICE.search(row)
 
 
 def _is_warning(row: str) -> bool:
-    return " WARNING " in row or bool(_NO_CHART.search(row + " "))
+    return " WARNING " in row or bool(_NO_CHART.search(row + " ") or _ADVICE.search(row))
 
 
 def _rows(table: str, ids: str) -> tuple[str, frozenset[str]]:
@@ -160,9 +176,13 @@ def scan(
     the warnings of our own steps (deviations/), obsolete records kept).
 
     A refused DELETE counts as an error unless the next warning is OpenUpgrade's own
-    that it kept those very rows; then it counts as records kept. A module in an
+    that it kept those very rows; then it counts as records kept. A link refused because it is
+    there already, when two records become one, is a warning. A module in an
     inconsistent state is an error after the `last` hop only: before it, check 8 has yet
-    to see whether the last hop installs it."""
+    to see whether the last hop installs it. While Enterprise's modules are taken out
+    (community.py), Odoo says at every step that their code is missing, and which records it
+    could not delete: warnings there, for the full load right after it is what counts. The
+    same for the missing code while a job without a version hop leaves apps out."""
     errors = warnings = kept = 0
     first: list[str] = []
     own: list[str] = []
@@ -174,8 +194,30 @@ def scan(
         if len(first) < keep:
             first.append(row)
 
+    twice: str | None = None  # an UPDATE of a table of links that was refused, not judged yet
+    link = ""  # the table of the last one refused because the link was there already
+    taking_out = False
+    early = _NO_CODE if path.name == STRIP_LOG else None if last else _WAITING
     for row in _file_rows(path):
-        if not last and _WAITING.search(row):
+        if row.startswith(STEP):
+            taking_out = row == TAKING_OUT
+            if path.name == SAME_LOG:
+                early = _NO_CODE if row.startswith(LEAVING_OUT) else None
+        if twice and (row.startswith("ERROR: ") or _is_error(row)):
+            again = _TWICE.match(row)
+            link = again.group(1) if again else ""
+            if again:
+                warnings += 1
+            else:
+                error(twice)
+            twice = None
+        if taking_out:
+            warnings += _is_error(row) or _is_warning(row)
+        elif _LINK.search(row):
+            twice = row
+        elif link and (said := _LINK_AGAIN.search(row)) and said.group(1) == link:
+            warnings, link = warnings + 1, ""
+        elif early and early.search(row):
             warnings += 1
         elif _is_error(row):
             if refused:
@@ -195,6 +237,7 @@ def scan(
                 refused = None
         elif row.startswith(OWN_WARNING):
             own.append(row.split(": ", 2)[-1].strip())
-    if refused:
-        error(refused[0])
+    for row in (refused and refused[0], twice):
+        if row:
+            error(row)
     return errors, warnings, first, own, kept

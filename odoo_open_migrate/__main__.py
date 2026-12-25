@@ -13,19 +13,32 @@ import argparse
 import json
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
-from .backup import Refused, read
+from .backup import COMMUNITY, ENTERPRISE, Backup, Refused, read
+from .backup_dump import STUDIO, enterprise
 from .check import TARGET, as_dict, check
+from .community.plan import as_dicts
+from .hops import NEWEST, OLDEST
+from .modules import community_modules
 
 SENTENCES = {
-    "same_version": "Already on {target}. Nothing to upgrade.",
+    "same_version": "Community {target} already: no version to upgrade. "
+    "The job loads it, checks it and packs it again.",
     "openupgrade": "Community {source} to {target} with OpenUpgrade: every module is covered.",
-    "not_yet": "Community {source} to {target}: not yet. OpenUpgrade does not cover {n} module(s).",
-    "odoo_upgrade_service": "Enterprise {source} to {target} through Odoo's upgrade service.",
+    "not_yet": "{source} to {target}: not yet. OpenUpgrade does not cover {n} module(s).",
+    "enterprise_to_community": "Enterprise {source} to Community {target}: Enterprise's apps "
+    "are taken off, open apps take over what they can.",
     "too_new": "{source} is newer than {target}. Odoo has no downgrade.",
     "too_old": "{source} is older than this engine upgrades from (16.0).",
     "saas_series": "{source} is an Odoo Online series between two versions; not supported yet.",
+}
+
+VERDICTS = {
+    "replaced": "an open app takes over, with the data",
+    "partly": "an open app takes over part of it",
+    "lost": "no open app, the data is exported",
 }
 
 
@@ -41,20 +54,38 @@ def render(result: dict) -> str:
     for gap in result["not_covered"]:
         note = f", {gap['note']}" if gap["note"] else ""
         lines.append(f"  {gap['module']}: {gap['status']} on {gap['hop']}{note}")
+    for app in result.get("enterprise_apps", []):
+        if app["verdict"] != "not_needed":
+            lines.append(f"  {app['app']}: {VERDICTS[app['verdict']]}. {app['note']}".rstrip())
     lines.append("Ready." if result["ready"] else "Not ready.")
     return "\n".join(lines)
 
 
+def read_as_the_server(path: Path) -> tuple[Backup, list[str]]:
+    """The backup and its Enterprise modules, judged as an upload is (enterprisesteps.py): an
+    Enterprise build with no Enterprise module is Community, Studio's own is not looked at."""
+    backup = read(path, path.name)
+    if backup.edition != ENTERPRISE or backup.saas or not OLDEST <= backup.major <= NEWEST:
+        return backup, []
+    theirs = enterprise(path, community_modules(backup.series)).modules
+    if not theirs:
+        return replace(backup, edition=COMMUNITY), []
+    modules = {m: v for m, v in backup.modules.items() if m != STUDIO}
+    return replace(backup, modules=modules), theirs
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     try:
-        backup = read(Path(args.zip), Path(args.zip).name)
+        backup, theirs = read_as_the_server(Path(args.zip))
     except Refused as exc:
         if args.json:
             print(json.dumps({"refused": exc.reason, "detail": exc.detail}))
         else:
             print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
         return 2
-    result = as_dict(check(backup, target=TARGET))
+    result = as_dict(check(backup, TARGET, theirs))
+    if theirs:
+        result["enterprise_apps"] = as_dicts(theirs)
     print(json.dumps(result, indent=1) if args.json else render(result))
     return 0 if result["ready"] else 1
 
@@ -116,6 +147,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         except RunError as exc:
             print(f"Refused ({exc.reason}): {exc.detail}.", file=sys.stderr)
             return 2
+        if warning := runner.network_warning():
+            print(warning, file=sys.stderr)
         has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
         agent = None if args.no_ai or not has_key else Agent(cap_eur=conf.ai_cap_eur)
     if agent is None:

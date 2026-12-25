@@ -11,6 +11,7 @@ import zipfile
 from dataclasses import replace
 
 import odoo_open_migrate.pipeline as pipeline_mod
+import odoo_open_migrate.resultsteps as resultsteps_mod
 import odoo_open_migrate.runsteps as runsteps_mod
 from odoo_open_migrate.agent import log_call
 from odoo_open_migrate.job import App
@@ -119,7 +120,7 @@ def leave_out(app):
     return replace(app, state="left_out", detail="")
 
 
-def quality(runner, job_dir, hop_logs):
+def quality(runner, job_dir, hop_logs, enterprise=(), **_where):
     return [
         {"n": 7, "name": "Upgrade log without errors", "ok": bool(hop_logs), "detail": ""},
         {"n": 8, "name": "Every module installed", "ok": True, "detail": ""},
@@ -198,6 +199,6 @@ def install(monkeypatch):
     }.items():
         module = types.ModuleType(f"odoo_open_migrate.{name}")
         module.__dict__.update(attrs)
-        for where in (pipeline_mod, runsteps_mod):
+        for where in (pipeline_mod, runsteps_mod, resultsteps_mod):
             if hasattr(where, f"{name}_mod"):
                 monkeypatch.setattr(where, f"{name}_mod", module)

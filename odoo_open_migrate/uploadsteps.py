@@ -7,12 +7,13 @@ with `delete`, which also removes what the runner left for it.
 
 import io
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import BinaryIO
 
 from . import backup as backup_mod
 from . import hops as hops_mod
-from .job import Error, Job, PipelineError
+from .job import FINISHED, Error, Job, PipelineError
 from .runner import RunError
 from .stops import refusal
 
@@ -23,7 +24,7 @@ NO_DISK = "The worker has too little free disk for this backup. Try again later.
 # The disk a run needs, as a multiple of the zip: the zip, ref, work and a snapshot per hop.
 DISK_FACTOR = 3
 MAX_OPEN_JOBS = 3
-CLOSED = ("done", "failed")
+CLOSED = (*FINISHED, "failed")
 TOO_MANY = (
     "You have {n} upgrades that are not finished. Remove one under Recent upgrades, "
     "or let one finish, then upload again."
@@ -128,20 +129,13 @@ class UploadSteps:
                 self._disk(size * (DISK_FACTOR - 1 + hops_mod.NEWEST - hops_mod.OLDEST))
             try:
                 b = backup_mod.read(zip_path, name or None)
+                job = self._new_job(job_id, name, b, owner)
+                stop = refusal(replace(b, edition=job.edition))
             except backup_mod.Refused as exc:
                 raise PipelineError(exc.reason, exc.detail, 422) from None
         except BaseException:
             self.drop_upload(job_id)
             raise
-        job = Job(
-            id=job_id,
-            filename=name or "backup.zip",
-            source=b.series,
-            edition=b.edition,
-            modules=len(b.modules),
-            owner=owner,
-        )
-        stop = refusal(b)
         if not stop:
             self._queue_check(job)  # dump.sql through the filter, in the background
         if stop:
@@ -154,6 +148,20 @@ class UploadSteps:
             self._uploading.pop(job_id, None)
         if not stop:
             self._spawn_check(job_id)
+        return job
+
+    def _new_job(self, job_id: str, name: str, b: backup_mod.Backup, owner: str) -> Job:
+        """The job of a zip that could be read; an Enterprise one also says what is Enterprise."""
+        job = Job(
+            id=job_id,
+            filename=name or "backup.zip",
+            source=b.series,
+            edition=b.edition,
+            modules=len(b.modules),
+            owner=owner,
+        )
+        if b.edition == backup_mod.ENTERPRISE and not refusal(b):
+            self._read_enterprise(job, self.job_dir(job_id) / "backup.zip")
         return job
 
     # -- remove ------------------------------------------------------------
@@ -179,3 +187,5 @@ class UploadSteps:
         except RunError as exc:
             raise PipelineError(exc.reason, exc.detail, 503) from None
         shutil.rmtree(self.job_dir(job_id))
+        self.store.forget(job_id)
+        self.store.flush()  # there is room now

@@ -89,7 +89,10 @@ OpenUpgrade 20 (paused). U8 works because the factory has its own MCP.
 4. **Compare**: old against new (section 5).
 5. **Pack**: the new zip and the report, to the links.
 
-`mode=test` neutralizes (no mail, no crons) and is free to repeat (U3).
+Every run ends in two zips of the same database, and the person chooses at the
+end (API.md "Test copy or go live"): a test copy, on which Odoo's own
+`neutralize` ran (no mail, no crons, no payments, no webhooks; U3), and one to
+go live with. In the platform's own door (section on the worker API),
 `mode=production` replays the recipe of a passed test without the agent;
 if it needs the agent, it is not a production run (U4).
 
@@ -126,7 +129,7 @@ Rutger 2026-12-21):
    with a psql command, a COPY to or from a program or an extension we do
    not install is refused there, with the filter's own word, instead of in
    the first hop. The restore's isolation stays the real boundary.
-   Under the drop zone, with or without a bucket, How do I make a backup?
+   Under the drop zone, with or without a bucket, How to create a backup
    opens the clicks per host (Odoo.sh, Odoo Online, Cloudpepper), each
    checked against the host's own docs (docs/spikes/backup_howto_sources.md).
 2. **Uploaded.** A notification, Backup uploaded. The file shows with what we
@@ -134,6 +137,7 @@ Rutger 2026-12-21):
    Odoo 19. Other target versions sit in the menu on that button; the edition
    is read from the backup, not asked.
 3. **New code, only when needed.** Apps not from Odoo or OCA are listed
+   (Odoo's own website themes are Odoo's: the tool fetches those itself)
    (2 apps need new code). Each has Add code: upload a zip, link a GitHub
    repository (a small dialog), or leave the app out; each choice can be
    changed. Start upgrade once each has one. While the backup is checked after
@@ -146,8 +150,10 @@ Rutger 2026-12-21):
    the start page.
 5. **A question, only when needed.** When the AI has a fix, the run pauses:
    the title is the fix in one plain sentence, the fix itself is shown, with
-   Apply fix and Ask the AI; the raw error is in Show the log. Without a fix
-   or without AI: Download log and Upload another backup.
+   Apply fix, Ask the AI and Try again; the raw error is in Show the log.
+   Without a fix or without AI: Try again, Download log and Upload another
+   backup. Try again runs the step once more from its snapshot, for a cause
+   that has passed or that we have mended.
 6. **Done.** Download Odoo 19 backup; the checks are folded (8 run in v1,
    9 and 10 later), with the apps that were left out. Moving the live Odoo is
    a fresh backup through the same recipe.
@@ -183,9 +189,9 @@ The chat in screen 5 is an agent inside the factory, not a separate product.
 
 ### 3.6 Edition and modules not from Odoo
 
-**Edition.** The upgrade keeps the backup's edition: Community stays
-Community, Enterprise stays Enterprise. Switching (Community to Enterprise or
-back) is only in the menu on the Upgrade button, never asked by default.
+**Edition.** The result is always Community (decided 2026-12-23). An
+Enterprise backup comes in too, 16 to 19, and open apps take over what they
+can: [enterprise.md](enterprise.md).
 
 **Modules not from Odoo** get their own step, before any hop. The check
 finds them in the backup; for each the tool needs the code of the target
@@ -210,7 +216,7 @@ The tool screen for this step only appears when there are such modules.
 |---|---|---|
 | Versions in | 16.0, 17.0, 18.0 | OpenUpgrade covers core in these hops |
 | Version out | 19.0 | what our hosting runs; 20 waits for OpenUpgrade |
-| Edition | the backup's own, Community first | Enterprise needs Odoo's private scripts and the customer's contract, see section 6 |
+| Edition | Community out, both in | decided 2026-12-23, see enterprise.md |
 | Size | zip up to 10 GiB (lowered from 20 GiB on 2026-12-22, owner) | the hosting agent's import limit |
 | Time per job | 8 hours wall clock | one working day; a freeze must fit in an evening |
 | Tries | 5 fixes per hop | then a person |
@@ -219,8 +225,8 @@ The tool screen for this step only appears when there are such modules.
 | Our own steps after OpenUpgrade | listed in deviations.md, offered upstream | a general mistake is fixed once, not per job |
 | What the agent may change | only the job's recipe | never OpenUpgrade, Odoo or the source zip |
 | Data | stays in the job; only ids, model names and counts in logs and analytics | customer data never leaves the job |
-| Mail | test runs neutralized, always | a copy of a live Odoo must not send |
-| Not in v1 | Enterprise, 20, Apps store fetching, copy-across route | later, on demand |
+| Mail | a test copy is what you get unless you choose to go live | a copy of a live Odoo must not send |
+| Not in v1 | 20, Apps store fetching, copy-across route | later, on demand |
 
 ## 5. Quality test: when is a zip good
 
@@ -233,16 +239,24 @@ A job passes only if all of these hold. The report shows each line.
 3. Open receivables and payables per partner equal.
 4. Stock quantity per product per location equal; stock value equal.
 5. Every attachment present, filestore checksums equal.
-6. Users, their groups and their companies equal.
+6. Users, their passwords, second step, companies and effective rights equal: a
+   right that was added fails, whoever got it; one that went is named.
+13. Every stored value of every record equal, the links between records, the values
+    per company and the customer's own fields and tables included, minus a short
+    list of measured differences per hop ([checks.md](checks.md)).
 
 **Working Odoo:**
 7. Upgrade log without ERROR; warnings listed in the report.
 8. Every installed module installed, none `to upgrade` or broken.
-9. Every view of every installed model renders.
+9. Every screen opens: every active view put together and checked by the new Odoo,
+   every menu's screen asked for as the browser does, website and portal pages.
 10. Smoke flow in the test copy: quotation, sales order, delivery, invoice,
     payment, reconciled. Same for a purchase. Website pages answer 200.
 11. Every app the customer pointed to installs on the target and passes its
     own tests and an upgrade with the customer's data.
+
+14. What a person set up still works: automations, server and scheduled actions,
+    filters, templates, reports, rules and own fields name nothing that is gone.
 
 **Process:**
 12. A production run with the test's recipe passes without the agent.
@@ -268,13 +282,13 @@ A job passes only if all of these hold. The report shows each line.
 5. **Own code nobody can port?** Default: the tool says so and the app can
    be left out; a Pantalytics consultant can port it as paid work, outside
    the tool.
-6. **Enterprise in v1?** Default: no. Detect it and keep it Enterprise, but
-   run it only once we may use Odoo's upgrade service as a partner with the
-   customer's contract (research.md). v1 runs Community.
+6. **Enterprise?** Decided 2026-12-23: Enterprise in, Community out. No
+   Enterprise code and no upgrade service of Odoo's is used (enterprise.md).
 
 ## 7. v1 build: goal and done
 
-**Goal.** A Community 16, 17 or 18 backup zip goes in through the tool (six
+**Goal.** A Community 16, 17 or 18 backup zip (since 2026-12-23 also 19, without a
+version hop: [spike](spikes/same_version.md)) goes in through the tool (six
 screens) or the MCP tools, comes out as a 19.0 zip with a report, and the AI
 proposes fixes that a person approves.
 

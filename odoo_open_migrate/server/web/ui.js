@@ -6,7 +6,7 @@
 const ui = {
   job: null, jobJson: null, busy: false, alert: null, upload: null, fresh: false,
   menu: null, menuFocus: false, focusNext: null, chat: false, dialog: false, downloading: false,
-  folds: {}, logs: {}, drafts: {}, rowError: {}, recent: null, removing: null, support: null,
+  mode: "test", folds: {}, logs: {}, drafts: {}, rowError: {}, recent: null, removing: null, support: null,
 };
 
 // -- elements ----------------------------------------------------------------------
@@ -30,6 +30,7 @@ const SVG = {
   check: '<path d="M5 13l4 4L19 7"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
   cross: '<path d="M6 6l12 12M18 6L6 18"/>',
+  alert: '<path d="M12 4L2.5 20h19z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
 };
 
@@ -44,7 +45,10 @@ function icon(name, size = 16, cls = "", width = 2) {
 
 const major = (v) => String(v).split(".")[0];
 const odoo = (v) => `Odoo\u00a0${major(v)}`;
-const hopWords = (hop) => { const [a, b] = String(hop).split(" to "); return `Odoo\u00a0${major(a)} to\u00a0${major(b)}`; };
+const STEP = { "Enterprise to Community": "Enterprise to Community", "Community to open apps": "Installing the open apps", "Same version": "Loading the database" };
+// A Community backup on the newest version already: checked and packed again, not upgraded.
+const same = (j) => j.edition !== "enterprise" && major(j.source) === major(j.target || (j.targets || [])[0]);
+const hopWords = (hop) => { if (STEP[hop]) return STEP[hop]; const [a, b] = String(hop).split(" to "); return `Odoo\u00a0${major(a)} to\u00a0${major(b)}`; };
 const edition = (e) => (e === "enterprise" ? "Enterprise" : "Community");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // A sentence starts with a capital, but a file or module name is kept as it is (notes.zip, x_theme).
@@ -61,7 +65,9 @@ function started(iso) {
   if (d.toDateString() === new Date().toDateString()) return `today ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
-const journey = (j) => (j.target ? `${odoo(j.source)} to ${major(j.target)}` : `${odoo(j.source)} ${edition(j.edition)}`);
+// "Odoo 18 to 19"; an Enterprise backup says its edition too: "Odoo 19 Enterprise to 19 Community".
+const route = (j) => (same(j) ? `${odoo(j.source)} Community` : j.edition === "enterprise" ? `${odoo(j.source)} Enterprise to ${major(j.target)} Community` : `${odoo(j.source)} to ${major(j.target)}`);
+const journey = (j) => (j.target ? route(j) : `${odoo(j.source)} ${edition(j.edition)}`);
 
 function size(bytes) {
   const units = [["GB", 1e9], ["MB", 1e6], ["KB", 1e3]];
@@ -202,7 +208,7 @@ function appBadge(app, target) {
 
 const STATE_BADGE = {
   uploaded: ["warn", "Pick a version"], needs_code: ["warn", "Needs code"], ready: ["warn", "Ready to start"],
-  running: ["", "Upgrading"], needs_fix: ["warn", "Paused"], done: ["ok", "Done"], failed: ["bad", "Failed"], gave_up: ["bad", "Stopped"],
+  running: ["", "Upgrading"], needs_fix: ["warn", "Paused"], done: ["ok", "Done"], needs_review: ["bad", "Check failed"], failed: ["bad", "Failed"], gave_up: ["bad", "Stopped"],
 };
 // A job paused with no fix to offer and no AI to ask has stopped, as far as the person is concerned.
 function stateBadge(j) {

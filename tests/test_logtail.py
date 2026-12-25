@@ -138,3 +138,67 @@ def test_an_app_that_waits_for_its_code_is_an_error_after_the_last_hop_only(tmp_
     )
     assert logtail.scan(log, last=False)[:2] == (0, 1)
     assert logtail.scan(log)[:2] == (1, 0)
+
+
+def test_errors_while_enterprise_is_taken_off_are_warnings_those_after_it_are_not(tmp_path):
+    log = tmp_path / "enterprise-community.log"
+    missing = "2026-01-01 1 ERROR work odoo.modules.loading: Some modules are not loaded: ['sign']"
+    out = ["=== oom: Enterprise's screens and rights", missing, "=== oom: hop done"]
+    log.write_text("\n".join(out))
+    assert logtail.scan(log)[:2] == (0, 1)
+    log.write_text("\n".join([*out, missing]))
+    assert logtail.scan(log)[:2] == (1, 1)
+
+
+def test_enterprise_without_its_code_is_no_error_before_it_is_off_only(tmp_path):
+    row = "2026-01-01 1 ERROR work odoo.modules.loading: Some modules are not loaded, x: ['sign']"
+    for name, found in ((logtail.STRIP_LOG, (0, 1)), ("18.0-19.0.log", (1, 0))):
+        (tmp_path / name).write_text(row)
+        assert logtail.scan(tmp_path / name, last=False)[:2] == found
+
+
+def test_an_app_without_code_counts_once_the_code_is_there(tmp_path):
+    """A job without a version hop takes left-out apps off without the code of the others:
+    Odoo says so then, and that is right. At the load every app has its code."""
+    row = (
+        "2026-12-23 14:02:13,161 1 ERROR work odoo.modules.loading: Some modules are not loaded, "
+        "some dependencies or manifest may be missing: ['x_gone']\n"
+    )
+    path = tmp_path / logtail.SAME_LOG
+    path.write_text(f"=== oom: pre fix a1 (uninstall)\n{row}=== oom: load the database\n")
+    assert logtail.scan(path)[:2] == (0, 1)
+    path.write_text(f"=== oom: pre fix a1 (uninstall)\n=== oom: load the database\n{row}")
+    assert logtail.scan(path)[:2] == (1, 0)
+
+
+MERGE = """2026-12-23 22:42:52,595 1 ERROR work odoo.sql_db: bad query: UPDATE "res_groups_users_rel"
+                SET "gid" = 125
+                WHERE "gid" in (31)
+ERROR: {why}
+DETAIL:  Key (gid, uid)=(125, 6) already exists.
+2026-12-23 22:42:52,595 1 ERROR work OpenUpgrade: Error after 0:00:00 running UPDATE "res_groups_users_rel"
+"""  # noqa: E501
+
+
+def test_a_link_that_was_there_already_when_two_records_become_one_is_no_error(tmp_path):
+    log = tmp_path / "16.0-17.0.log"
+    twice = 'duplicate key value violates unique constraint "res_groups_users_rel_pkey"'
+    log.write_text(MERGE.format(why=twice))
+    assert logtail.scan(log)[:2] == (0, 2)
+    log.write_text(MERGE.format(why="permission denied for table res_groups_users_rel"))
+    assert logtail.scan(log)[:2] == (2, 0)
+
+
+def test_an_update_refused_at_the_end_of_the_log_is_an_error(tmp_path):
+    log = tmp_path / "16.0-17.0.log"
+    log.write_text(MERGE.splitlines()[0])
+    assert logtail.scan(log)[0] == 1
+
+
+def test_advice_to_the_writer_of_a_script_is_a_warning(tmp_path):
+    log = tmp_path / "18.0-19.0.log"
+    log.write_text(
+        "2026-12-23 22:56:43,750 1 ERROR work OpenUpgrade: map_values is called with the same "
+        "value for source and old columns : badge_format. Please copy this column.\n"
+    )
+    assert logtail.scan(log)[:2] == (0, 1)

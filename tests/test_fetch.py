@@ -222,7 +222,10 @@ def test_mcp_upload_by_link_and_a_broken_download(server, monkeypatch):
     monkeypatch.setattr(fetch_mod, "fetch", lambda url, max_bytes: ("b.zip", Broken()))
     with pytest.raises(ToolError, match="fetch_failed: The download broke off"):
         call(server, "migrate_upload", url="https://files.example/b.zip")
-    assert len(list(pipeline.store.root.iterdir())) == 1  # no orphan for the broken one
+    # no orphan for the broken one
+    assert (
+        len([p for p in pipeline.store.root.iterdir() if p.is_dir()]) == 1
+    )  # no orphan for the broken one
 
 
 def test_mcp_read_log_is_redacted(server):
@@ -244,6 +247,13 @@ def test_mcp_read_log_is_redacted(server):
 
 def test_nat64_of_a_public_address_is_public():
     assert fetch_mod.is_public("64:ff9b::5db8:d70e")  # 93.184.215.14
+
+
+@pytest.mark.parametrize(
+    "address", ["192.88.99.1", "::ffff:192.88.99.1", "2002:7f00:1::1", "2002:a00:1::", "fec0::1"]
+)
+def test_a_retired_range_is_not_public(address):
+    assert not fetch_mod.is_public(address)
 
 
 def test_a_download_past_the_deadline_is_fetch_failed(monkeypatch):

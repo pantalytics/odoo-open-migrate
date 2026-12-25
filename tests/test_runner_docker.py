@@ -1,3 +1,4 @@
+import errno
 import json
 import subprocess
 
@@ -5,9 +6,11 @@ import pytest
 from fake_docker import fix, has, sql_of
 
 from odoo_open_migrate import deviations
-from odoo_open_migrate.runner import RunError, fixes
+from odoo_open_migrate.runner import RunError, fixes, streams
 from odoo_open_migrate.runner.docker import DockerRunner
 from odoo_open_migrate.runner.dockerbase import DATA_DIR, OPENUPGRADELIB_COMMIT
+from odoo_open_migrate.runner.screens import FORGET_KEEP
+from odoo_open_migrate.runsteps import RETRYABLE
 
 OWN = "OWNER odoo "  # every job database belongs to the owner, not the superuser
 FC = "STRATEGY FILE_COPY"
@@ -22,22 +25,22 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
     addons.mkdir()
     pre = [fix("sql", "UPDATE a SET b = 1;", fid="p1"), fix("rename", "old_mod new_mod", fid="p2")]
     post = [fix("sql", "UPDATE c SET d = 2;", when="post", fid="q1")]
-    result = runner.hop(job, ("18.0", "19.0"), pre, post, [addons], True)
+    result = runner.hop(job, ("18.0", "19.0"), pre, post, [addons])
     assert result.ok, result.error_tail
     assert result.log == job / "logs" / "18.0-19.0.log"
     inputs = [i for i in docker.psql_inputs() if i != "SELECT 1"]  # the admin probe
-    assert inputs[0] == fixes.NEUTRALIZE_SQL
     ours = deviations.for_hop("18.0 to 19.0")
     before = [d.pre_sql() for d in ours if d.pre_sql()]
     after = [d.sql() for d in ours if d.sql()]
     assert before and after
     # The recipe comes last on either side of OpenUpgrade: it has the last word.
-    recipe = 1 + len(before)
-    assert inputs[1:recipe] == before
+    recipe = len(before)
+    assert inputs[:recipe] == before
     assert inputs[recipe] == "UPDATE a SET b = 1;"
     rename = "UPDATE ir_module_module SET name = 'new_mod' WHERE name = 'old_mod'"
     assert rename in inputs[recipe + 1]
-    assert inputs[recipe + 2 :] == [*after, "UPDATE c SET d = 2;", fixes.NEUTRALIZE_SQL]
+    # Odoo writes down every module it finds, ours too: that row goes first.
+    assert inputs[recipe + 2 :] == [FORGET_KEEP, *after, "UPDATE c SET d = 2;"]
     # Every fix runs in one transaction that stops at the first error.
     for call in docker.calls:
         if "psql" in call["cmd"] and sql_of(call["cmd"]) in inputs:
@@ -52,29 +55,28 @@ def test_hop_runs_steps_in_order(docker, runner, job, tmp_path):
         if ("psql" in c["cmd"] and sql_of(c["cmd"]) in inputs) or "/usr/bin/odoo" in c["cmd"]
     ]
     kinds = ["odoo" if "/usr/bin/odoo" in docker.calls[i]["cmd"] else "sql" for i in order]
-    assert kinds == ["sql"] * (3 + len(before)) + ["odoo"] + ["sql"] * (len(after) + 2)
+    assert kinds == ["sql"] * (2 + len(before)) + ["odoo"] + ["sql"] * (len(after) + 2)
     log = result.log.read_text()
     assert log.index("pre fix p1") < log.index("pre fix p2") < log.index("openupgrade")
     assert log.index("openupgrade") < log.index("own step tax_tags_19") < log.index("post fix q1")
-    assert log.index("post fix q1") < log.index("neutralize again")
 
 
 def test_hop_command_line(docker, runner, job, tmp_path):
     addons = tmp_path / "addons"
     addons.mkdir()
-    runner.hop(job, ("18.0", "19.0"), [], [], [addons], True)
+    runner.hop(job, ("18.0", "19.0"), [], [], [addons])
     (run,) = docker.odoo_runs()
     cmd = run["cmd"]
     image = cmd[cmd.index("/usr/bin/odoo") + 1]
     assert image == "mirror.gcr.io/library/odoo:19.0"
     args = cmd[cmd.index(image) + 1 :]
     assert "--db_host=oom-abc123-db" in args and args[args.index("-d") + 1] == "work"
-    paths = "/usr/lib/python3/dist-packages/odoo/addons,/ou,/mnt/addons/0"
+    paths = "/usr/lib/python3/dist-packages/odoo/addons,/ou,/keep,/mnt/addons/0"
     assert f"--addons-path={paths}" in args
     for flag in (
         "--upgrade-path=/ou/openupgrade_scripts/scripts",
         "--update=all",
-        "--load=base,web,openupgrade_framework",
+        "--load=base,web,openupgrade_framework,oom_keep",
         "--stop-after-init",
         "--no-http",
         "--max-cron-threads=0",
@@ -96,7 +98,7 @@ def test_hop_command_line(docker, runner, job, tmp_path):
 
 def test_a_hop_that_is_not_switched_on_is_refused(docker, runner, job):
     with pytest.raises(RunError) as err:
-        runner.hop(job, ("19.0", "20.0"), [], [], [], True)
+        runner.hop(job, ("19.0", "20.0"), [], [], [])
     assert err.value.reason == "target_unsupported"
     assert not docker.odoo_runs()
 
@@ -106,7 +108,7 @@ def test_the_trial_hop_runs_our_scripts(docker, runner, job, tmp_path):
     theirs.mkdir(parents=True)
     (theirs / "noupdate_changes.xml").write_text("<odoo/>")
     runner.trial = True
-    runner.hop(job, ("19.0", "20.0"), [], [], [], True)
+    runner.hop(job, ("19.0", "20.0"), [], [], [])
     cmd = docker.odoo_runs()[0]["cmd"]
     placed = job / "own_scripts"
     assert "--upgrade-path=/own" in cmd and f"{placed}:/own:ro" in cmd
@@ -119,16 +121,17 @@ def test_the_trial_hop_runs_our_scripts(docker, runner, job, tmp_path):
     }
 
 
-def test_no_neutralize_in_production(docker, runner, job):
-    runner.hop(job, ("18.0", "19.0"), [], [], [], False)
-    assert fixes.NEUTRALIZE_SQL not in docker.psql_inputs()
-    assert "--smtp-port=9" not in docker.odoo_runs()[0]["cmd"]
+def test_a_hop_does_not_make_the_database_a_test_copy(docker, runner, job):
+    """The person chooses at the end, so what a test copy is comes after the last hop."""
+    runner.hop(job, ("18.0", "19.0"), [], [], [])
+    assert not any("is_neutralized" in (sql or "") for sql in docker.psql_inputs())
+    assert "--smtp-port=9" in docker.odoo_runs()[0]["cmd"]  # and nothing leaves meanwhile
 
 
 def test_failed_fix_stops_the_hop(docker, runner, job):
     docker.on(fed("broken"), returncode=3, stdout="psql:<stdin>:1: ERROR:  bad value 'Acme BV'\n")
     pre = [fix("sql", "SELECT broken", fid="b1"), fix("sql", "SELECT 2", fid="b2")]
-    result = runner.hop(job, ("18.0", "19.0"), pre, [], [], False)
+    result = runner.hop(job, ("18.0", "19.0"), pre, [], [])
     assert not result.ok
     assert "ERROR" in result.error_tail and "Acme" not in result.error_tail
     assert docker.odoo_runs() == []
@@ -140,14 +143,14 @@ def test_failed_upgrade_is_not_ok(docker, runner, job):
     docker.on(
         has("/usr/bin/odoo"), returncode=255, stdout="Traceback (most recent call last):\nboom\n"
     )
-    result = runner.hop(job, ("18.0", "19.0"), [], [], [], False)
+    result = runner.hop(job, ("18.0", "19.0"), [], [], [])
     assert not result.ok and result.error_tail.startswith("Traceback")
 
 
 def test_uninstall_runs_odoo_shell_on_the_source(docker, runner, job):
     states = iter(["installed", "uninstalled"])
     docker.on(fed("SELECT coalesce((SELECT state"), stdout=lambda c, i: next(states) + "\n")
-    result = runner.hop(job, ("18.0", "19.0"), [fix("uninstall", "old_mod")], [], [], False)
+    result = runner.hop(job, ("18.0", "19.0"), [fix("uninstall", "old_mod")], [], [])
     assert result.ok, result.error_tail
     shell, upgrade = docker.odoo_runs()
     assert "mirror.gcr.io/library/odoo:18.0" in shell["cmd"] and "shell" in shell["cmd"]
@@ -157,12 +160,12 @@ def test_uninstall_runs_odoo_shell_on_the_source(docker, runner, job):
 
 def test_uninstall_that_does_not_take_fails(docker, runner, job):
     docker.on(fed("SELECT coalesce((SELECT state"), stdout="installed\n")
-    result = runner.hop(job, ("18.0", "19.0"), [fix("uninstall", "old_mod")], [], [], False)
+    result = runner.hop(job, ("18.0", "19.0"), [fix("uninstall", "old_mod")], [], [])
     assert not result.ok and "installed afterwards" in result.error_tail
 
 
 def test_bad_module_name_fails_the_fix(docker, runner, job):
-    result = runner.hop(job, ("18.0", "19.0"), [fix("rename", "a b;drop")], [], [], False)
+    result = runner.hop(job, ("18.0", "19.0"), [fix("rename", "a b;drop")], [], [])
     assert not result.ok and "not a module name" in result.error_tail
 
 
@@ -363,7 +366,7 @@ def test_sql_fix_past_its_deadline_fails_the_hop(docker, runner, job, monkeypatc
         return fake_run(cmd, **kw)
 
     monkeypatch.setattr(subprocess, "run", run)
-    result = runner.hop(job, ("18.0", "19.0"), [fix("sql", "UPDATE slow SET x = 1")], [], [], False)
+    result = runner.hop(job, ("18.0", "19.0"), [fix("sql", "UPDATE slow SET x = 1")], [], [])
     assert not result.ok and "ERROR oom: the SQL ran longer than" in result.error_tail
     assert docker.odoo_runs() == []
 
@@ -378,7 +381,7 @@ def test_snapshot_0_after_restore_is_skipped(docker, runner, job):
     runner.rollback(job, 0)
     assert f'CREATE DATABASE "work" {OWN}TEMPLATE "ref" {FC}' in docker.psql_inputs()
     # Once a hop ran on work, snapshot 0 is a real copy.
-    runner.hop(job, ("18.0", "19.0"), [], [], [], False)
+    runner.hop(job, ("18.0", "19.0"), [], [], [])
     runner.snapshot(job, 0)
     assert f'CREATE DATABASE "snap_0" {OWN}TEMPLATE "work" {FC}' in docker.psql_inputs()
 
@@ -421,7 +424,7 @@ def limits_of(cmd):
 def test_job_containers_are_limited(docker, runner, job):
     docker.on(has("inspect", "-f"), stdout="false\n")
     runner.start(job)
-    runner.hop(job, ("18.0", "19.0"), [], [], [], True)
+    runner.hop(job, ("18.0", "19.0"), [], [], [])
     db = next(c["cmd"] for c in docker.calls if "run" in c["cmd"] and "-d" in c["cmd"])
     want = {
         "--pids-limit": "4096",
@@ -438,3 +441,27 @@ def test_job_containers_are_limited(docker, runner, job):
     docker.on(has("info", "{{.NCPU}}"), stdout="4\n")  # never more than the host has
     host = DockerRunner(cache_dir=job / "c")
     assert host.limits()[host.limits().index("--cpus") + 1] == "4"
+
+
+def test_a_killed_container_is_a_failure_a_retry_can_cure(docker, runner, job):
+    """Out of memory, or stopped from outside: no fix for the recipe can help."""
+    docker.on(has("/usr/bin/odoo"), returncode=137)
+    with pytest.raises(RunError) as err:
+        runner.hop(job, ("18.0", "19.0"), [], [], [])
+    assert err.value.reason == "container_killed" and err.value.reason in RETRYABLE
+
+
+def test_a_full_disk_at_the_result_can_be_tried_again(docker, runner, job, tmp_path, monkeypatch):
+    """Every hop has run by then: what is left to do is this one file."""
+
+    def full(*_a, **_k):  # as the last bytes of a zip say it, outside any stream
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    docker.on(fed("name = 'base'"), stdout="19.0.1.3\n")
+    monkeypatch.setattr(runner, "manifest", lambda *_a: {})
+    monkeypatch.setattr(runner, "_files_into", lambda *_a: None)
+    monkeypatch.setattr(streams, "dump_into", full)
+    with pytest.raises(RunError) as err:
+        runner.pack(job, tmp_path / "out.zip", "19.0")
+    assert err.value.reason == "no_disk" and err.value.reason in RETRYABLE
+    assert not list(tmp_path.glob("out.zip*"))

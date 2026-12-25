@@ -1,0 +1,374 @@
+"""What an Enterprise backup had that Community has no place for: read, carried, counted.
+
+This file is not imported by the worker: its text goes in front of every load script
+(`loads/<name>.py`) and both run in `odoo shell` on the target version, with the
+replacement apps installed. `env` is there, and `kept`, one instance of `Kept`.
+
+Before Enterprise's modules are taken off (strip.py), every table only they had is copied
+to the schema `oom_enterprise`, and so is every column they added to a table of Community's
+(with the row's `id`). The copies have other names, so nothing in Odoo or OpenUpgrade
+mistakes them for its own; `kept` finds them by the name they had. Ids are the old ones.
+Community's own rows (partners, projects, sales orders, users) kept theirs, so a many2one
+to one of them is still right, unless the row is gone: `alive` says which are.
+"""
+
+import json as _json
+
+
+class Kept:
+    SCHEMA = "oom_enterprise"
+
+    def __init__(self, env):
+        self.env, self.cr = env, env.cr
+        self.counts, self.notes = {}, []
+        self.cr.execute(f"SELECT name, kept, kind FROM {self.SCHEMA}.tables")
+        self._tables = {name: (kept, kind) for name, kept, kind in self.cr.fetchall()}
+        self.cr.execute(
+            f"CREATE TABLE IF NOT EXISTS {self.SCHEMA}.moved (model text, old int, "
+            "new_model text, new int, PRIMARY KEY (model, old))"
+        )
+        self.cr.execute(
+            f"CREATE TABLE IF NOT EXISTS {self.SCHEMA}.made "
+            "(model text, id int, why text, PRIMARY KEY (model, id))"
+        )
+
+    def has(self, table):
+        """Whether the backup had this Enterprise table, or Enterprise columns on this one."""
+        return table in self._tables
+
+    def _from(self, table):
+        kept = self._tables[table][0]
+        assert kept.replace("_", "").isalnum(), kept
+        return f'{self.SCHEMA}."{kept}"'
+
+    def columns(self, table):
+        if not self.has(table):
+            return set()
+        self.cr.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = %s AND table_name = %s",
+            (self.SCHEMA, self._tables[table][0]),
+        )
+        return {name for (name,) in self.cr.fetchall()}
+
+    def rows(self, table, order="id"):
+        """Every kept row as a dict, [] when the backup had none. A column the backup
+        did not have is not in the dict: read an optional one with `.get`."""
+        if not self.has(table):
+            return []
+        by = ", ".join(f'"{c.strip()}"' for c in order.split(",")) if order else "1"
+        self.cr.execute(f"SELECT * FROM {self._from(table)} ORDER BY {by}")
+        names = [c.name for c in self.cr.description]
+        return [dict(zip(names, row, strict=True)) for row in self.cr.fetchall()]
+
+    def properties(self, model, names):
+        """{record id: {field: {company id as text: value}}}, the way a column holds a value
+        per company since 18.0. Up to 17.0 each was a row of `ir_property` (strip.sql)."""
+        out, columns = {}, {"many2one": "value_reference", "float": "value_float"}
+        columns |= dict.fromkeys(("date", "datetime"), "value_datetime")
+        columns |= dict.fromkeys(("integer", "boolean"), "value_integer")
+        for row in self.rows("ir_property"):
+            of, _comma, record = (row["res_id"] or "").partition(",")
+            if of != model or row["field_name"] not in names or not row["company_id"]:
+                continue
+            value = row[columns.get(row["type"], "value_text")]
+            if row["type"] == "many2one" and value:
+                value = int(value.partition(",")[2])
+            elif row["type"] == "date" and value:
+                value = value.date()
+            values = out.setdefault(int(record), {}).setdefault(row["field_name"], {})
+            values[str(row["company_id"])] = value
+            self.carried("ir_property", [row["id"]])
+        return out
+
+    def pairs(self, table, left, right):
+        """A many2many table as {left id: [right ids]}."""
+        out = {}
+        for row in self.rows(table, order=f"{left}, {right}"):
+            out.setdefault(row[left], []).append(row[right])
+        return out
+
+    def alive(self, model, ids):
+        """The ids of `model` that exist now, as a set."""
+        ids = {i for i in ids if i}
+        return set(self.env[model].sudo().browse(ids).exists().ids) if ids else set()
+
+    def moved(self, old_model, new_model, ids):
+        """`ids`, {old id: new id}: what records of the backup are now. For `now`, and quality
+        check 1 takes a record it misses for this one (compare_records.py)."""
+        self.cr.execute(
+            f"INSERT INTO {self.SCHEMA}.moved SELECT %s, o, %s, n "
+            "FROM unnest(%s::int[], %s::int[]) AS t(o, n) "
+            "ON CONFLICT (model, old) DO UPDATE SET new_model = excluded.new_model, "
+            "new = excluded.new",
+            (old_model, new_model, list(ids), list(ids.values())),
+        )
+        return ids
+
+    def made(self, model, ids, why):
+        """Records a script adds to a model of Community's by itself, and in a few words what
+        for: quality check 1 counts these as expected."""
+        self.cr.execute(
+            f"INSERT INTO {self.SCHEMA}.made SELECT %s, unnest(%s::int[]), %s "
+            "ON CONFLICT DO NOTHING",
+            (model, list(ids), why),
+        )
+
+    def expected(self, most=5000):
+        """For quality check 1, by id: {"moved": {model: [[old, new model, new]]}, "made":
+        {model: [[why, ids]]}}. Moved: records of a model Community has too that are something
+        else now, like a draft entry that is an asset's line. A model with more than `most` is
+        left out, and the check then only says that it differs."""
+        self.cr.execute(
+            "SELECT model, json_agg(json_build_array(old, new_model, new) ORDER BY old) "
+            f"FROM {self.SCHEMA}.moved GROUP BY model "
+            "HAVING bool_or(new_model <> model) AND count(*) <= %s",
+            (most,),
+        )
+        moved = {model: rows for model, rows in self.cr.fetchall() if model in self.env}
+        self.cr.execute(
+            f"SELECT model, why, array_agg(id ORDER BY id) FROM {self.SCHEMA}.made "
+            "GROUP BY model, why HAVING count(*) <= %s ORDER BY model, why",
+            (most,),
+        )
+        made = {}
+        for model, why, ids in self.cr.fetchall():
+            made.setdefault(model, []).append([why, ids])
+        return {"moved": moved, "made": made}
+
+    def became(self):
+        """For quality check 13, which compares each record with what it is now: {model: [[old,
+        new model, new, n]]}, `n` records from the ids `old` and `new` on."""
+        self.cr.execute(
+            "SELECT model, min(old), new_model, min(new), count(*) FROM (SELECT *, old - "
+            "row_number() OVER (PARTITION BY model, new_model, new - old ORDER BY old) AS run "
+            f"FROM {self.SCHEMA}.moved) t GROUP BY model, new_model, new - old, run ORDER BY 1, 2"
+        )
+        out = {}
+        for model, *run in self.cr.fetchall():
+            out.setdefault(model, []).append(run)
+        return out
+
+    def now(self, refs):
+        """{(model, id) of the backup: (model, id) here} for the records that are here.
+
+        An open app may have a model of the same name (`account.asset`, `helpdesk.ticket`) and
+        give its records ids of its own, so a record of an Enterprise model is only where the
+        script that loaded it says: that one has to run first (plan.py).
+        """
+        wanted, out = {}, {}
+        for model, old in {(m, i) for m, i in refs if m and i}:
+            wanted.setdefault(model, []).append(old)
+        for model, ids in wanted.items():
+            if self._tables.get(model.replace(".", "_"), ("", ""))[1] == "table":
+                self.cr.execute(
+                    f"SELECT old, new_model, new FROM {self.SCHEMA}.moved "
+                    "WHERE model = %s AND old = ANY(%s)",
+                    (model, ids),
+                )
+                out.update({(model, old): (there, new) for old, there, new in self.cr.fetchall()})
+            elif model in self.env:
+                out.update({(model, i): (model, i) for i in self.alive(model, ids)})
+        return out
+
+    def text(self, value, lang="en_US"):
+        """A translated column (jsonb since 16.0) as one string."""
+        if isinstance(value, str) and value.startswith("{"):
+            value = _json.loads(value)
+        if isinstance(value, dict):
+            return value.get(lang) or next(iter(value.values()), "")
+        return value or ""
+
+    def translate(self, record, field, value):
+        """Write every language of a translated column that is active here."""
+        if isinstance(value, str) and value.startswith("{"):
+            value = _json.loads(value)
+        if isinstance(value, dict):
+            for lang, _name in self.env["res.lang"].get_installed():
+                if value.get(lang):
+                    record.with_context(lang=lang)[field] = value[lang]
+
+    def stamp(self, records, rows):
+        """Give created records the dates and authors they had. `rows` in the same order."""
+        self.env.flush_all()
+        users = self.alive(
+            "res.users", {r.get(c) for r in rows for c in ("create_uid", "write_uid")}
+        )
+        for record, row in zip(records, rows, strict=True):
+            self.cr.execute(
+                f'UPDATE "{record._table}" SET create_date = coalesce(%s, create_date), '
+                "write_date = coalesce(%s, write_date), create_uid = coalesce(%s, create_uid), "
+                "write_uid = coalesce(%s, write_uid) WHERE id = %s",
+                (
+                    row.get("create_date"),
+                    row.get("write_date"),
+                    row.get("create_uid") if row.get("create_uid") in users else None,
+                    row.get("write_uid") if row.get("write_uid") in users else None,
+                    record.id,
+                ),
+            )
+        records.invalidate_recordset()
+
+    def chatter(self, old_model, new_model, ids):
+        """Messages, followers, activities and files of the old records go to the new ones.
+
+        `ids` is {old id: new id}. strip.py parked them under `oom:<old model>`. Anything
+        `create` made itself (a "created" note, the followers it subscribed) stays beside them.
+        The file of a field the new model has not got stays parked: there nobody would see it
+        again, and settle.py exports what is parked.
+        """
+        self.env.flush_all()
+        self.moved(old_model, new_model, ids)
+        fields = self.env[new_model]._fields.items()
+        binary = [name for name, field in fields if field.type in ("binary", "image")]
+        parked, moved = f"oom:{old_model}", 0
+        model_id = self.env["ir.model"]._get_id(new_model)
+        for old, new in ids.items():
+            self.cr.execute(
+                "UPDATE mail_message SET model = %s, res_id = %s WHERE model = %s AND res_id = %s",
+                (new_model, new, parked, old),
+            )
+            moved += self.cr.rowcount
+            self.cr.execute(
+                "DELETE FROM mail_followers f WHERE f.res_model = %s AND f.res_id = %s AND EXISTS "
+                "(SELECT 1 FROM mail_followers g WHERE g.res_model = %s AND g.res_id = %s "
+                "AND g.partner_id = f.partner_id)",
+                (parked, old, new_model, new),
+            )
+            self.cr.execute(
+                "UPDATE mail_followers SET res_model = %s, res_id = %s "
+                "WHERE res_model = %s AND res_id = %s",
+                (new_model, new, parked, old),
+            )
+            self.cr.execute(
+                "UPDATE ir_attachment SET res_model = %s, res_id = %s "
+                "WHERE res_model = %s AND res_id = %s "
+                "AND (res_field IS NULL OR res_field = ANY(%s))",
+                (new_model, new, parked, old, binary),
+            )
+            if "rating.rating" in self.env:
+                self.cr.execute(
+                    "UPDATE rating_rating SET res_model = %s, res_model_id = %s, res_id = %s "
+                    "WHERE res_model = %s AND res_id = %s",
+                    (new_model, model_id, new, parked, old),
+                )
+        self._activities(old_model, new_model, model_id, ids)
+        self.env.invalidate_all()
+        return moved
+
+    def _activities(self, old_model, new_model, model_id, ids):
+        """Activities were set aside whole: deleting a model deletes its activities."""
+        rows = [r for r in self.rows("mail_activity") if r["res_model"] == old_model]
+        self.cr.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = 'mail_activity'"
+        )
+        now = {name for (name,) in self.cr.fetchall()}
+        types = self.alive("mail.activity.type", {r["activity_type_id"] for r in rows})
+        users = self.alive("res.users", {r["user_id"] for r in rows})
+        for row in rows:
+            if row["res_id"] not in ids:
+                continue
+            new = {k: v for k, v in row.items() if k in now}
+            new |= {"res_model": new_model, "res_model_id": model_id, "res_id": ids[row["res_id"]]}
+            if row["activity_type_id"] not in types:
+                new["activity_type_id"] = None
+            if row["user_id"] and row["user_id"] not in users:
+                new["user_id"] = self.env.uid
+            for gone in (
+                "calendar_event_id",
+                "request_partner_id",
+                "recommended_activity_type_id",
+                "previous_activity_type_id",
+            ):
+                new.pop(gone, None)
+            cols = ", ".join(f'"{c}"' for c in new)
+            self.cr.execute(
+                f"INSERT INTO mail_activity ({cols}) VALUES ({', '.join(['%s'] * len(new))}) "
+                "ON CONFLICT (id) DO NOTHING",
+                list(new.values()),
+            )
+        self.carried("mail_activity", [r["id"] for r in rows if r["res_id"] in ids])
+
+    def carried(self, table, ids):
+        """These rows have a place now: the export of what did not come along skips them."""
+        ids = [i for i in ids if i]
+        if ids:
+            self.cr.execute(
+                f"INSERT INTO {self.SCHEMA}.carried (name, id) "
+                "SELECT %s, unnest(%s::int[]) ON CONFLICT DO NOTHING",
+                (table, ids),
+            )
+        self.counts[table] = self.counts.get(table, 0) + len(ids)
+
+    def needs(self, app, wanted):
+        """Stop before anything is written when the open app is not the one this script was
+        written for. `wanted`: {model: the methods and fields it uses}."""
+        gone = [
+            f"{model}.{name}"
+            for model, names in wanted.items()
+            for name in names.split()
+            if model not in self.env or not hasattr(self.env[model], name)
+        ]
+        if gone:
+            raise RuntimeError(
+                f"open_app_does_not_fit: {app} at the pinned commit has no {', '.join(gone)}. "
+                "Pin a commit that has it (community/repos.json)."
+            )
+
+    def portal_rule(self, parent, field, *models):
+        """The records of `models` have the portal rules of the `parent` they belong to by
+        `field`."""
+        portal, Rule = self.env.ref("base.group_portal"), self.env["ir.rule"].sudo()
+        of_parent = Rule.search([("model_id.model", "=", parent), ("groups", "in", portal.ids)])
+        for model in models:
+            where = [("model_id.model", "=", model), ("groups", "in", portal.ids)]
+            if not Rule.search_count(where):
+                for rule in of_parent:
+                    rule = Rule.create({
+                        "name": f"{model}: portal", "groups": [(6, 0, portal.ids)],
+                        "model_id": self.env["ir.model"]._get_id(model),
+                        "domain_force": f"[({field!r}, 'any', {rule.domain_force.strip()})]",
+                    })  # fmt: skip
+                    self.made("ir.rule", rule.ids, "access of portal users in an open app")
+
+    def stop_timers(self):
+        """OCA's hr_timesheet_time_control takes a line without hours but with a start for a timer
+        that runs, and its installation gives every line a start: nobody could start work with
+        two of them. The backup had no timer running, so such a line has no start here."""
+        name = "account.analytic.line"
+        if name in self.env and "date_time" in self.env[name]._fields:
+            self.cr.execute(
+                "UPDATE account_analytic_line SET date_time = NULL "
+                "WHERE coalesce(unit_amount, 0) = 0"
+            )
+
+    def adopt_files(self):
+        """Attachments of records that go, which a loaded file in Documents points to: they
+        become the file's own content, or they would be deleted with the rest. Only after
+        every load script: until then one of those may give the attachment its record."""
+        if "dms.file" not in self.env:
+            return
+        self.env.flush_all()
+        self.cr.execute(
+            "SELECT f.id, a.id, a.res_model FROM dms_file f JOIN ir_attachment a "
+            "ON a.id = f.attachment_id WHERE a.res_model LIKE 'oom:%' ORDER BY f.id"
+        )
+        for file, attachment, model in self.cr.fetchall():
+            self.env["dms.file"].browse(file)._pan_adopt_attachment(
+                attachment, from_models=(model,)
+            )
+
+    def note(self, text):
+        """One plain sentence for the report: what did not come along, and why. Never a
+        customer's value: names of fields and counts only."""
+        if text not in self.notes:
+            self.notes.append(text)
+
+    def done(self):
+        self.env.flush_all()
+        self.cr.commit()
+        print("OOM load " + _json.dumps({"carried": self.counts, "notes": self.notes}))
+
+
+kept = Kept(env)  # noqa: F821  (odoo shell's env)

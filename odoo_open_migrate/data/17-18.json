@@ -4,7 +4,7 @@
  "page": "https://oca.github.io/OpenUpgrade/coverage_analysis/modules170-180.html",
  "branch": "18.0",
  "commit": "bf729ea9fa4c432ec629c2a1435e227fd1073d1a",
- "fetched": "2026-12-17",
+ "fetched": "2026-12-23",
  "modules": {
   "account": {
    "status": "Done",
@@ -2627,5 +2627,9 @@
   "stock_picking_batch_extended_account_sale_type": "stock_picking_batch_account_sale_type",
   "stock_picking_type_shipping_policy": "stock_picking_type_force_move_type",
   "web_widget_product_label_section_and_note": "web_widget_product_label_section_and_note_name_visibility"
+ },
+ "moved": {
+  "account_debit_note_sequence": "account_debit_note",
+  "payment_ogone": "payment_worldline"
  }
 }

@@ -21,7 +21,7 @@ def run(tmp_path, runner):
 def test_a_fake_run_reaches_done_with_every_check(tmp_path):
     job = run(tmp_path, FakeRunner())
     assert job.state == "done", job.error
-    assert [c["n"] for c in job.report["checks"]][:10] == list(range(1, 11))
+    assert {c["n"] for c in job.report["checks"]} >= {*range(1, 11), 13, 14}
 
 
 def test_an_unexpected_stop_logs_where_and_not_what(tmp_path, caplog):

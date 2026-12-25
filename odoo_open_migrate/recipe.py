@@ -20,11 +20,14 @@ or from a file, `lo_import`/`lo_export`, `pg_read_file` and its kin),
 `ALTER SYSTEM`, `CREATE EXTENSION`, `dblink` and a lone carriage return, each `bad_sql`. The body
 runs as the database's owner, so this is a text check in front of the real
 wall, which is the person who reads the fix and says yes. Words inside
-string literals count too: a DO block can EXECUTE them.
+string literals count too: a DO block can EXECUTE them. For the same reason a
+fix holds no character that a screen does not show, or shows in another order
+than it runs (`hidden_text`, in `why` as well).
 """
 
 import json
 import re
+import unicodedata
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -80,6 +83,22 @@ def sql_problem(body: str) -> str:
     return ""
 
 
+# Letters and symbols that a font draws as nothing (Hangul fillers, the empty braille cell),
+# and the variation selectors. What Unicode itself calls invisible goes by category.
+_BLANK = set("\u115f\u1160\u3164\uffa0\u2800\u034f\u17b4\u17b5")
+_BLANK |= {chr(c) for c in (*range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0))}
+_UNSEEN = ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Zs")
+
+
+def hidden_text(text: str) -> str:
+    """The first character a person cannot see for what it is, as `U+202E (name)`, or ""."""
+    for c in text.replace("\r\n", "\n"):
+        if c in " \n\t" or (c not in _BLANK and unicodedata.category(c) not in _UNSEEN):
+            continue
+        return f"U+{ord(c):04X} ({unicodedata.name(c, 'no name').lower()})"
+    return ""
+
+
 class BadFix(ValueError):
     """A fix that cannot be added. `reason` is a fixed word."""
 
@@ -122,6 +141,13 @@ class Fix:
             raise BadFix("bad_skip", f"a skip names one of our own steps on this hop: {known}")
         if self.kind == "sql" and (problem := sql_problem(self.body)):
             raise BadFix("bad_sql", problem)
+        for text in (self.body, self.why):
+            if what := hidden_text(text):
+                raise BadFix(
+                    "hidden_text",
+                    f"{what} does not show on a screen, so nobody can see what the fix does; "
+                    "write it as chr(...) when the SQL needs it",
+                )
         if not self.why.strip():
             raise BadFix("no_why", "say in one sentence why the fix is needed")
 
@@ -173,8 +199,11 @@ class Recipe:
     def save(self, path: Path) -> None:
         """In one go: a status request that reads meanwhile sees the old recipe or the new."""
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=1))
+        tmp.write_text(self.dumps())
         tmp.replace(path)
+
+    def dumps(self) -> str:
+        return json.dumps(self.to_dict(), indent=1)
 
     @classmethod
     def load(cls, path: Path) -> "Recipe":

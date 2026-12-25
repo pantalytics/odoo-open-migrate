@@ -12,6 +12,7 @@ with the process killed, never as a bare exception.
 """
 
 import contextlib
+import errno
 import shutil
 import subprocess
 import tarfile
@@ -29,6 +30,9 @@ CHUNK = 1 << 20
 RESTRICTED = "backslash commands are restricted"
 # What a broken stream raises: pipes and files, tar, and a zip member that does not inflate.
 STREAM_ERRORS = (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile, zlib.error)
+
+# Room comes back: a retry goes on from where the disk was full (runsteps.RETRYABLE).
+NO_DISK = ("no_disk", "The disk of the worker is full. Make room, then try again.")
 
 
 def last_line(text: str) -> str:
@@ -72,6 +76,8 @@ def bounded(proc: subprocess.Popen, seconds: float, reason: str, what: str):
         kill(proc)
         if fired.is_set():
             raise RunError(reason, f"{what} did not finish within {int(seconds)} s") from None
+        if getattr(exc, "errno", None) == errno.ENOSPC:
+            raise RunError(*NO_DISK) from None
         raise RunError(reason, f"{what} broke off ({type(exc).__name__})") from None
     except BaseException:
         kill(proc)
@@ -161,6 +167,37 @@ def untar_filestore(stream, zf: zipfile.ZipFile) -> int:
                 shutil.copyfileobj(src, out, CHUNK)
             count += 1
     return count
+
+
+def one_file_out(
+    cmd: list[str], name: str, dest: Path, limit: int, seconds: float, refused: str
+) -> None:
+    """`docker cp <file> -`'s tar into `dest`: exactly one regular file, called `name`, of at
+    most `limit` bytes. Code of a customer's app ran where the file comes from, and a link
+    there could point to any file here: anything else is `refused` and nothing is written.
+    A copy that breaks off is `docker_failed`."""
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    proc = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + seconds
+    try:
+        with bounded(proc, seconds, "docker_failed", name):
+            found = False
+            with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
+                for member in tar:
+                    if found or member.type != tarfile.REGTYPE or member.name != name:
+                        raise RunError(refused, f"{name} is not one regular file")
+                    if member.size > limit:
+                        raise RunError(refused, f"{name} is larger than {limit} bytes")
+                    found = True
+                    with tmp.open("xb") as out:
+                        shutil.copyfileobj(tar.extractfile(member), out, CHUNK)
+            rc = wait(proc, max(1.0, deadline - time.monotonic()))
+        if rc != 0 or not found:
+            raise RunError("docker_failed", f"{name} could not be copied out")
+        tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def dump_into(cmd: list[str], zf: zipfile.ZipFile, name: str, fh, seconds: float) -> int:

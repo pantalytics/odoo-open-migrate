@@ -4,7 +4,7 @@ import pytest
 from engine_fakes import install
 from test_runsteps import Runner, ready_job
 
-from odoo_open_migrate.job import JobStore
+from odoo_open_migrate.job import JobStore, PipelineError
 from odoo_open_migrate.pipeline import Pipeline
 from odoo_open_migrate.runner import RunError
 
@@ -140,3 +140,59 @@ def test_another_target_keeps_the_uninstall_of_an_app_left_out_once(make):
     assert uninstalls(p, job.id) == [("x_theme", "person")]
     p.set_target(job.id, "18.0")
     assert uninstalls(p, job.id) == [("x_theme", "person")]  # still left out, not twice
+
+
+class HopFailsOnce(Runner):
+    """17 to 18 fails once, as after a passing fault or one of ours that is mended by now."""
+
+    def __init__(self):
+        super().__init__(fail_hop="17.0 to 18.0")
+
+    def hop(self, *args):
+        result = super().hop(*args)
+        if not result.ok:
+            self.fail_hop = None
+        return result
+
+
+def test_a_paused_job_runs_its_hop_again_without_a_fix(make):
+    p = make(HopFailsOnce())
+    job = ready_job(p)
+    p.start(job.id)
+    job = p.wait(job.id)
+    assert (job.state, job.hop) == ("needs_fix", "17.0 to 18.0")
+    assert p.view(job.id)["retryable"] is True
+    before = len(p.runner.calls)
+    assert p.retry(job.id).state == "running"
+    job = p.wait(job.id)
+    assert (job.state, job.error, job.tries) == ("done", None, {})
+    again = p.runner.calls[before:]
+    assert again[0] == ("rollback", 1)
+    assert not [c for c in again if c[0] == "restore"]
+    assert [h["ok"] for h in job.report["hops"] if h["hop"] == "17.0 to 18.0"] == [False, True]
+
+
+def test_trying_again_leaves_the_proposal_waiting_and_does_not_run_it(make):
+    p = make(Runner(fail_hop="17.0 to 18.0"))
+    job = ready_job(p)
+    p.start(job.id)
+    p.wait(job.id)
+    fix = p.propose_fix(job.id, when="pre", kind="sql", body="UPDATE a SET b = 1;", why="because")
+    p.retry(job.id)
+    job = p.wait(job.id)
+    assert (job.state, job.tries) == ("needs_fix", {})
+    assert p.view(job.id)["proposal"]["id"] == fix.id
+    assert not p.store.recipe(job.id).get(fix.id).approved
+
+
+def test_a_paused_job_waits_for_the_ai_before_it_tries_again(make):
+    p = make(Runner(fail_hop="17.0 to 18.0"))
+    job = ready_job(p)
+    p.start(job.id)
+    job = p.wait(job.id)
+    job.report["agent"] = {"busy": True}
+    p.store.save(job)
+    with pytest.raises(PipelineError) as refused:
+        p.retry(job.id)
+    assert refused.value.reason == "ai_busy"
+    assert p.store.get(job.id).state == "needs_fix"

@@ -17,6 +17,7 @@ TECHNICAL = {
     "ir.model.fields.selection",
     "ir.model.relation",
     "ir.module.module.dependency",
+    "ir.module.module.exclusion",  # from the manifests, like the dependencies
     "ir.profile",
     "bus.bus",
     "bus.presence",
@@ -36,6 +37,8 @@ _NOT_ON_A_MODULES_RECORD = (
 ONLY = {
     # The boxes of the VAT return: made from the report, compared by deviations/tax_tags_19.
     "account.account.tag": "t.applicability IS DISTINCT FROM 'taxes'",
+    # A rating asked for and not given: 19.0 makes those for tasks by itself.
+    "rating.rating": "t.consumed IS TRUE",
     # Expressions on a line of a module's report: many had no xml id before 19.0.
     "account.report.expression": (
         "NOT EXISTS (SELECT 1 FROM ir_model_data rd JOIN ir_module_module rm "
@@ -67,15 +70,57 @@ HOP_MAKES = {
         "(to_jsonb(t)->>'openupgrade_legacy_19_0_option_id' IS NOT NULL OR "
         "(t.display_type = 'line_section' AND to_jsonb(t)->>'is_optional' = 'true'))"
     ),
-    # stock 18.0 post-migration: quality control, storage and cross dock, per warehouse.
+    # repair 17.0: the operation type of repairs. stock 18.0 post-migration: quality control,
+    # storage and cross dock. All of them per warehouse.
     "stock.picking.type": (
         "EXISTS (SELECT 1 FROM stock_warehouse w WHERE t.id::text IN (to_jsonb(w)->>'qc_type_id', "
-        "to_jsonb(w)->>'store_type_id', to_jsonb(w)->>'xdock_type_id'))"
+        "to_jsonb(w)->>'store_type_id', to_jsonb(w)->>'xdock_type_id', "
+        "to_jsonb(w)->>'repair_type_id'))"
     ),
     # repair 18.0 post-migration: the MTO rule for repair parts, one per warehouse.
     "stock.rule": (
         "EXISTS (SELECT 1 FROM stock_warehouse w "
         "WHERE t.id::text = to_jsonb(w)->>'repair_mto_pull_id')"
+    ),
+    # A challenge of an app takes in every user, with a goal for each.
+    "gamification.goal": (
+        "EXISTS (SELECT 1 FROM ir_model_data cd JOIN ir_module_module cm ON cm.name = cd.module "
+        "WHERE cd.model = 'gamification.challenge' AND cd.res_id = t.challenge_id)"
+    ),
+    # The mail address of a maintenance team, that was the equipment category's before 19.0.
+    "mail.alias": (
+        "EXISTS (SELECT 1 FROM ir_model m WHERE m.id = t.alias_parent_model_id "
+        "AND m.model = 'maintenance.team')"
+    ),
+    # Wire transfer for each company, switched off.
+    "payment.provider": "t.state = 'disabled'",
+    # The hours of a schedule that an app brings.
+    "resource.calendar.attendance": (
+        "EXISTS (SELECT 1 FROM ir_model_data cd JOIN ir_module_module cm ON cm.name = cd.module "
+        "WHERE cd.model = 'resource.calendar' AND cd.res_id = t.calendar_id)"
+    ),
+    # An app's page in the menu of each website, as the app has it in the menu they are made from.
+    "website.menu": (
+        "EXISTS (SELECT 1 FROM website_menu o JOIN ir_model_data cd ON cd.res_id = o.id "
+        "AND cd.model = 'website.menu' JOIN ir_module_module cm ON cm.name = cd.module "
+        "WHERE o.url = t.url)"
+    ),
+    # The customer's own screen as it was, switched off, beside the adjusted one (screens/views.py).
+    "ir.ui.view": "NOT t.active AND t.name LIKE '%(before the upgrade)'",
+    # Point of Sale 17.0 gives each company with accounts that has no shop, or no bar, one with
+    # its own journal, payment methods and a floor with one table. Nothing was sold in them.
+    "pos.config": "NOT EXISTS (SELECT 1 FROM pos_session s WHERE s.config_id = t.id)",
+    "pos.payment.method": (
+        "NOT EXISTS (SELECT 1 FROM pos_payment p WHERE p.payment_method_id = t.id)"
+    ),
+    "account.journal": "NOT EXISTS (SELECT 1 FROM account_move m WHERE m.journal_id = t.id)",
+    "account.payment.method.line": (
+        "NOT EXISTS (SELECT 1 FROM account_payment p WHERE p.payment_method_line_id = t.id)"
+    ),
+    "restaurant.floor": "EXISTS (SELECT 1 FROM res_company c WHERE c.name = t.name)",
+    "restaurant.table": (
+        "EXISTS (SELECT 1 FROM restaurant_floor f JOIN res_company c ON c.name = f.name "
+        "WHERE f.id = t.floor_id)"
     ),
     # The administrator joins a channel that a module made.
     "discuss.channel.member": (
@@ -89,6 +134,10 @@ HOP_MAKES = {
 PARENTS = {
     "resource.calendar.attendance": ("resource.calendar", "calendar_id"),
     "ir.actions.server.history": ("ir.actions.server", "action_id"),
+    # 19.0 has no route "Dropship Subcontractor on Order" any more.
+    "stock.rule": ("stock.route", "route_id"),
+    # 17.0 has no event templates "Sell Online" and "Conference" any more.
+    "event.type.mail": ("event.type", "event_type_id"),
 }
 
 # Lines Odoo makes itself with a record of a module: the versions of the code of a

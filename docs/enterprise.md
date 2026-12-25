@@ -1,0 +1,108 @@
+# Enterprise in, Community out
+
+Decided 2026-12-23: a backup may be Odoo Enterprise (16 to 19), the result is always Odoo
+Community 19. No Enterprise code is used at any point, so none is needed: every table is in the
+backup, and Community's own code can take away what it does not know.
+
+## The steps
+
+| Step | On | What |
+|---|---|---|
+| Enterprise to Community | the backup's version | Enterprise's modules off, what only they had set aside |
+| Odoo 17 to 18, ... | each version | OpenUpgrade, as for any Community backup. None when the backup is on 19 |
+| Community to open apps | 19.0 | The open apps installed, the data put in, the rest exported |
+
+They are steps like the hops: a snapshot before each, a retry, a fix the AI proposes.
+
+**What is Enterprise** the database says itself: `ir_module_module` with license `OEEL-1` and Odoo
+as author, and a module by Odoo under LGPL-3 that Odoo Community's own repository does not have for that
+version (`data/odoo-<series>.json`; `backup_dump.enterprise`). A vendor's module is an app like any other; when it depends on
+an Enterprise module it needs code that does not, or is left out.
+
+## Taking Enterprise off
+
+`community/strip.sql`, one transaction, in this order because each step needs the one before:
+
+1. **Who owns what.** A model or field goes when an Enterprise module has its xml id and no module
+   that stays has one. Custom fields (Studio, `x_`) stay, except those that point to something that
+   goes.
+2. **Selection values** only Enterprise knows, on Community's own records: the value is noted and
+   the record gets none, or the first value where one is required.
+3. **Views** of Enterprise, on Enterprise's views, of its models, and of its kinds (gantt, map, ...).
+   The customer's own among them are kept for the export, and so is a view of any module that
+   somebody edited by hand (`arch_updated`): the update of the modules writes over it.
+4. **Chatter, files, ratings** on records that go get the model name `oom:<old>`, so deleting the
+   model leaves them alone. Field changes, activities, email aliases, mail templates with the
+   list of their files, and who had which of Enterprise's rights are set aside whole.
+5. **Tables** move to the schema `oom_enterprise` as `e_<table>`; columns on Community's tables are
+   copied there and dropped. No foreign key crosses.
+6. **Odoo's own books**: models, fields, constraints, xml ids, the module's state.
+
+Then `community/strip_records.py`, in `odoo shell`: menus, actions, rights, templates and crons of
+those modules, through Odoo's own `unlink`. A record of any other kind stays and is the customer's.
+
+## Putting it in the open apps
+
+`data/enterprise.json` says per Enterprise module which open app takes over: `replaced`, `partly`,
+`lost` (exported only) or `not_needed`. `community/repos.json` pins every repository and Python
+package. Only the modules needed are put on the addons path. Each script in `community/loads/` reads
+the rows set aside (`kept.py`) and makes the open app's records, with their dates, numbers, chatter
+and files. Running one twice changes nothing. What each script uses of the open apps, their models,
+fields and methods, is in `community/needs.json`. That is looked at first (`plan.load_script`): when
+the pinned commit has not got all of it the step stops with `open_app_does_not_fit` in the log,
+before the script writes anything: pin a commit that has them.
+
+A record of an Enterprise model may have another id in the open app. Each script writes down where
+its records went (`kept.moved`), and a script that links to one asks for the new place
+(`kept.now`), so the order of `plan.LOADS` counts: tickets before work orders and signed documents,
+all of them before the files that are about them. Up to 17.0 a value per company is a row of
+`ir_property`; `kept.properties` reads those as the columns 18.0 made of them.
+
+**Every module is updated**, also for a backup that is on 19 already, where a Community backup is
+not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
+as the place of a menu, and only an update puts those back. Updating only some modules could not be
+shown to be enough: which records Enterprise touches is in code we do not have. Measured on the
+stand-ins, whose helpdesk moves Project's menu under its own: without the update the menu ends
+without a parent, with it the menu is back in its place (`tests/integration/test_docker_enterprise.py`).
+
+## What stays behind
+
+`community/settle.py` writes one zip, a separate download: a CSV per table with the names of what a
+row points to, the files, the messages with their field changes, the ratings, and the views that are
+not as they were. A file that Documents shows stays, also when the record it was attached to does
+not come along: it becomes the file's own content. Then the schema is dropped: nothing of this is in
+the result.
+
+**Files** are all of them: of a record, of a field (`files/<model>/<id>/<field>/`), of a column, and
+those Odoo kept in the database. `files.csv` lists each attachment with its record, field and path,
+and a link with its address. Only what is in the zip is deleted; a file that is neither there nor in
+the new Odoo stops the step. What is only counted is in `report.community.notes`
+([API.md](../API.md)).
+
+**Views.** One of the customer's own that no longer fits keeps the parts that do, or is switched off.
+One of Odoo's that somebody edited in the view editor:
+
+| The backup is on | What becomes of the edit |
+|---|---|
+| 19 | Written back after the update. A part that points to Enterprise goes, and the view is reported |
+| 16 to 18 | Not kept: the new version has another view. The edited text is in the zip, and the view is reported |
+
+A Community backup of 16 to 18 loses such an edit on its hops too; it is reported and in the zip the
+same way (`editedviews.py`, [spike](spikes/edited_views.md)). An edit that did not go through Odoo's own `write` (a module or SQL that wrote the text as
+the system user) is not marked in the database and is not found.
+
+## Checked
+
+The quality checks run as always; the trial balance and open items must be equal to the cent.
+Messages and files on a model that only one side has are not counted in checks 1 and 5: what came
+along is in `report.community.tables`.
+
+`python scripts/try_enterprise.py 19.0` runs it on stand-in modules
+(`tests/fixtures/enterprise_stub`): Helpdesk only, or with `--all --open-apps` every app that has a
+load script, in one database with links between them. `check_all.py` there looks at the result record
+by record (`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
+Enterprise 19.0 demo with 151 of its modules was measured before this was built, with a simpler
+script ([spike](spikes/enterprise_to_community.md)). Not measured yet: these steps on a real
+Enterprise database.
+
+Written by Rutger's AI agent (Pantalytics), not reviewed by a human.

@@ -3,7 +3,7 @@
 Moves an Odoo database to a newer Odoo version, from the backup zip Odoo itself makes.
 You drop the zip; it checks what can come along, asks for the new code of apps that are not Odoo's, upgrades one version at a time with OCA OpenUpgrade, and hands back a zip for the new version with a report that compares old and new.
 When a step fails, an AI proposes a fix; it runs only after you say yes.
-The database keeps its edition. This first version upgrades Community 16, 17 and 18 to 19.
+The result is always Odoo Community 19. The backup can be Community 16 to 19 (one on 19 already is loaded, checked and packed again, its apps with the code you give), or Enterprise 16 to 19: open apps take over what they can of the Enterprise apps, and the rest of their data comes as a separate download ([docs/enterprise.md](docs/enterprise.md)).
 It runs on a throwaway server per job. Licence: AGPL-3.0.
 Sign-in is any OpenID Connect provider (`OOM_OIDC_*`, see [API.md](API.md)) or one shared password (`OOM_PASSWORD`); without either it serves localhost only.
 
@@ -32,4 +32,4 @@ With none of them set, `serve` says on start-up that uploads come in as multipar
 
 ## What it does with your backup
 
-The backup is treated as untrusted. Its `dump.sql` is checked on its way into PostgreSQL (a psql command in it, or a COPY that is not pg_dump's, stops the restore with `dump_meta_command` or `dump_bad_copy`), it loads as the database's owner and never as a superuser, and every job container runs without Linux capabilities it does not need, on a network with no way out, optionally under gVisor (`OOM_JOB_RUNTIME=runsc`, see [docs/deploy.md](docs/deploy.md)). Crons and mail servers are switched off from the restore on, so nothing in the database runs or sends during the upgrade. A test run hands them back off; a production run switches back on exactly what was on. The job's report says which (`report.schedules`, [API.md](API.md)).
+The backup is treated as untrusted. Its `dump.sql` is checked on its way into PostgreSQL (a psql command in it, or a COPY that is not pg_dump's, stops the restore with `dump_meta_command` or `dump_bad_copy`), it loads as the database's owner and never as a superuser, and every job container runs without Linux capabilities it does not need, on a network with no way out, optionally under gVisor (`OOM_JOB_RUNTIME=runsc`, see [docs/deploy.md](docs/deploy.md)). Crons and mail servers are switched off from the restore on, so nothing in the database runs or sends during the upgrade. The result comes twice, and the person chooses: a test copy, on which mail, scheduled actions, payments and webhooks are off and Odoo shows its banner, or the database to go live with, as it was in the backup. The report says what starts again in the second (`report.result`, [API.md](API.md)).

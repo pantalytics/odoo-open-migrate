@@ -1,11 +1,15 @@
+import errno
 import io
 import subprocess
+import sys
 import tarfile
 import zipfile
 
 import pytest
 
 from odoo_open_migrate.runner import RunError, streams
+
+ZIP = "oom_left_behind.zip"
 
 
 def test_filestore_round_trip(tmp_path):
@@ -89,8 +93,77 @@ def test_a_broken_stream_is_named_and_the_process_killed(tmp_path):
     assert proc.poll() is not None
 
 
+def test_a_full_disk_is_named(tmp_path):
+    proc = subprocess.Popen(["sleep", "30"])
+    with pytest.raises(RunError) as err, streams.bounded(proc, 60, "pack_failed", "dump.sql"):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    assert err.value.reason == "no_disk"
+
+
 def test_pipe_in_reports_the_command_that_failed(tmp_path):
     log = tmp_path / "x.log"
     with log.open("w") as fh, pytest.raises(RunError) as err:
         streams.pipe_in(["sh", "-c", "echo nope; exit 3"], io.BytesIO(b""), fh, log, "x", 30)
     assert err.value.reason == "x" and "nope" in err.value.detail
+
+
+def _member(name, kind=tarfile.REGTYPE, body=b"", link=""):
+    info = tarfile.TarInfo(name)
+    info.type, info.size, info.linkname = kind, len(body), link
+    return info, body
+
+
+def _out(tmp_path, *members, limit=100, code=0):
+    """`one_file_out` on a stand-in for `docker cp <db>:<path> -` that answers `members`."""
+    with tarfile.open(tmp_path / "said.tar", "w") as tar:
+        for info, body in members:
+            tar.addfile(info, io.BytesIO(body))
+    said = "import shutil, sys; shutil.copyfileobj(open(sys.argv[1], 'rb'), sys.stdout.buffer); "
+    said += f"sys.stdout.flush(); sys.exit({code})"
+    cmd = [sys.executable, "-c", said, str(tmp_path / "said.tar")]
+    dest = tmp_path / "left_behind.zip"
+    streams.one_file_out(cmd, ZIP, dest, limit, 30, "left_behind_refused")
+    return dest
+
+
+def test_one_file_comes_out_as_a_file(tmp_path):
+    assert _out(tmp_path, _member(ZIP, body=b"PK")).read_bytes() == b"PK"
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        [_member(ZIP, tarfile.SYMTYPE, link="/etc/passwd")],
+        [_member(ZIP, tarfile.LNKTYPE, link="/etc/passwd")],
+        [_member(ZIP, tarfile.DIRTYPE)],
+        [_member(ZIP, tarfile.FIFOTYPE)],
+        [_member(ZIP, body=b"PK"), _member(ZIP, body=b"PK")],
+        [_member(ZIP, body=b"PK"), _member("more", body=b"x")],
+        [_member("../" + ZIP, body=b"PK")],
+        [_member(ZIP, body=b"x" * 101)],
+    ],
+    ids=["symlink", "hard link", "folder", "pipe", "twice", "extra member", "name", "too large"],
+)
+def test_anything_but_one_regular_file_is_refused(tmp_path, members):
+    with pytest.raises(RunError) as err:
+        _out(tmp_path, *members)
+    assert err.value.reason == "left_behind_refused"
+    assert [p.name for p in tmp_path.iterdir()] == ["said.tar"]  # nothing written, no .tmp
+
+
+def test_a_link_that_waits_where_the_copy_goes_is_not_followed(tmp_path):
+    victim = tmp_path / "victim"
+    victim.write_text("mine")
+    (tmp_path / "left_behind.zip.tmp").symlink_to(victim)
+    (tmp_path / "left_behind.zip").symlink_to(victim)
+    dest = _out(tmp_path, _member(ZIP, body=b"PK"))
+    assert victim.read_text() == "mine"
+    assert not dest.is_symlink() and dest.read_bytes() == b"PK"
+
+
+def test_a_copy_that_fails_can_be_tried_again(tmp_path):
+    for members, code in (([], 1), ([], 0), ([_member(ZIP, body=b"PK")], 1)):
+        with pytest.raises(RunError) as err:
+            _out(tmp_path, *members, code=code)
+        assert err.value.reason == "docker_failed"
+        assert not (tmp_path / "left_behind.zip").exists()

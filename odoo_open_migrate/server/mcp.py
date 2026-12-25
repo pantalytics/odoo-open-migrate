@@ -19,7 +19,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from .. import __version__
-from ..job import NoJob
+from ..fixeffect import shown
+from ..job import FULL, NO_ROOM, NoJob
 from ..pipeline import MAX_BACKUP_BYTES, Pipeline, PipelineError
 from . import fetch as fetch_mod
 from . import gate
@@ -55,6 +56,10 @@ def _guard(fn):
             raise ToolError(f"{exc.reason}: {exc.detail}") from None
         except NoJob as exc:
             raise ToolError(f"no_job: there is no job {exc.args[0]}") from None
+        except OSError as exc:
+            if exc.errno not in FULL:
+                raise
+            raise ToolError(f"{NO_ROOM.reason}: {NO_ROOM.detail}") from None
 
     return call
 
@@ -83,14 +88,17 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
             "Upgrade an Odoo backup zip one major version at a time. A job goes: "
             "migrate_upload_link (the backup is on the person's own computer: they send it "
             "themselves) or migrate_upload (it is at a public link), migrate_set_target, "
-            "migrate_add_code for each app that needs code, migrate_start. migrate_status "
+            "migrate_add_code (GitHub, or leave it out) or migrate_code_link (a zip) for each app "
+            "that needs code, migrate_start. migrate_status "
             "shows where a job stands. After upload the backup is checked in the background "
             "(status says checking: true); while it is, migrate_start answers checking. "
             "On needs_fix: migrate_read_log and migrate_query show why, migrate_propose_fix "
-            "offers a fix and migrate_approve_fix runs it once the person says yes. "
-            "migrate_retry runs a failed job again when its status says retryable. "
-            "On done: migrate_handover gives "
-            "the program that builds a new server a link to the upgraded zip."
+            "offers a fix and migrate_approve_fix runs it once the person says yes; "
+            "migrate_retry runs the same step again without a fix, when the cause has passed. "
+            "On failed with retryable true: migrate_retry. On done: migrate_handover gives "
+            "the program that builds a new server a link to the upgraded zip, as a test copy or "
+            "to go live with. On needs_review the zips are there too, but a quality check "
+            "failed: show the person `problems` before anything else."
         ),
     )
 
@@ -146,7 +154,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @server.tool(title="See where an upgrade job stands", annotations=READ)
     @_guard
     def migrate_status(job: str) -> dict:
-        """Where a job stands: state, hop, step, apps, error, the open fix proposal."""
+        """Where a job stands: state, hop, step, apps, error, the open fix proposal, and
+        `problems`: the quality checks that failed (state needs_review)."""
         return pipeline.view(mine(job))
 
     @server.tool(title="Pick the target Odoo version", annotations=ADD)
@@ -159,8 +168,33 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @server.tool(title="Point an app to its new code", annotations=ADD)
     @_guard
     def migrate_add_code(job: str, module: str, github: str = "", leave_out: bool = False) -> dict:
-        """Point an app to its target-version code (GitHub URL, repo@branch) or leave it out."""
+        """Point an app to its target-version code (GitHub URL, repo@branch) or leave it out.
+
+        leave_out uninstalls the app and deletes its data, and that of every app that needs it:
+        only after the person said so."""
         pipeline.add_code(mine(job), module, github=github or None, leave_out=leave_out)
+        return pipeline.view(job)
+
+    @server.tool(title="Make an upload link for an app's code", annotations=ADD)
+    @_guard
+    def migrate_code_link(job: str, module: str) -> dict:
+        """A link for a zip with an app's target-version code, on the person's own computer. The
+        person sends it themselves: the result has `curl` for that, and `afterwards`.
+
+        `upload_url` takes one PUT, started within 15 minutes. It is a secret. For code on
+        GitHub: migrate_add_code.
+        """
+        return links.code_link(_owner(), job, module)
+
+    @server.tool(title="Reuse the answers of an earlier upgrade", annotations=ADD)
+    @_guard
+    def migrate_reuse(job: str, from_job: str) -> dict:
+        """Answer a new backup of the same Odoo as a finished job was: its target, the apps left
+        out, the code given and the approved fixes. An app that is new in the backup is asked.
+
+        For the last run with today's data, after a test run (`from_job`) that went well.
+        """
+        pipeline.reuse(mine(job), mine(from_job), door="mcp", sub=_owner())
         return pipeline.view(job)
 
     @server.tool(title="Start the upgrade", annotations=ADD)
@@ -178,7 +212,8 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @server.tool(title="Retry a failed upgrade", annotations=ADD)
     @_guard
     def migrate_retry(job: str) -> dict:
-        """Try a failed job again when its failure is retryable (status says retryable)."""
+        """Try a job again (status says retryable): a failed one whose failure can pass, or
+        one on needs_fix, which runs its step again from the snapshot without a new fix."""
         pipeline.retry(mine(job))
         return pipeline.view(job)
 
@@ -206,10 +241,11 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
         when: pre | post. kind: sql (body is SQL), uninstall (body is a module),
         rename (body is "old new"), skip (body is one of our own steps, named
         "own step <name>" in the log, to leave it out for this job).
-        why: one sentence for the person.
+        why: one sentence for the person. The answer's `effect` says what the fix does to the
+        data and `runs` is the exact text that runs: show both before you ask for a yes.
         """
         fix = pipeline.propose_fix(mine(job), when=when, kind=kind, body=body, why=why)
-        return fix.__dict__
+        return shown(fix)
 
     @server.tool(title="Approve and run a proposed fix", annotations=DESTRUCTIVE)
     @_guard
@@ -220,13 +256,19 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
 
     @server.tool(title="Get the upgraded backup for the new server", annotations=READ)
     @_guard
-    def migrate_handover(job: str) -> dict:
-        """A link to a done job's upgraded zip, for the program that fills a new Odoo server.
+    def migrate_handover(job: str, mode: str = "") -> dict:
+        """A link to a finished job's upgraded zip, for the program that fills a new Odoo server.
 
+        mode, always given: `test`, a test copy (mail, scheduled actions, payments and webhooks
+        are off, with a banner on every page), or `live`, to go live with: as it was at the
+        customer, and it starts sending. `starts` counts what will. Ask the person which one;
+        never choose live for them.
         `url` works for 2 hours, more than once, without signing in. It is a secret: whoever
-        has it can download the whole database. Pass it to that program only.
+        has it can download the whole database. Pass it to that program only. For an
+        Enterprise backup `left_behind.url` is the zip with what is not in the result: give
+        that one to the person.
         """
-        return links.handover(_owner(), job)
+        return links.handover(_owner(), job, mode)
 
     @server.tool(title="Delete an upgrade job", annotations=DESTRUCTIVE)
     @_guard
@@ -239,7 +281,9 @@ def create_mcp(pipeline: Pipeline, links: Links | None = None, *, protected: boo
     @_guard
     def migrate_report(job: str) -> dict:
         """{job, state, error, report}: per hop its outcome and time, the quality checks
-        once done, which tool calls changed the job and who approved which fix."""
+        once done, which tool calls changed the job and who approved which fix. For an
+        Enterprise backup `report.community`: which open app takes over what, and what stayed
+        behind."""
         return pipeline.report(mine(job))
 
     app = server.streamable_http_app(

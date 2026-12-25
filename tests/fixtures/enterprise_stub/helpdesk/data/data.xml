@@ -1,0 +1,18 @@
+<odoo>
+  <record id="group_manager" model="res.groups"><field name="name">Helpdesk Manager</field></record>
+  <record id="group_helpdesk_user" model="res.groups"><field name="name">Helpdesk User</field></record>
+  <record id="group_helpdesk_manager" model="res.groups"><field name="name">Helpdesk Administrator</field>
+    <field name="implied_ids" eval="[(4, ref('group_helpdesk_user'))]"/></record>
+  <record id="stage_new" model="helpdesk.stage"><field name="name">New</field><field name="sequence">1</field></record>
+  <record id="stage_done" model="helpdesk.stage"><field name="name">Solved</field><field name="fold" eval="True"/></record>
+  <record id="team_1" model="helpdesk.team"><field name="name">Customer Care</field></record>
+  <record id="tag_partner" model="res.partner.category"><field name="name">Has support</field></record>
+  <record id="rule_ticket" model="ir.rule"><field name="name">r</field><field name="model_id" ref="model_helpdesk_ticket"/>
+    <field name="domain_force">[(1, '=', 1)]</field></record>
+  <record id="template" model="mail.template"><field name="name">Received</field>
+    <field name="model_id" ref="model_helpdesk_ticket"/><field name="subject">Got it</field></record>
+  <record id="cron" model="ir.cron"><field name="name">Close</field><field name="model_id" ref="model_helpdesk_ticket"/>
+    <field name="code">model.search([])</field><field name="interval_type">days</field></record>
+  <record id="method_bank_file" model="account.payment.method"><field name="name">Bank File</field>
+    <field name="code">x_bank_file</field><field name="payment_type">outbound</field></record>
+</odoo>

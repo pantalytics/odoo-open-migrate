@@ -4,7 +4,7 @@
  "page": "https://oca.github.io/OpenUpgrade/coverage_analysis/modules190-200.html",
  "branch": "20.0",
  "commit": "49d1749bdcc777f04601ef2dd3727ee788c41d24",
- "fetched": "2026-12-22",
+ "fetched": "2026-12-23",
  "modules": {
   "account": {
    "status": "",
@@ -2835,5 +2835,6 @@
    "note": "No DB layout changes."
   }
  },
- "renamed": {}
+ "renamed": {},
+ "moved": {}
 }

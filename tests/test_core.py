@@ -8,13 +8,13 @@ from odoo_open_migrate.recipe import BadFix, Fix, Recipe
 def test_plan_is_one_version_at_a_time():
     assert hops.plan(17, 19) == [("17.0", "18.0"), ("18.0", "19.0")]
     assert hops.plan(16, 17) == [("16.0", "17.0")]
+    assert hops.plan(19, 19) == []  # on the target already: no version hop
 
 
 @pytest.mark.parametrize(
     ("source", "target", "reason"),
     [
         (15, 19, "too_old"),
-        (19, 19, "same_version"),
         (18, 17, "too_new"),
         (18, 20, "target_unsupported"),
     ],
@@ -28,7 +28,8 @@ def test_plan_refuses(source, target, reason):
 def test_targets_newest_first():
     assert hops.targets(16) == [19, 18, 17]
     assert hops.targets(18) == [19]
-    assert hops.targets(19) == []
+    assert hops.targets(19) == [19]  # on the newest already: checked and packed again
+    assert hops.targets(20) == []
     assert hops.targets(15) == []
 
 

@@ -76,7 +76,7 @@ def test_the_whole_flow_over_http(client):
 
     r = client.get(f"/api/jobs/{jid}/result")
     assert r.status_code == 200
-    assert 'filename="acme-odoo19.zip"' in r.headers["content-disposition"]
+    assert 'filename="acme-odoo19-test.zip"' in r.headers["content-disposition"]
     with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
         assert json.loads(zf.read("manifest.json"))["version"] == "19.0"
 
@@ -116,6 +116,7 @@ def test_mcp_lists_the_tools(pipeline):
         "migrate_status",
         "migrate_set_target",
         "migrate_add_code",
+        "migrate_code_link",
         "migrate_start",
         "migrate_read_log",
         "migrate_query",
@@ -123,6 +124,7 @@ def test_mcp_lists_the_tools(pipeline):
         "migrate_approve_fix",
         "migrate_report",
         "migrate_retry",
+        "migrate_reuse",
         "migrate_delete",
     }
 
@@ -178,7 +180,7 @@ def test_a_person_has_at_most_three_open_jobs(client, pipeline):
     r = client.post("/api/jobs", files=files)
     assert (r.status_code, r.json()["reason"]) == (409, "too_many_jobs")
     assert "Remove one" in r.json()["detail"]
-    assert len(list(pipeline.store.root.iterdir())) == 3
+    assert len([p for p in pipeline.store.root.iterdir() if p.is_dir()]) == 3
     job = pipeline.store.get(ids[0])
     job.state = "failed"  # a failed or done job does not count
     pipeline.store.save(job)

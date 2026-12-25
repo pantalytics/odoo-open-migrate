@@ -1,0 +1,989 @@
+{
+  "about": "Every Odoo Enterprise module (licence OEEL-1) and what takes over on Community 19.0: see community/coverage.py. Everything under install was installed together on one Community 19.0 database on this date. Names from an Odoo 19.0 Enterprise module list; older names by pattern.",
+  "looked_at": {
+    "date": "2026-12-23",
+    "series": "19.0",
+    "commits": {
+      "https://github.com/OCA/account-budgeting": "1b8dc8ca65eb",
+      "https://github.com/OCA/account-financial-reporting": "d3a9a99cb8d4",
+      "https://github.com/OCA/account-financial-tools": "82487e508823",
+      "https://github.com/OCA/account-payment": "12a3d1dbb0ce",
+      "https://github.com/OCA/account-reconcile": "3878aff3c54b",
+      "https://github.com/OCA/bank-payment-alternative": "add93d00240d",
+      "https://github.com/OCA/bank-statement-import": "07eb94658742",
+      "https://github.com/OCA/calendar": "ce7e151a5494",
+      "https://github.com/OCA/commission": "802e7b24d625",
+      "https://github.com/OCA/connector-telephony": "d2d8f2577118",
+      "https://github.com/OCA/contract": "9f1711c280ed",
+      "https://github.com/OCA/credit-control": "c78edd997bd1",
+      "https://github.com/OCA/currency": "ec7e09510afd",
+      "https://github.com/OCA/dms": "d693679ebb52",
+      "https://github.com/OCA/field-service": "a24a071f83b1",
+      "https://github.com/OCA/helpdesk": "89f79b5a0f78",
+      "https://github.com/OCA/intrastat-extrastat": "caaf18f7b746",
+      "https://github.com/OCA/knowledge": "ac36841cddcd",
+      "https://github.com/OCA/l10n-belgium": "e0accca7b025",
+      "https://github.com/OCA/l10n-france": "5647885a7cd9",
+      "https://github.com/OCA/l10n-italy": "4a80cd54b51c",
+      "https://github.com/OCA/l10n-netherlands": "2eee81357161",
+      "https://github.com/OCA/l10n-spain": "f5b154da6d61",
+      "https://github.com/OCA/mail": "8c70f81bcf12",
+      "https://github.com/OCA/manufacture": "6d35f7413467",
+      "https://github.com/OCA/mis-builder": "ed6414a11555",
+      "https://github.com/OCA/multi-company": "7b80d850c5b7",
+      "https://github.com/OCA/project": "952aef703415",
+      "https://github.com/OCA/reporting-engine": "8f62a3d52835",
+      "https://github.com/OCA/server-ux": "c3fa728084c6",
+      "https://github.com/OCA/sign": "b09fe97f4009",
+      "https://github.com/OCA/spreadsheet": "e9206c945d05",
+      "https://github.com/OCA/stock-logistics-warehouse": "5a0ab87dd167",
+      "https://github.com/OCA/timesheet": "24ded29877fa",
+      "https://github.com/OCA/web": "c8be5df706f9",
+      "https://github.com/pantalytics/odoo-open-accounting": "1f7674f1e541",
+      "https://github.com/pantalytics/odoo-open-dashboards": "42be88bfbe7d",
+      "https://github.com/pantalytics/odoo-open-documents": "a60d2f4eb9af",
+      "https://github.com/pantalytics/odoo-open-field-service": "049790a40927",
+      "https://github.com/pantalytics/odoo-open-helpdesk": "42a16b409853",
+      "https://github.com/pantalytics/odoo-open-sign": "2df303a7b5a6"
+    }
+  },
+  "apps": {
+    "accounting": {
+      "app": "Accounting",
+      "verdict": "replaced",
+      "install": [
+        "pan_accounting"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/account-reconcile",
+        "https://github.com/OCA/bank-statement-import",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/account-financial-tools",
+        "https://github.com/OCA/credit-control",
+        "https://github.com/OCA/bank-payment-alternative",
+        "https://github.com/OCA/account-budgeting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-payment"
+      ],
+      "note": "Open Accounting takes over the reports, bank reconciliation, assets, budgets, payment files and reminders. Odoo's own invoices and entries stay where they are."
+    },
+    "bank_sync": {
+      "app": "Bank synchronization",
+      "verdict": "partly",
+      "install": [
+        "account_statement_import_online"
+      ],
+      "repos": ["https://github.com/OCA/bank-statement-import", "https://github.com/OCA/account-reconcile"],
+      "note": "Imported bank transactions stay. The connection to your bank has to be made again with an open provider, or you import the bank's files."
+    },
+    "direct_debit": {
+      "app": "SEPA direct debit",
+      "verdict": "partly",
+      "install": [
+        "account_payment_sepa_direct_debit"
+      ],
+      "repos": ["https://github.com/OCA/bank-payment-alternative", "https://github.com/OCA/account-payment"],
+      "note": "Direct debit files can be made again. Enter the mandates of your customers again from the export."
+    },
+    "intrastat": {
+      "app": "Intrastat",
+      "verdict": "partly",
+      "install": [
+        "intrastat_product"
+      ],
+      "repos": ["https://github.com/OCA/intrastat-extrastat", "https://github.com/OCA/reporting-engine"],
+      "note": "Open modules prepare the declaration. The codes have to be set on products again, and not every country has its own file format."
+    },
+    "currency_rates": {
+      "app": "Automatic currency rates",
+      "verdict": "replaced",
+      "install": [
+        "currency_rate_update"
+      ],
+      "repos": [
+        "https://github.com/OCA/currency"
+      ],
+      "note": "Existing rates stay. Choose the source of the rates again, for example the European Central Bank."
+    },
+    "invoice_scan": {
+      "app": "Invoice and document scanning",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Reading invoices, receipts and CVs with Odoo's scanning service stops. The documents and what was read from them stay."
+    },
+    "loans": {
+      "app": "Loans",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "The entries stay in your books. The loan schedules are in the export only."
+    },
+    "analytic_transfer": {
+      "app": "Automatic transfers and fiscal categories",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Entries already made stay. The rules are in the export only."
+    },
+    "tax_service": {
+      "app": "Tax calculation services (AvaTax, Cleartax)",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Taxes on existing orders and invoices stay. New ones use Odoo's own tax rules."
+    },
+    "three_way": {
+      "app": "Three-way matching of bills",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Bills, orders and receipts stay. The advice on each bill whether to pay it is gone."
+    },
+    "unspsc": {
+      "app": "UNSPSC product codes",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "The codes on products are in the export only."
+    },
+    "inter_company_invoices": {
+      "app": "Invoices between companies",
+      "verdict": "replaced",
+      "install": [
+        "account_invoice_inter_company"
+      ],
+      "repos": [
+        "https://github.com/OCA/multi-company"
+      ],
+      "note": "The open module makes the matching invoice in the other company. Turn it on again per company."
+    },
+    "inter_company_orders": {
+      "app": "Orders between companies",
+      "verdict": "replaced",
+      "install": [
+        "purchase_sale_inter_company"
+      ],
+      "repos": [
+        "https://github.com/OCA/multi-company"
+      ],
+      "note": "The open module makes the matching sales order in the other company. Turn it on again per company."
+    },
+    "nl_reports": {
+      "app": "Dutch tax reports",
+      "verdict": "partly",
+      "install": [
+        "pan_l10n_nl_books"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/l10n-netherlands",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/server-ux"
+      ],
+      "note": "The VAT return and the audit file (XAF) are there. Sending to the tax office from Odoo and the ICP return have to be checked for your company."
+    },
+    "es_reports": {
+      "app": "Spanish tax reports",
+      "verdict": "partly",
+      "install": [
+        "l10n_es_aeat_mod303",
+        "l10n_es_aeat_mod347",
+        "l10n_es_aeat_mod349",
+        "l10n_es_aeat_mod390"
+      ],
+      "repos": [
+        "https://github.com/OCA/l10n-spain",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/server-ux"
+      ],
+      "note": "The Spanish OCA community's forms 303, 347, 349 and 390 take over. Returns already filed are in the export only."
+    },
+    "fr_reports": {
+      "app": "French reports",
+      "verdict": "partly",
+      "install": [
+        "l10n_fr_mis_reports"
+      ],
+      "repos": [
+        "https://github.com/OCA/l10n-france",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/server-ux"
+      ],
+      "note": "The balance sheet and profit and loss are there. The VAT return and sending it are not."
+    },
+    "be_reports": {
+      "app": "Belgian reports",
+      "verdict": "partly",
+      "install": [
+        "l10n_be_mis_reports"
+      ],
+      "repos": [
+        "https://github.com/OCA/l10n-belgium",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/server-ux"
+      ],
+      "note": "The balance sheet and profit and loss are there. The VAT return, listings and Intervat files are not."
+    },
+    "it_reports": {
+      "app": "Italian tax reports",
+      "verdict": "partly",
+      "install": ["l10n_it_vat_registries", "l10n_it_account_vat_period_end_settlement"],
+      "repos": [
+        "https://github.com/OCA/l10n-italy",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-financial-tools"
+      ],
+      "note": "VAT registers and the periodic VAT settlement are there. Other Italian reports are not."
+    },
+    "country_reports": {
+      "app": "Country tax reports and audit files",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Your entries and tax codes stay, so the figures can be read from the general reports. The official return or audit file of your country has no tested open replacement for Odoo 19."
+    },
+    "country_bank_files": {
+      "app": "Country bank and payment files",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "The file formats of your country's banks are not covered. Payments and statements already made stay."
+    },
+    "country_edi": {
+      "app": "Country electronic invoicing",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Invoices and their files stay. Sending new ones to the tax authority stops, so arrange another way before you switch."
+    },
+    "check_printing": {
+      "app": "Check printing layouts",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Payments stay. The check layouts of your country are not available."
+    },
+    "payroll": {
+      "app": "Payroll",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Payslips are in the export only. There is no open payroll with tested legal rules for Odoo 19, so use a payroll service. Employees, contracts and time off stay."
+    },
+    "salary_configurator": {
+      "app": "Salary configurator",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Signed offers are in the export only. Employees and their contracts stay."
+    },
+    "appraisals": {
+      "app": "Appraisals",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Appraisals and goals are in the export only. There is no open replacement for Odoo 19 yet."
+    },
+    "referrals": {
+      "app": "Employee referrals",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Applicants stay in Recruitment. Referral points and rewards are in the export only."
+    },
+    "job_boards": {
+      "app": "Job boards",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Jobs and applicants stay. Posting to job boards from Odoo stops."
+    },
+    "helpdesk": {
+      "app": "Helpdesk",
+      "verdict": "replaced",
+      "install": [
+        "pan_helpdesk"
+      ],
+      "repos": ["https://github.com/pantalytics/odoo-open-helpdesk", "https://github.com/OCA/helpdesk"],
+      "note": "Open Helpdesk takes over, with your tickets, teams, stages and messages."
+    },
+    "helpdesk_sale": {
+      "app": "Helpdesk with sales orders",
+      "verdict": "replaced",
+      "install": ["pan_helpdesk", "helpdesk_mgmt_sale"],
+      "repos": ["https://github.com/pantalytics/odoo-open-helpdesk", "https://github.com/OCA/helpdesk"],
+      "note": "The sales order stays on the ticket. Refunds, returns and coupons from a ticket are made in their own app."
+    },
+    "helpdesk_timesheet": {
+      "app": "Helpdesk timesheets",
+      "verdict": "replaced",
+      "install": ["pan_helpdesk", "helpdesk_mgmt_timesheet"],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-helpdesk",
+        "https://github.com/OCA/helpdesk",
+        "https://github.com/OCA/timesheet"
+      ],
+      "note": "Hours stay on the ticket they were written on."
+    },
+    "field_service": {
+      "app": "Field Service",
+      "verdict": "replaced",
+      "install": [
+        "pan_field_service",
+        "fieldservice_project"
+      ],
+      "repos": ["https://github.com/pantalytics/odoo-open-field-service", "https://github.com/OCA/field-service"],
+      "note": "Open Field Service takes over, with your jobs and their planning."
+    },
+    "helpdesk_fsm": {
+      "app": "Field Service from tickets",
+      "verdict": "replaced",
+      "install": ["pan_helpdesk", "pan_field_service", "fieldservice_project", "helpdesk_mgmt_fieldservice"],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-helpdesk",
+        "https://github.com/OCA/helpdesk",
+        "https://github.com/pantalytics/odoo-open-field-service",
+        "https://github.com/OCA/field-service"
+      ],
+      "note": "A work order stays on the ticket it was made from."
+    },
+    "worksheets": {
+      "app": "Worksheets",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Filled in worksheets are in the export only."
+    },
+    "sign": {
+      "app": "Sign",
+      "verdict": "replaced",
+      "install": [
+        "pan_sign"
+      ],
+      "repos": ["https://github.com/pantalytics/odoo-open-sign", "https://github.com/OCA/sign"],
+      "note": "Open Sign takes over, with your templates and signed documents."
+    },
+    "sign_services": {
+      "app": "Sign identity services",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Signed documents stay. Signing with itsme or eMsigner is not available."
+    },
+    "documents": {
+      "app": "Documents",
+      "verdict": "replaced",
+      "install": [
+        "pan_documents"
+      ],
+      "repos": ["https://github.com/pantalytics/odoo-open-documents", "https://github.com/OCA/dms"],
+      "note": "Open Documents takes over, with your folders and files."
+    },
+    "knowledge": {
+      "app": "Knowledge",
+      "verdict": "replaced",
+      "install": [
+        "document_page",
+        "document_page_access_group"
+      ],
+      "repos": [
+        "https://github.com/OCA/knowledge"
+      ],
+      "note": "OCA's document pages take over, with your articles. Their manual order does not come along."
+    },
+    "dashboards": {
+      "app": "Dashboards and spreadsheets",
+      "verdict": "partly",
+      "install": [
+        "pan_dashboards"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-dashboards",
+        "https://github.com/OCA/spreadsheet",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/server-ux"
+      ],
+      "note": "Open Dashboards brings editable dashboards and spreadsheets. Dashboards that read a dropped app have to be made again."
+    },
+    "ai": {
+      "app": "AI",
+      "verdict": "partly",
+      "install": [],
+      "repos": [],
+      "note": "Odoo's AI agents and AI fields stop, and what they filled in stays. AI Pro, our own app, can be added from the Pantalytics store afterwards, with your own key."
+    },
+    "subscriptions": {
+      "app": "Subscriptions",
+      "verdict": "replaced",
+      "install": ["contract_sale", "product_contract"],
+      "repos": [
+        "https://github.com/OCA/contract"
+      ],
+      "note": "OCA's Contracts take over, with the next invoice date, prices and end dates. Automatic invoicing stays off until you turn it on. Saved payment cards and the revenue history do not come along."
+    },
+    "rental": {
+      "app": "Rental",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Rental orders stay as ordinary sales orders. Pick-up and return dates and the rental schedule are in the export only."
+    },
+    "commission": {
+      "app": "Sales commissions",
+      "verdict": "partly",
+      "install": [
+        "sale_commission_oca"
+      ],
+      "repos": [
+        "https://github.com/OCA/commission"
+      ],
+      "note": "The open module works with agents and rates. Set up your plans again; old plans and targets are in the export only."
+    },
+    "partner_commission": {
+      "app": "Reseller commissions",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Purchase orders already made stay. The commission plans are in the export only."
+    },
+    "marketplaces": {
+      "app": "Marketplaces (Amazon, Lazada, Shopee, TikTok)",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Orders stay as ordinary sales orders. New orders no longer come in by themselves."
+    },
+    "planning": {
+      "app": "Planning",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Shifts are in the export only. There is no open shift planning for Odoo 19 yet. Tasks and time off stay."
+    },
+    "project": {
+      "app": "Project timeline",
+      "verdict": "partly",
+      "install": [
+        "project_timeline"
+      ],
+      "repos": ["https://github.com/OCA/project", "https://github.com/OCA/web"],
+      "note": "Projects and tasks stay, and a timeline view replaces the Gantt view. Planned start dates are in the export only."
+    },
+    "timesheets": {
+      "app": "Timesheets grid and timer",
+      "verdict": "partly",
+      "install": [
+        "hr_timesheet_time_control"
+      ],
+      "repos": [
+        "https://github.com/OCA/timesheet"
+      ],
+      "note": "All hours stay, and start and stop buttons are there. The weekly grid and approval of hours are not."
+    },
+    "quality": {
+      "app": "Quality",
+      "verdict": "partly",
+      "install": ["quality_control_oca", "quality_control_stock_oca"],
+      "repos": [
+        "https://github.com/OCA/manufacture"
+      ],
+      "note": "OCA's Quality Control covers inspections on products and transfers. Set up the control points again; old checks and alerts are in the export only."
+    },
+    "shop_floor": {
+      "app": "Shop Floor",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Manufacturing and work orders stay. The tablet screen and step by step instructions are in the export only."
+    },
+    "mps": {
+      "app": "Master production schedule",
+      "verdict": "partly",
+      "install": [
+        "mrp_multi_level"
+      ],
+      "repos": ["https://github.com/OCA/manufacture", "https://github.com/OCA/stock-logistics-warehouse"],
+      "note": "OCA's MRP planner calculates what to buy and make. Forecasts have to be entered again."
+    },
+    "plm": {
+      "app": "Product lifecycle management",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Bills of materials stay. Engineering change orders are in the export only."
+    },
+    "barcode": {
+      "app": "Barcode",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Barcodes and transfers stay. The scanning screens have no open replacement for Odoo 19 yet; a scanner still works in the ordinary transfer form."
+    },
+    "barcode_lookup": {
+      "app": "Barcode lookup",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Products stay. Filling in a new product from its barcode is not available."
+    },
+    "carriers": {
+      "app": "Shipping carriers",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Shipments and tracking numbers stay. Labels and rates from your carrier inside Odoo stop, so make them on the carrier's website."
+    },
+    "iot": {
+      "app": "IoT box",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Printers, scales and other devices on the IoT box no longer connect to Odoo."
+    },
+    "pos_extras": {
+      "app": "Point of Sale extras",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Point of Sale and its orders stay. Kitchen and order screens, settling customer accounts and other extras are not available."
+    },
+    "pos_delivery": {
+      "app": "Food delivery platforms",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Orders stay. New orders from delivery platforms no longer come in."
+    },
+    "pos_fiscal": {
+      "app": "Certified cash registers",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Orders stay. The certified connection your country asks for is not available: do not sell from this Point of Sale before you have solved that."
+    },
+    "pos_terminals": {
+      "app": "Payment terminals",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Payments stay. This terminal no longer connects to the Point of Sale."
+    },
+    "appointments": {
+      "app": "Appointments",
+      "verdict": "partly",
+      "install": [
+        "resource_booking"
+      ],
+      "repos": ["https://github.com/OCA/calendar", "https://github.com/OCA/web"],
+      "note": "Meetings stay in the calendar. OCA's Resource Booking lets customers book again; set up your appointment types again."
+    },
+    "rooms": {
+      "app": "Meeting rooms",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Room bookings are in the export only."
+    },
+    "frontdesk": {
+      "app": "Front desk",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "The visitor log is in the export only."
+    },
+    "approvals": {
+      "app": "Approvals",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Requests are in the export only. OCA's tier validation can ask approval on orders and invoices, but not on free requests."
+    },
+    "esg": {
+      "app": "ESG",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Emissions and reports are in the export only."
+    },
+    "databases": {
+      "app": "Databases",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "The list of databases is in the export only."
+    },
+    "marketing_automation": {
+      "app": "Marketing Automation",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Contacts and sent mailings stay. Campaigns with steps are in the export only and stop running."
+    },
+    "social": {
+      "app": "Social Marketing",
+      "verdict": "lost",
+      "install": [],
+      "repos": [],
+      "note": "Posts and statistics are in the export only. Nothing is posted from Odoo any more."
+    },
+    "voip": {
+      "app": "Phone (VoIP)",
+      "verdict": "partly",
+      "install": [
+        "voip_oca"
+      ],
+      "repos": [
+        "https://github.com/OCA/connector-telephony"
+      ],
+      "note": "OCA's VoIP module calls from Odoo again once you enter your phone server. The call history is in the export only."
+    },
+    "whatsapp": {
+      "app": "WhatsApp",
+      "verdict": "partly",
+      "install": [
+        "mail_gateway_whatsapp"
+      ],
+      "repos": [
+        "https://github.com/OCA/mail"
+      ],
+      "note": "OCA's gateway sends and receives WhatsApp messages once you connect your account again. Templates have to be set up again."
+    },
+    "studio": {
+      "app": "Studio",
+      "verdict": "partly",
+      "install": [],
+      "repos": [],
+      "note": "Fields, models and views made with Studio stay. The Studio editor itself does not, so changes are made in Odoo's technical settings."
+    },
+    "data_cleaning": {
+      "app": "Data cleaning",
+      "verdict": "partly",
+      "install": [],
+      "repos": [],
+      "note": "Contacts can still be merged in Odoo itself. The automatic rules for duplicates, formatting and archiving are gone."
+    }
+  },
+  "modules": {
+    "account_3way_match": "three_way",
+    "account_auto_transfer": "analytic_transfer",
+    "account_avatax": "tax_service",
+    "account_cleartax": "tax_service",
+    "account_external_tax": "tax_service",
+    "account_fiscal_categories": "analytic_transfer",
+    "account_fiscal_categories_fleet": "analytic_transfer",
+    "account_inter_company_rules": "inter_company_invoices",
+    "account_intrastat": "intrastat",
+    "account_loans": "loans",
+    "account_online_synchronization": "bank_sync",
+    "account_saft": "country_reports",
+    "account_saft_import": "country_reports",
+    "account_sepa_direct_debit": "direct_debit",
+    "account_transfer": "analytic_transfer",
+    "accountant": "accounting",
+    "analytic_enterprise": "accounting",
+    "base_automation_hr": "not_needed",
+    "contacts_enterprise": "not_needed",
+    "crm_enterprise": "not_needed",
+    "crm_enterprise_partner_assign": "not_needed",
+    "crm_helpdesk": "helpdesk",
+    "crm_sale_subscription": "subscriptions",
+    "currency_rate_live": "currency_rates",
+    "data_cleaning": "data_cleaning",
+    "data_merge_helpdesk": "helpdesk",
+    "delivery_iot": "iot",
+    "digest_enterprise": "not_needed",
+    "esg_csrd_ai": "ai",
+    "event_enterprise": "not_needed",
+    "frontdesk": "frontdesk",
+    "helpdesk_sale": "helpdesk_sale",
+    "helpdesk_sale_loyalty": "helpdesk_sale",
+    "helpdesk_sale_timesheet": "helpdesk_timesheet",
+    "helpdesk_timesheet": "helpdesk_timesheet",
+    "hr_attendance_gantt": "not_needed",
+    "hr_expense_predict_product": "not_needed",
+    "hr_gantt": "not_needed",
+    "hr_holidays_gantt": "not_needed",
+    "hr_mobile": "not_needed",
+    "hr_recruitment_ai": "ai",
+    "hr_recruitment_reports": "not_needed",
+    "hr_recruitment_sign": "sign",
+    "hr_referral": "referrals",
+    "hr_sign": "sign",
+    "hr_work_entry_attendance": "not_needed",
+    "hr_work_entry_contract_enterprise": "payroll",
+    "hr_work_entry_enterprise": "not_needed",
+    "hr_work_entry_holidays_enterprise": "not_needed",
+    "hr_work_entry_planning": "payroll",
+    "hr_work_entry_planning_attendance": "payroll",
+    "industry_fsm_sale_subscription": "subscriptions",
+    "iot": "iot",
+    "l10n_ae_cleartax": "tax_service",
+    "l10n_at_pos": "pos_fiscal",
+    "l10n_au_aba": "country_bank_files",
+    "l10n_be_coda": "country_bank_files",
+    "l10n_be_codabox": "country_bank_files",
+    "l10n_be_codaclean": "country_bank_files",
+    "l10n_be_intervat": "be_reports",
+    "l10n_be_reports": "be_reports",
+    "l10n_be_reports_client_nihil": "be_reports",
+    "l10n_be_reports_sms": "be_reports",
+    "l10n_be_reports_vat_comment": "be_reports",
+    "l10n_be_soda": "country_bank_files",
+    "l10n_br_sale_subscription": "subscriptions",
+    "l10n_ca_payment_cpa005": "country_bank_files",
+    "l10n_de_pos_res_cert": "pos_fiscal",
+    "l10n_din5008_account_followup": "accounting",
+    "l10n_din5008_sale_renting": "rental",
+    "l10n_employment_hero": "payroll",
+    "l10n_es_reports": "es_reports",
+    "l10n_es_reports_2024": "es_reports",
+    "l10n_es_reports_2025": "es_reports",
+    "l10n_es_reports_modelo130": "es_reports",
+    "l10n_es_reports_pos": "es_reports",
+    "l10n_es_sale_amazon": "marketplaces",
+    "l10n_fr_reports": "fr_reports",
+    "l10n_in_pos_urban_piper": "pos_delivery",
+    "l10n_it_pos": "pos_fiscal",
+    "l10n_it_reports": "it_reports",
+    "l10n_jp_zengin": "country_bank_files",
+    "l10n_latam_invoice_document_inter_company_rules": "inter_company_invoices",
+    "l10n_nl_reports": "nl_reports",
+    "l10n_nl_returns": "nl_reports",
+    "l10n_nz_eft": "country_bank_files",
+    "l10n_se_bban": "country_bank_files",
+    "l10n_se_pos": "pos_fiscal",
+    "l10n_uk_bacs": "country_bank_files",
+    "l10n_us_direct_deposit": "country_bank_files",
+    "l10n_us_payment_nacha": "country_bank_files",
+    "mail_enterprise": "not_needed",
+    "mail_mobile": "not_needed",
+    "maintenance_worksheet": "worksheets",
+    "mass_mailing_sale_subscription": "subscriptions",
+    "mrp_account_enterprise": "accounting",
+    "mrp_accountant": "accounting",
+    "mrp_maintenance": "not_needed",
+    "mrp_mps": "mps",
+    "mrp_plm": "plm",
+    "mrp_subcontracting_account_enterprise": "accounting",
+    "mrp_subcontracting_enterprise": "not_needed",
+    "mrp_subcontracting_quality": "quality",
+    "mrp_workorder": "shop_floor",
+    "mrp_workorder_expiry": "shop_floor",
+    "mrp_workorder_hr": "shop_floor",
+    "mrp_workorder_hr_account": "shop_floor",
+    "mrp_workorder_plm": "plm",
+    "partner_commission": "partner_commission",
+    "payment_sepa_direct_debit": "direct_debit",
+    "pos_account_reports": "accounting",
+    "pos_appointment": "appointments",
+    "pos_avatax": "tax_service",
+    "pos_barcodelookup": "barcode_lookup",
+    "pos_enterprise": "not_needed",
+    "pos_enterprise_sms_whatsapp": "whatsapp",
+    "pos_hr_mobile": "not_needed",
+    "pos_iot_ingenico": "pos_terminals",
+    "pos_iot_six": "pos_terminals",
+    "pos_iot_worldline": "pos_terminals",
+    "pos_mobile": "not_needed",
+    "pos_restaurant_appointment": "appointments",
+    "pos_restaurant_urban_piper": "pos_delivery",
+    "pos_sale_purchase_stock_inter_company_rules": "inter_company_orders",
+    "pos_sale_stock_renting": "rental",
+    "pos_sale_subscription": "subscriptions",
+    "pos_tyro": "pos_terminals",
+    "product_barcodelookup": "barcode_lookup",
+    "product_unspsc": "unspsc",
+    "project_account_asset": "accounting",
+    "project_account_budget": "accounting",
+    "project_enterprise": "project",
+    "project_enterprise_hr": "project",
+    "project_enterprise_hr_skills": "project",
+    "project_forecast": "planning",
+    "project_helpdesk": "helpdesk",
+    "project_holidays": "project",
+    "project_sale_subscription": "subscriptions",
+    "project_timesheet_forecast": "planning",
+    "project_timesheet_forecast_sale": "planning",
+    "purchase_accountant": "accounting",
+    "purchase_intrastat": "intrastat",
+    "purchase_mrp_workorder_quality": "quality",
+    "quality_control_iot": "iot",
+    "quality_control_worksheet": "worksheets",
+    "quality_iot": "iot",
+    "quality_mrp_workorder_iot": "iot",
+    "quality_mrp_workorder_worksheet": "worksheets",
+    "room": "rooms",
+    "sale_account_accountant": "accounting",
+    "sale_enterprise": "not_needed",
+    "sale_external_tax": "tax_service",
+    "sale_intrastat": "intrastat",
+    "sale_management_renting": "rental",
+    "sale_mrp_renting": "rental",
+    "sale_project_forecast": "planning",
+    "sale_purchase_inter_company_rules": "inter_company_orders",
+    "sale_purchase_stock_inter_company_rules": "inter_company_orders",
+    "sale_stock_renting": "rental",
+    "sale_timesheet_enterprise": "timesheets",
+    "sale_timesheet_enterprise_holidays": "timesheets",
+    "sign_ai": "ai",
+    "sign_emsigner": "sign_services",
+    "sign_itsme": "sign_services",
+    "snailmail_account_followup": "accounting",
+    "spreadsheet_edition": "dashboards",
+    "spreadsheet_sale_management": "dashboards",
+    "stock_accountant": "accounting",
+    "stock_barcode_barcodelookup": "barcode_lookup",
+    "stock_enterprise": "not_needed",
+    "stock_fleet_enterprise": "not_needed",
+    "stock_intrastat": "intrastat",
+    "timer": "timesheets",
+    "voip_ai": "ai",
+    "voip_sale_subscription": "subscriptions",
+    "web_cohort": "not_needed",
+    "web_enterprise": "not_needed",
+    "web_gantt": "not_needed",
+    "web_grid": "not_needed",
+    "web_map": "not_needed",
+    "web_mobile": "not_needed",
+    "web_studio": "studio",
+    "website_crm_iap_reveal_enterprise": "not_needed",
+    "website_delivery_sendcloud": "carriers",
+    "website_documents": "documents",
+    "website_enterprise": "not_needed",
+    "website_event_track_gantt": "not_needed",
+    "website_generator": "not_needed",
+    "website_generator_sale": "not_needed",
+    "website_helpdesk_sale_loyalty": "helpdesk_sale",
+    "website_knowledge": "knowledge",
+    "website_product_barcodelookup": "barcode_lookup",
+    "website_sale_dashboard": "not_needed",
+    "website_sale_external_tax": "tax_service",
+    "website_sale_fedex": "carriers",
+    "website_sale_subscription": "subscriptions",
+    "website_sale_ups": "carriers",
+    "website_studio": "studio",
+    "worksheet": "worksheets"
+  },
+  "patterns": [
+    ["test_*", "not_needed"],
+    ["*_demo_data", "not_needed"],
+    ["*_invoice_extract*", "invoice_scan"],
+    ["*_extract", "invoice_scan"],
+    ["*hr_payroll*", "payroll"],
+    ["documents_*_payroll*", "payroll"],
+    ["l10n_*_payroll*", "payroll"],
+    ["*payroll*", "payroll"],
+    ["*hr_contract_salary*", "salary_configurator"],
+    ["spreadsheet_dashboard_*", "dashboards"],
+    ["documents_spreadsheet*", "dashboards"],
+    ["*_spreadsheet", "dashboards"],
+    ["knowledge", "knowledge"],
+    ["knowledge_*", "knowledge"],
+    ["ai", "ai"],
+    ["ai_*", "ai"],
+    ["whatsapp", "whatsapp"],
+    ["whatsapp_*", "whatsapp"],
+    ["social", "social"],
+    ["social_*", "social"],
+    ["event_social", "social"],
+    ["website_event_social", "social"],
+    ["website_event_track_social", "social"],
+    ["marketing_automation", "marketing_automation"],
+    ["marketing_automation_*", "marketing_automation"],
+    ["voip", "voip"],
+    ["voip_*", "voip"],
+    ["approvals", "approvals"],
+    ["approvals_*", "approvals"],
+    ["documents_approvals", "approvals"],
+    ["documents", "documents"],
+    ["documents_*", "documents"],
+    ["sign", "sign"],
+    ["sign_*", "sign"],
+    ["*_helpdesk_knowledge", "knowledge"],
+    ["industry_fsm", "field_service"],
+    ["industry_fsm_*", "field_service"],
+    ["helpdesk_fsm*", "helpdesk_fsm"],
+    ["*_industry_fsm*", "field_service"],
+    ["helpdesk", "helpdesk"],
+    ["helpdesk_*", "helpdesk"],
+    ["website_helpdesk", "helpdesk"],
+    ["website_helpdesk_*", "helpdesk"],
+    ["appointment", "appointments"],
+    ["appointment_*", "appointments"],
+    ["website_appointment", "appointments"],
+    ["website_appointment_*", "appointments"],
+    ["website_calendar*", "appointments"],
+    ["sale_subscription", "subscriptions"],
+    ["sale_subscription_*", "subscriptions"],
+    ["sale_renting", "rental"],
+    ["sale_renting_*", "rental"],
+    ["website_sale_renting*", "rental"],
+    ["website_sale_stock_renting*", "rental"],
+    ["sale_commission", "commission"],
+    ["sale_commission_*", "commission"],
+    ["planning", "planning"],
+    ["planning_*", "planning"],
+    ["*_planning", "planning"],
+    ["timesheet_grid", "timesheets"],
+    ["timesheet_grid_*", "timesheets"],
+    ["quality", "quality"],
+    ["quality_*", "quality"],
+    ["stock_barcode", "barcode"],
+    ["stock_barcode_*", "barcode"],
+    ["sale_amazon*", "marketplaces"],
+    ["sale_ebay*", "marketplaces"],
+    ["sale_lazada*", "marketplaces"],
+    ["sale_shopee*", "marketplaces"],
+    ["sale_tiktok*", "marketplaces"],
+    ["delivery_*", "carriers"],
+    ["pos_urban_piper*", "pos_delivery"],
+    ["pos_platform_order*", "pos_delivery"],
+    ["l10n_be_pos_blackbox*", "pos_fiscal"],
+    ["pos_blackbox_*", "pos_fiscal"],
+    ["l10n_*_pos_cert*", "pos_fiscal"],
+    ["*_iot", "iot"],
+    ["iot_*", "iot"],
+    ["*_iot_*", "iot"],
+    ["pos_*", "pos_extras"],
+    ["room_*", "rooms"],
+    ["frontdesk_*", "frontdesk"],
+    ["esg", "esg"],
+    ["esg_*", "esg"],
+    ["databases", "databases"],
+    ["databases_*", "databases"],
+    ["hr_appraisal", "appraisals"],
+    ["hr_appraisal_*", "appraisals"],
+    ["hr_referral_*", "referrals"],
+    ["hr_recruitment_integration_*", "job_boards"],
+    ["data_merge", "data_cleaning"],
+    ["data_merge_*", "data_cleaning"],
+    ["data_recycle*", "data_cleaning"],
+    ["account_avatax_*", "tax_service"],
+    ["account_taxcloud*", "tax_service"],
+    ["sale_account_taxcloud*", "tax_service"],
+    ["sale_subscription_taxcloud*", "tax_service"],
+    ["l10n_*_avatax*", "tax_service"],
+    ["l10n_*_check_printing", "check_printing"],
+    ["l10n_*_intrastat", "intrastat"],
+    ["l10n_*_edi", "country_edi"],
+    ["l10n_*_edi_*", "country_edi"],
+    ["l10n_co_dian*", "country_edi"],
+    ["l10n_*_fiscal_reform", "country_edi"],
+    ["l10n_*_reports", "country_reports"],
+    ["l10n_*_reports_*", "country_reports"],
+    ["l10n_*_saft*", "country_reports"],
+    ["l10n_*", "country_reports"],
+    ["account_*", "accounting"],
+    ["accountant_*", "accounting"]
+  ]
+}
