@@ -36,6 +36,25 @@ assert every.filtered("to_resend") <= shifts[2]
 line = shifts[1].sale_line_id
 assert line.pan_planned_hours == 40 and line.order_id.pan_planned_hours == 40
 
+# Which services are planned, and the settings of each company.
+cr.execute("SELECT old, new FROM oom_enterprise.moved WHERE model = 'planning.role'")
+role = dict(cr.fetchall())
+services = env["product.template"].browse((9501, 9502, 9503))
+assert [(p.pan_is_planned, p.pan_planning_role_id.id) for p in services] == [
+    (True, role[31]),
+    (False, role[32]),
+    (True, False),
+]
+assert shifts[1].sale_line_id.pan_sold_hours == 40  # it is planned, so its hours are known
+one, branch = env["res.company"].browse((1, 9002))
+settings = ("pan_planning_months_ahead", "pan_planning_change", "pan_planning_change_days")
+# Only giving a shift back had a number of days before; 24 months is the most there is.
+assert [one[f] for f in settings] == [9, "swap", 0], [one[f] for f in settings]
+assert [branch[f] for f in settings] == [24, "give_back", 3], [branch[f] for f in settings]
+assert "Planning: a role has no place here for its field sync_shift_rental (1 filled in)." in said
+assert any("1 companies made repeated shifts" in note for note in said), said
+assert not any("Plan Shifts" in note for note in said), said
+
 # A new shift of the repeat is for the same; the one for another task was changed by hand.
 repeat = shifts[10].repeat_id
 assert repeat.shift_ids.filtered("repeat_changed") == shifts[12]

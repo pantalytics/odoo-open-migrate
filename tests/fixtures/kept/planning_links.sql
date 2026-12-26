@@ -25,6 +25,19 @@ SELECT id + 100, id, company_id, currency_id, 'sale', 9501, uom_id, 'Roofing', 4
 INSERT INTO resource_resource (id, name, resource_type, tz, company_id, active, time_efficiency)
 VALUES (9101, 'Lift', 'material', 'Europe/Amsterdam', 1, true, 100);
 
+-- What a service, a role and a company said of planning.
+INSERT INTO product_template (id, uom_id, type, service_tracking, name, active, sale_ok, invoice_policy, list_price)
+SELECT 9501 + i, uom_id, 'service', 'no', '{"en_US": "Other"}', i <> 2, true, 'order', 50 FROM product_template, generate_series(1, 2) i WHERE id = 9501;
+CREATE TABLE oom_enterprise.e_planning_role (id int, name jsonb, active bool, sync_shift_rental bool);
+INSERT INTO oom_enterprise.e_planning_role VALUES (31, '{"en_US": "Roofer"}', true, true), (32, '{"en_US": "Painter"}', true, false);
+SELECT oom_enterprise.keep('planning_role');
+INSERT INTO oom_enterprise.fields VALUES ('product.template', 'planning_role_id', 'many2one', 'planning.role', 'Planning Role', 'base');
+CREATE TABLE oom_enterprise.e_product_template (id int, planning_enabled bool, planning_role_id int);
+INSERT INTO oom_enterprise.e_product_template VALUES (9501, true, 31), (9502, false, 32), (9503, true, NULL), (77777, true, 31);
+SELECT oom_enterprise.keep('product_template', 'columns');
+CREATE TABLE oom_enterprise.e_res_company (id int, planning_generation_interval int, planning_employee_unavailabilities text, planning_self_unassign_days_before int);
+INSERT INTO oom_enterprise.e_res_company VALUES (1, 9, 'switch', 5), (9002, 36, 'unassign', 3);
+SELECT oom_enterprise.keep('res_company', 'columns');
 CREATE TABLE oom_enterprise.e_planning_recurrency (id int, repeat_interval int, repeat_number int, company_id int, repeat_unit text,
   repeat_type text, repeat_until timestamp, last_generated_end_datetime timestamp);
 INSERT INTO oom_enterprise.e_planning_recurrency VALUES (1, 1, NULL, 1, 'week', 'forever', NULL, NULL);

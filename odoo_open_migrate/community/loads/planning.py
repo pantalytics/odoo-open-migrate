@@ -7,6 +7,7 @@
                              One changed since is shown to employees from its `sent_` fields,
                              which are what the shift is now: Enterprise did not keep what it was
     planning_planning        pan.planning.sending: when a schedule was sent, by whom
+    res_company              what employees can do with a shift, and how far ahead repeats go
 
 planning_project.py and planning_sale.py, after this one, bring what a shift was for, and
 planning_repeats.py the repeats (planning_recurrency).
@@ -15,6 +16,7 @@ Shifts go in with SQL: the app would work their hours out again and mark them as
 Nobody gets a mail. The links in earlier mails stop working.
 """
 
+import re
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -27,7 +29,13 @@ ROLE, SHIFT = "pan.planning.role", "pan.planning.shift"
 SHIFT_COLUMNS = """id resource_id employee_id department_id user_id manager_id company_id role_id
     template_id previous_template_id recurrency_id access_token state slot_properties name
     was_copied request_to_switch publication_warning template_reset start_datetime end_datetime
-    allocated_hours allocated_percentage create_uid create_date write_uid write_date"""
+    allocated_hours allocated_percentage effective_hours percentage_hours"""
+LOG = "id create_uid create_date write_uid write_date"
+ROLE_COLUMNS = "name color sequence active slot_properties_definition"
+TEMPLATE_COLUMNS = "name role_id sequence active start_time end_time duration_days"
+SENDING_COLUMNS = "company_id start_datetime end_datetime include_unassigned access_token"
+# What an employee could do with a shift. Only giving one back had a number of days before.
+CHANGE = {"switch": "swap", "unassign": "give_back"}
 # What a shift was for: a script of its own brings it, when the module for it is here.
 LINKS = {"project_id": "project.project", "task_id": "project.task",
          "sale_line_id": "sale.order.line", "sale_order_id": "sale.order"}  # fmt: skip
@@ -41,6 +49,7 @@ nobody|{} shifts were of somebody or something that is not here: they are open s
 state|{} shifts were neither draft nor published: they are drafts.
 percentage|{} shifts had a percentage that cannot be (below 0 or above 1000). They have the
  nearest that can be, their hours are as they were.
+named|{} shift templates had a name of their own. Here one is called after its times and role.
 template|{} shift templates have no time from and to that can be. They are in the export only.
 changed|{} shifts were changed after they were sent, and what was sent is not kept. Employees see
  them as they are now, and the next Publish mails that they were changed.
@@ -51,6 +60,10 @@ user|{} people had the right User of Planning: they see their own schedule. Who 
  right Planner.
 swap|{} shifts to come have a question to swap. What employees can do is in the settings of
  Planning; it starts at nothing.
+months|{} companies made repeated shifts for a number of months that cannot be here. They have the
+ nearest that can be: 1 to 24.
+change|{} companies let employees do something with their shifts that we do not know. Here they can
+ do nothing: choose it in the settings of Planning.
 """
 
 
@@ -167,6 +180,8 @@ def times(row):
 def load_templates(roles):
     rows = [r for r in kept.rows("planning_slot_template") if times(r)]
     count["template"] = len(kept.rows("planning_slot_template")) - len(rows)
+    # Since 19.0 it has a name, which is its times ("7:30 - 16:00") unless somebody gave one.
+    count["named"] = sum(bool(re.search(r"[^\d: -]", kept.text(r.get("name")))) for r in rows)
 
     def values(row):
         role, (start, end, days) = roles.get(row.get("role_id")), times(row)
@@ -268,12 +283,8 @@ def load_shifts(roles, templates, dropped):
     kept.carried("planning_slot", [i for (i,) in fetch("SELECT old FROM pl_shift")])
     linked = {kept.pointing("planning_slot", relation, name) for name, relation in LINKS.items()
               if name in env[SHIFT]._fields}  # fmt: skip
-    for name in sorted(columns - set(SHIFT_COLUMNS.split()) - linked):
-        [(n,)] = fetch(
-            f"SELECT count(*) FROM {slots} s WHERE to_jsonb(s) ->> %s NOT IN ('false', '')", [name]
-        )
-        if n:
-            kept.note(f"Planning: the field {name} of a shift has no place here ({n} filled in).")
+    kept.unplaced("planning_slot", linked.union(f"{LOG} {SHIFT_COLUMNS}".split()),
+                  "Planning: a shift")  # fmt: skip
     env.invalidate_all()
 
 
@@ -297,6 +308,27 @@ def load_sendings():
                 "include_open": bool(row.get("include_unassigned"))}  # fmt: skip
 
     create("pan.planning.sending", "planning_planning", rows, values)
+
+
+def set_companies():
+    """What the settings of Planning said, per company."""
+    rows, columns = kept.rows("res_company"), kept.columns("res_company")
+    alive = kept.alive("res.company", {r["id"] for r in rows})
+    for row in rows:
+        if row["id"] not in alive:
+            continue
+        values = {}
+        if months := row.get("planning_generation_interval"):
+            values["pan_planning_months_ahead"] = min(max(months, 1), 24)
+            count["months"] += not 1 <= months <= 24
+        if change := row.get("planning_employee_unavailabilities"):
+            values["pan_planning_change"] = CHANGE.get(change, "no")
+            count["change"] += change not in CHANGE
+            days = row.get("planning_self_unassign_days_before") or 0
+            values["pan_planning_change_days"] = max(days, 0) if change == "unassign" else 0
+        env["res.company"].browse(row["id"]).write(values)
+    if "planning_employee_unavailabilities" in columns:
+        count["swap"] = 0  # they can do what they could
 
 
 def give_access():
@@ -324,7 +356,14 @@ if any(kept.has(t) for t in tables) and not fetch(
     if kept.has("planning_slot"):
         load_shifts(roles, templates, dropped)
     load_sendings()
+    set_companies()
     give_access()
+    for table, known, what in (
+        ("planning_role", ROLE_COLUMNS, "role"),
+        ("planning_slot_template", TEMPLATE_COLUMNS, "shift template"),
+        ("planning_planning", SENDING_COLUMNS, "sent schedule"),
+    ):
+        kept.unplaced(table, f"{LOG} {known}".split(), f"Planning: a {what}")
     for entry in NOTES.replace("\n ", " ").strip().splitlines():
         key, text = entry.split("|")
         if count[key]:

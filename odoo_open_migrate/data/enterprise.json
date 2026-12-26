@@ -496,7 +496,7 @@
       "repos": [
         "https://github.com/pantalytics/odoo-open-planning"
       ],
-      "note": "Shifts keep their order line. Turn on Plan Shifts on the services you plan."
+      "note": "Shifts keep their order line, and the services you plan keep their role."
     },
     "planning_holidays": {
       "app": "Planning with time off",
