@@ -77,6 +77,11 @@ UPDATE oom_enterprise.e_approval_request SET amount = 1234.565, quantity = 2.5, 
 UPDATE oom_enterprise.e_approval_request SET partner_id = 99999 WHERE id = 102;
 INSERT INTO oom_enterprise.e_approval_request (id, category_id, company_id, request_owner_id, name, request_status, date_confirmed, create_uid, create_date, write_date)
 SELECT i, 3, 1, 9005, 'Old ' || i, 'approved', '2024-05-01', 9005, '2024-05-01', '2024-05-02' FROM generate_series(1001, 21000) i;
+-- 19.0: a request can be archived, and has fields of its own by its type.
+ALTER TABLE oom_enterprise.e_approval_category ADD approval_properties_definition jsonb;
+UPDATE oom_enterprise.e_approval_category SET approval_properties_definition = CASE id WHEN 3 THEN '[{"name": "aa11", "type": "char", "string": "Cost centre"}]'::jsonb ELSE '[]' END;
+ALTER TABLE oom_enterprise.e_approval_request ADD active bool DEFAULT true, ADD approval_properties jsonb;
+UPDATE oom_enterprise.e_approval_request SET approval_properties = CASE id WHEN 112 THEN '{"aa11": "C-1"}'::jsonb ELSE '{}' END, active = id <> 105 WHERE id < 1000;
 SELECT oom_enterprise.keep('approval_request');
 
 CREATE TABLE oom_enterprise.e_approval_approver (id int, sequence int, user_id int, request_id int, company_id int, status text, required bool, create_uid int, create_date timestamp, write_uid int, write_date timestamp);

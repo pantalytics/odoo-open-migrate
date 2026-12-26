@@ -155,3 +155,15 @@ assert (T[1]._next_number(), T[5]._next_number()) == ("PREQ/0013", "LOST-0042"),
 as_user(101, 5).action_draft()
 assert (R[101].state, R[101].number) == ("draft", "PREQ/0007")
 cr.rollback()
+
+# What has no place is said, and only that: of 19.0's own fields and of an archived request.
+assert (
+    "Approvals: 1 requests were archived. Requests have no archive here: they are in the list."
+    in said
+)
+fields = [note for note in said if "has no place here for its field" in note]
+assert fields == [
+    "Approvals: an approval type has no place here for its field approval_properties_definition "
+    "(1 filled in).",
+    "Approvals: a request has no place here for its field approval_properties (1 filled in).",
+], fields
