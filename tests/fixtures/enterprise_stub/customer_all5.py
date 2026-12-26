@@ -120,4 +120,3 @@ ask(trips, "To the fair", "pending", [(sky, "pending", True), (rowan, "waiting",
     date_start=now, date_end=now + timedelta(days=2))  # fmt: skip
 ask(trips, "To the moon", "refused", [(sky, "refused", True)])
 env.cr.commit()
-print("CUSTOMER all ok")

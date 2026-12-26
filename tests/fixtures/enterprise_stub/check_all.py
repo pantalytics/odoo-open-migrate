@@ -4,6 +4,7 @@ a 16.0 backup with `SOURCE = "16.0"` in front."""
 
 import base64
 import json
+from datetime import timedelta
 
 env = env(context=dict(env.context, active_test=False))
 wrong = []
@@ -350,5 +351,77 @@ for model, column, target in (
         lost = set(ids) - set(env[kind].browse(set(ids)).exists().ids)
         check(f"{model} of a {kind} that is not there", sorted(lost), [])
 # ---- every scheduled action of the open apps can run
+# ---- rental: every order as it was, and then it goes on (last: this changes the database)
+rent = {n: one("sale.order", f"RENT/{n}") for n in range(1, 7)}
+drill, seat, tent = (one("product.product", f"Hire {n}") for n in ("drill", "bench", "tent"))
+company, yard = env["res.company"].browse(1), one("stock.location", "At customers")
+shelf = env["stock.warehouse"].search([("company_id", "=", 1)], limit=1).lot_stock_id
+now = env.cr.now()
+
+
+def there(product, place):
+    found = [("product_id", "=", product.id), ("location_id", "=", place.id)]
+    return sum(env["stock.quant"].search(found).mapped("quantity"))
+
+
+def free(product, day):
+    first = now + timedelta(days=day)
+    return product._pan_get_free(first, first + timedelta(hours=1), company)[product]
+
+
+def lots(line):
+    return sorted(line.pan_lot_ids.mapped("name"))
+
+
+check("rentals", [o.pan_rental_status for o in rent.values()],
+      ["draft", "pickup", "return", "return", "returned", "cancel"])  # fmt: skip
+check("rental amounts", [o.amount_untaxed for o in rent.values()],
+      [51, 1002, 815.5, 1000, 187.5, 51])  # fmt: skip
+check("rental late", [o.pan_is_late for o in rent.values()], [False] * 3 + [True] + [False] * 2)
+check("rental period", (rent[3].pan_rental_stop - rent[3].pan_rental_start).days, 7)
+check("rental invoiced", [o.invoice_status for o in (rent[3], rent[5])], ["invoiced"] * 2)
+held = {
+    x: [(y.qty_delivered, y.pan_qty_returned, y.pan_qty_out) for y in rent[x].order_line]
+    for x in (2, 3, 4)
+}
+check("rental goods", held, {
+    2: [(0, 0, 0), (0, 0, 0)], 3: [(3, 1, 2), (10, 4, 6)], 4: [(5, 0, 5), (1, 0, 1)],
+})  # fmt: skip
+check("rental numbers", [lots(rent[n].order_line[0]) for n in (1, 2, 3)],
+      [["DRILL-8"], ["DRILL-5", "DRILL-6"], ["DRILL-1", "DRILL-2", "DRILL-3"]])  # fmt: skip
+check("late costs", rent[5].order_line[1].pan_cost_of_id, rent[5].order_line[0])
+check("rental price", drill.product_tmpl_id.pan_rental_price_ids.mapped("price"), [25.5])
+check("season", tent.product_tmpl_id.pan_rental_price_ids.period_id.mapped("name"), ["Season"])
+check("rental company", [company[f] for f in (
+    "pan_late_price_day", "pan_rental_location_id", "pan_closed_sun", "pan_rental_min_hours",
+    "pan_rental_tz")], [40, yard, True, 48, "Europe/Brussels"])  # fmt: skip
+places = [there(p, place) for p in (drill, seat) for place in (shelf, yard)]
+check("rented goods are where they were", places, [6, 2, 29, 11])
+check("rental transfer", rent[2].order_line.move_ids.mapped("state"), ["cancel"])
+check("nothing reserved", sum(env["stock.quant"].search([
+    ("product_id", "=", drill.id)]).mapped("reserved_quantity")), 0)  # fmt: skip
+check("free now", [free(p, 0.1) for p in (drill, seat)], [6, 29])
+check("free after", [free(p, 30) for p in (drill, seat)], [8, 40])
+one_lot = {
+    x.name: {"lot_id": x.id} for x in env["stock.lot"].search([("product_id", "=", drill.id)])
+}
+hire, seats = rent[3].order_line
+rent[3]._pan_hand_over("return", [(hire, 1, one_lot["DRILL-1"]), (hire, 1, one_lot["DRILL-3"]),
+                                  (seats, 6, {})])  # fmt: skip
+check("all back", (rent[3].pan_rental_status, there(drill, yard), there(seat, yard)),
+      ("returned", 0, 5))  # fmt: skip
+rent[4]._pan_hand_over("return", [(line, line.pan_qty_out, {}) for line in rent[4].order_line])
+check("late one back", (rent[4].pan_rental_status, there(seat, shelf)), ("returned", 40))
+costs = rent[4].order_line.filtered(lambda x: x.pan_cost_kind == "late")
+check("with late costs", (len(costs), costs.product_id.name), (2, "Late return"))
+bill = rent[4]._create_invoices()
+bill.action_post()
+check("and invoiced", bill.amount_untaxed, rent[4].amount_untaxed)
+rent[2]._pan_hand_over("pickup", [(rent[2].order_line[0], 1, one_lot[n])
+                                  for n in ("DRILL-5", "DRILL-6")])  # fmt: skip
+check("picked up once", (there(drill, shelf), there(drill, yard)), (6, 2))
+rent[1].action_confirm()
+check("a quotation goes on", rent[1].pan_rental_status, "pickup")
+env.flush_all()
 print("\n".join(["CHECK wrong " + w for w in wrong] or ["CHECK ok"]))
 env.cr.rollback()

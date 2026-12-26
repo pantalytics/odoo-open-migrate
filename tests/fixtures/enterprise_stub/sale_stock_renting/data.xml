@@ -1,0 +1,3 @@
+<odoo>
+  <record id="group_rental_stock_picking" model="res.groups"><field name="name">Rental transfers</field></record>
+</odoo>

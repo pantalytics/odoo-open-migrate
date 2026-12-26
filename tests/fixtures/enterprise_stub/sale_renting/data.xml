@@ -1,0 +1,6 @@
+<odoo>
+  <record id="rental_action" model="ir.actions.act_window"><field name="name">Rental Orders</field>
+    <field name="res_model">sale.order</field><field name="view_mode">list,form</field>
+    <field name="domain">[('is_rental_order', '=', True)]</field></record>
+  <menuitem id="menu_root" name="Rental" action="rental_action"/>
+</odoo>

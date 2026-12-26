@@ -11,6 +11,7 @@ import json
 
 from .compare_enterprise import _in
 from .compare_known import one_of, was_empty
+from .compare_rentals import named as rentals
 from .compare_sql import few
 from .compare_types import text_sql
 
@@ -53,6 +54,7 @@ class Opened:
         self._bank_fees()
         self._campaigns()
         self._approvals()
+        self.named |= rentals(cmp, values.ref.columns)
 
     def now(self, model: str, old: int) -> tuple[str, int] | None:
         for first, there, new, n in self.became.get(model, ()):
