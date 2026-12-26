@@ -66,7 +66,7 @@ CREATE TABLE oom_enterprise.e_mail_template (
   email_to text, use_default_to bool);
 INSERT INTO oom_enterprise.e_mail_template VALUES
  (900, '{"en_US": "Ticket: Received"}', '{"en_US": "We have it: {{ object.ticket_ref }}"}',
-  '{"en_US": "<p>Our words for <t t-out=\"object.ticket_ref\">1</t>.</p>"}', NULL, '{{ object.partner_id.id or '''' }}', '{{ object.partner_id.lang }}', true, NULL, true),
+  '{"en_US": "<p>Our words for <t t-out=\"object.ticket_ref\">1</t>.</p>"}', '{{ (object.team_id.alias_email_from or object.company_id.email_formatted or user.email_formatted) }}', '{{ object.partner_id.id or '''' }}', '{{ object.partner_id.lang }}', true, NULL, true),
  (901, '{"en_US": "Ticket: Solved"}', '{"en_US": "Solved"}', '{"en_US": "<p t-out=\"object.not_here\"/>"}', NULL, NULL, NULL, true, NULL, false),
  (902, '{"en_US": "To the shop"}', '{"en_US": "Shop"}', '{"en_US": "<p>Have a look.</p>"}', NULL, NULL, NULL, true, 'shop@helpdesk.example.com', false);
 SELECT oom_enterprise.keep('mail_template', 'rows');
