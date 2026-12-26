@@ -20,6 +20,8 @@ LOADS = {
     "planning": "pan_planning",
     "planning_repeats": "pan_planning",
     "barcode": "pan_barcode",
+    "approvals": "pan_approvals",
+    "approvals_purchase": "pan_approvals_purchase",
     "documents": "pan_documents",
     "dashboards": "pan_dashboards",
     "marketing": "pan_marketing_automation",

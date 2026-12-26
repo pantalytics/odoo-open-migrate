@@ -46,6 +46,8 @@ def test_modules_of_one_app_are_one_answer():
         ("sale_planning", "Planning with projects and sales", LOST),
         ("project_forecast", "Planning with projects and sales", LOST),
         ("web_studio", "Studio", PARTLY),
+        ("approvals", "Approvals", REPLACED),
+        ("approvals_purchase_stock", "Approvals to purchase orders", REPLACED),
         ("stock_barcode", "Barcode", REPLACED),
         ("stock_barcode_picking_batch", "Barcode for batches and waves", REPLACED),
         ("stock_barcode_mrp", "Barcode in manufacturing", LOST),

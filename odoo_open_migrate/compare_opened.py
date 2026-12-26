@@ -52,6 +52,7 @@ class Opened:
         self._reports()
         self._bank_fees()
         self._campaigns()
+        self._approvals()
 
     def now(self, model: str, old: int) -> tuple[str, int] | None:
         for first, there, new, n in self.became.get(model, ()):
@@ -197,6 +198,14 @@ class Opened:
                 f"SELECT c.id {now} JOIN link_tracker_click c ON c.mailing_trace_id = t.id "
                 "AND c.mass_mailing_id = t.mass_mailing_id",
             )
+
+    def _approvals(self) -> None:
+        """Who has to approve a request keeps the activity that asks it, with the open app's type
+        of activity and as one that the app closes itself."""
+        if "approval.request" in self.became and self.cmp.both("mail_activity"):
+            sql = "SELECT t.id FROM mail_activity t WHERE t.res_model = 'approval.request'"
+            for column in ("activity_type_id", "automated"):
+                self.named["mail_activity", column] = self._ids("ref", sql)
 
     def _payments(self) -> None:
         lines = "account_payment_method_line"

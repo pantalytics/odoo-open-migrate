@@ -109,6 +109,24 @@ a location or package is not required when Storage Locations or Packages is off,
 validate. What the app has no setting for (a scan of the product or lot itself, showing reserved
 serial numbers) is named, and never replaced by a stricter one.
 
+**Approvals** (`loads/approvals.py`, then `loads/approvals_purchase.py`):
+
+- **It goes in with SQL**, because the app lets nobody write a status or an answer. Each request has its
+  status, answers, history, files and dates. When an answer was given had no column: the history says
+  it, and nothing is guessed.
+- **Nobody is asked again.** Who still has to answer keeps the activity with its date; who had none gets
+  one, without a mail.
+- **The minimum of a request** is never more than the people on it. An approval type can have changed
+  after somebody asked, and one more than there are would refuse the request at the first yes.
+- **A subject that was only the number** becomes the number, and the approval type the subject. New
+  requests count on.
+- **Own requests:** allowed on an approval type where somebody had approved their own, and on a request
+  that waits for its own requester. The report names it, so that it can be turned off.
+- **A refusal** always refused the request. Here one of an approver who is not required only does when the
+  minimum cannot be reached any more.
+- **Rights:** Officer sees all requests, Manager also sets up the types. Neither goes further than it did.
+- **No place here:** a payment method, the warehouse of a product, a request without a type.
+
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
 as the place of a menu, and only an update puts those back. Updating only some modules could not be

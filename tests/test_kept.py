@@ -66,12 +66,19 @@ def test_an_open_app_without_what_the_load_uses_is_a_named_stop():
 
 
 CORE = re.compile(  # Community's own models, as far as the load scripts use them
-    r"(hr|ir|mail|mailing|product|project|rating|res|resource|sale|stock|utm)\..*"
+    r"(hr|ir|mail|mailing|product|project|purchase|rating|res|resource|sale|stock|utm)\..*"
     r"|account\.(account|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"
 )
 NOT_OURS = {"pan_changed", "pan_refused", "pan_saved"}  # values of a selection
 MODULES = {f"pan_{n}" for n in ("accounting", "documents", "field_service", "helpdesk", "sign")}
-MODULES |= {"pan_barcode", "pan_dashboards", "pan_marketing_automation", "pan_planning"}
+MODULES |= {
+    "pan_approvals",
+    "pan_approvals_purchase",
+    "pan_barcode",
+    "pan_dashboards",
+    "pan_marketing_automation",
+    "pan_planning",
+}
 
 
 @pytest.mark.parametrize("name", plan.LOADS)
@@ -152,7 +159,7 @@ def test_a_link_to_a_moved_record_points_to_where_it_is_now():
 
 def test_a_load_that_links_to_moved_records_comes_after_the_ones_that_move_them():
     order = list(plan.LOADS)
-    for moves in ("accounting", "helpdesk", "sign", "knowledge"):
+    for moves in ("accounting", "helpdesk", "sign", "knowledge", "approvals"):
         assert order.index("documents") > order.index(moves)
     for later in ("sign", "field_service"):
         assert order.index(later) > order.index("helpdesk")

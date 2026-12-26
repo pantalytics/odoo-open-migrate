@@ -63,6 +63,17 @@
   "barcode": {
     "stock.picking.type": "pan_barcode_all pan_barcode_destination pan_barcode_extra pan_barcode_pack pan_barcode_source"
   },
+  "approvals": {
+    "pan.approval.type": "active allow_own approver_ids choose_approvers company_id description image in_order minimum name number_prefix sequence sequence_id use_amount use_date use_files use_location use_manager use_partner use_period use_products use_quantity use_reference",
+    "pan.approval.type.approver": "required sequence type_id user_id",
+    "pan.approval.request": "_manager allow_own amount chosen_user_ids company_id currency_id date date_end date_start file_ids in_order location minimum name number partner_id quantity reason reference state submit_date submit_round type_id user_id",
+    "pan.approval.approver": "counts request_id required sequence state user_id",
+    "pan.approval.line": "name product_id quantity request_id sequence uom_id"
+  },
+  "approvals_purchase": {
+    "pan.approval.type": "creates_order",
+    "pan.approval.line": "purchase_line_ids vendor_id"
+  },
   "documents": {
     "dms.access.group": "explicit_user_ids group_ids name pan_role perm_create perm_unlink perm_write",
     "dms.category": "name",

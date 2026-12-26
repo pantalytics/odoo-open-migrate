@@ -637,10 +637,26 @@
     },
     "approvals": {
       "app": "Approvals",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Requests are in the export only. OCA's tier validation can ask approval on orders and invoices, but not on free requests."
+      "verdict": "replaced",
+      "install": [
+        "pan_approvals"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-approvals"
+      ],
+      "note": "Types, requests, answers, files and history go to Open Approvals. Nobody is asked again."
+    },
+    "approvals_purchase": {
+      "app": "Approvals to purchase orders",
+      "verdict": "replaced",
+      "install": [
+        "pan_approvals",
+        "pan_approvals_purchase"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-approvals"
+      ],
+      "note": "An approved request still becomes a request for quotation, linked to the orders it had."
     },
     "esg": {
       "app": "ESG",
@@ -963,6 +979,7 @@
     ["marketing_automation_*", "marketing_automation"],
     ["voip", "voip"],
     ["voip_*", "voip"],
+    ["approvals_purchase*", "approvals_purchase"],
     ["approvals", "approvals"],
     ["approvals_*", "approvals"],
     ["documents_approvals", "approvals"],

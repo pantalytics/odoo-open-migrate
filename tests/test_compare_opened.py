@@ -151,6 +151,19 @@ def test_only_the_mail_of_a_campaign_may_become_a_draft_for_nobody():
     assert ("mailing_mailing", "state") not in Opened(Cmp(), values(columns=flagged)).named
 
 
+def test_who_has_to_approve_keeps_the_activity_with_another_type():
+    """The kind of activity may differ, whose it is and for when may not."""
+    opened = Opened(Cmp(("mail_activity",)), values())
+    assert ("mail_activity", "activity_type_id") not in opened.named
+    cmp = Cmp(("mail_activity",))
+    said = cmp.runner.settled(cmp.job_dir)
+    said["became"] = {**said.get("became", {}), "approval.request": [[1, "x", 1, 1]]}
+    cmp.runner.settled = lambda _job: said
+    named = Opened(cmp, values()).named
+    assert named["mail_activity", "activity_type_id"] and named["mail_activity", "automated"]
+    assert not {("mail_activity", c) for c in ("user_id", "date_deadline")} & set(named)
+
+
 def test_a_report_that_was_a_version_of_enterprises_stands_alone():
     assert Opened(Cmp(("account_report",)), values()).named["account_report", "root_report_id"]
     assert ("account_report", "root_report_id") not in Opened(Cmp(), values()).named
