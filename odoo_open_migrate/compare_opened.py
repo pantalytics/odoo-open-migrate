@@ -51,6 +51,7 @@ class Opened:
         self._files()
         self._reports()
         self._bank_fees()
+        self._campaigns()
 
     def now(self, model: str, old: int) -> tuple[str, int] | None:
         for first, there, new, n in self.became.get(model, ()):
@@ -166,6 +167,36 @@ class Opened:
             )
             named = self._ids("ref", sql)
             self.named["account_reconcile_model_line", "account_id"] = named
+
+    def _campaigns(self) -> None:
+        """The mail of an activity is the campaign's now: a draft for Email Marketing, for nobody
+        by itself. Two activities that shared one have one each, with what theirs sent."""
+        flag, link = "use_in_marketing_automation", "marketing_trace_id"
+        if "automation_record_step" not in self.cmp.tables("work"):
+            return
+        columns = self.values.ref.columns
+        if flag in columns.get("mailing_mailing", ()):
+            had = self._ids("ref", f"SELECT t.id FROM mailing_mailing t WHERE t.{flag}")
+            drafts = "SELECT t.id FROM mailing_mailing t WHERE t.state = 'draft'"
+            now = self._ids("work", drafts)
+            self.named["mailing_mailing", "state"] = had & now
+            ours = self._ids("work", f"{drafts} AND t.pan_automation_step_id IS NOT NULL")
+            self.named["mailing_mailing", "mailing_domain"] = had & ours
+        if link in columns.get("mailing_trace", ()):
+            had = self._ids("ref", f"SELECT t.id FROM mailing_trace t WHERE t.{link} IS NOT NULL")
+            now = (
+                "FROM mailing_trace t JOIN automation_record_step r ON r.id = t.pan_record_step_id "
+                "JOIN automation_configuration_step s ON s.id = r.configuration_step_id "
+                "AND s.pan_mailing_id = t.mass_mailing_id"
+            )
+            self.named["mailing_trace", "mass_mailing_id"] = had & self._ids(
+                "work", f"SELECT t.id {now}"
+            )
+            self.named["link_tracker_click", "mass_mailing_id"] = self._ids(
+                "work",
+                f"SELECT c.id {now} JOIN link_tracker_click c ON c.mailing_trace_id = t.id "
+                "AND c.mass_mailing_id = t.mass_mailing_id",
+            )
 
     def _payments(self) -> None:
         lines = "account_payment_method_line"

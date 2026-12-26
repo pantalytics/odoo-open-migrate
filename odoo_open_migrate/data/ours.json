@@ -7,6 +7,9 @@
   "pan_documents": "https://github.com/pantalytics/odoo-open-documents",
   "pan_field_service": "https://github.com/pantalytics/odoo-open-field-service",
   "pan_helpdesk": "https://github.com/pantalytics/odoo-open-helpdesk",
+  "automation_oca": "https://github.com/pantalytics/odoo-open-marketing-automation",
+  "pan_marketing_automation": "https://github.com/pantalytics/odoo-open-marketing-automation",
+  "pan_marketing_automation_sms": "https://github.com/pantalytics/odoo-open-marketing-automation",
   "pan_sign": "https://github.com/pantalytics/odoo-open-sign",
   "pan_sign_sale": "https://github.com/pantalytics/odoo-open-sign"
 }

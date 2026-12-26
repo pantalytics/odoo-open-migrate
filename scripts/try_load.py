@@ -7,6 +7,7 @@ Makes a fresh database, installs the modules, runs `tests/fixtures/kept/<name>.s
 must change nothing), then `tests/fixtures/kept/<name>_check.py` in the same shell: plain
 asserts on `env`. With a `<name>_settled.py` settle.py runs too, and then that. Everything it
 starts has its own name and is removed. Needs Docker.
+--then runs another load script after it, one that needs what the first brought.
 --fixture takes other rows for the same script, such as the tables of an older version.
 --keep-db leaves the database for a look in the browser and prints how to start Odoo on it.
 """
@@ -53,6 +54,7 @@ def main() -> int:
     ap.add_argument("--install", required=True)
     ap.add_argument("--addons", action="append", default=[])
     ap.add_argument("--fixture", default="", help="other rows, e.g. documents_17 (default: name)")
+    ap.add_argument("--then", action="append", default=[], help="a load script that follows it")
     ap.add_argument("--pip", default="", help="python packages the modules need")
     ap.add_argument("--keep-db", action="store_true")
     a = ap.parse_args()
@@ -136,7 +138,7 @@ def main() -> int:
         psql(KEEP + (FIXTURES / f"{fixture}.sql").read_text())
         prelude = (LOADS / "kept.py").read_text()
         check = (FIXTURES / f"{fixture}_check.py").read_text()
-        todo = [prelude + plan.load_script(a.name)] * 2
+        todo = [prelude + plan.load_script(name) for name in (a.name, *a.then)] * 2
         todo.append(prelude + check + f"\nprint('OOM check {fixture} ok')\n")
         settled = FIXTURES / f"{fixture}_settled.py"
         if settled.exists():  # what has to be true after settle.py too

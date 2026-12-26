@@ -117,6 +117,40 @@ def test_what_a_contract_invoices_now_is_not_invoiced_from_the_order():
     assert opened.named["sale_order", "invoice_status"] == {2}
 
 
+class Mailings(Cmp):
+    """Mails 1 to 3 were of campaigns, 4 was not; 3 was sent off by somebody after the load."""
+
+    def q(self, db, sql):
+        if "pan_automation_step_id" in sql:
+            ids = [1, 4]
+        elif "state = 'draft'" in sql:
+            ids = [1, 2, 4]
+        elif "use_in_marketing_automation" in sql:
+            ids = [1, 2, 3]
+        elif "marketing_trace_id" in sql:
+            ids = [10, 11]
+        elif "link_tracker_click" in sql:
+            ids = [20]
+        else:
+            ids = [11, 12] if "pan_mailing_id = t.mass_mailing_id" in sql else [99]
+        return [{"id": i} for i in ids]
+
+
+def test_only_the_mail_of_a_campaign_may_become_a_draft_for_nobody():
+    flagged = {
+        "mailing_mailing": {"use_in_marketing_automation": "boolean"},
+        "mailing_trace": {"marketing_trace_id": "integer"},
+    }
+    named = Opened(Mailings(("automation_record_step",)), values(columns=flagged)).named
+    assert named["mailing_mailing", "state"] == {1, 2}
+    assert named["mailing_mailing", "mailing_domain"] == {1}
+    assert named["mailing_trace", "mass_mailing_id"] == {11}
+    assert named["link_tracker_click", "mass_mailing_id"] == {20}
+    without = Opened(Mailings(("automation_record_step",)), values()).named
+    assert ("mailing_mailing", "state") not in without
+    assert ("mailing_mailing", "state") not in Opened(Cmp(), values(columns=flagged)).named
+
+
 def test_a_report_that_was_a_version_of_enterprises_stands_alone():
     assert Opened(Cmp(("account_report",)), values()).named["account_report", "root_report_id"]
     assert ("account_report", "root_report_id") not in Opened(Cmp(), values()).named

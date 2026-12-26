@@ -35,6 +35,10 @@ GIVEN_OPEN = {
     ("account.group_account_manager", "account.group_account_user"),
     ("account.group_account_manager", "account.group_account_readonly"),
     ("account.group_account_manager", "account.group_account_basic"),
+    (
+        "marketing_automation.group_marketing_automation_user",
+        "mass_mailing.group_mass_mailing_user",
+    ),
 }
 
 USERS = (

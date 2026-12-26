@@ -19,6 +19,8 @@ LOADS = {
     "knowledge": "document_page",
     "documents": "pan_documents",
     "dashboards": "pan_dashboards",
+    "marketing": "pan_marketing_automation",
+    "marketing_people": "pan_marketing_automation",
 }
 
 

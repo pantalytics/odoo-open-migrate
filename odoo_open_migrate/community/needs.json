@@ -75,5 +75,19 @@
   "dashboards": {
     "spreadsheet.spreadsheet": "active company_id contributor_group_ids contributor_ids name owner_id reader_group_ids reader_ids spreadsheet_binary_data spreadsheet_tag_ids",
     "spreadsheet.spreadsheet.tag": "name"
+  },
+  "marketing": {
+    "automation.configuration": "_get_eval_context _message_log _pan_mailing_step_types active company_id editable_domain field_id is_periodic model model_id name pan_mailing_list_ids pan_user_id pan_utm_campaign_id state tag_ids",
+    "automation.configuration.step": "_trigger_types configuration_id domain expiry expiry_interval expiry_interval_type mail_author_id name pan_mailing_id parent_id server_action_id step_type trigger_interval trigger_interval_type trigger_type",
+    "automation.tag": "color name",
+    "mailing.filter": "mailing_domain",
+    "mailing.mailing": "contact_list_ids mailing_domain pan_automation_step_id pan_configuration_id source_id state"
+  },
+  "marketing_people": {
+    "automation.configuration": "_pan_mailing_step_types model",
+    "automation.configuration.step": "_pan_waits expiry expiry_interval expiry_interval_type name pan_mailing_id step_type trigger_interval trigger_interval_type trigger_type",
+    "automation.record": "configuration_id is_orphan_record is_test model pan_end_reason res_id state",
+    "automation.record.step": "configuration_id configuration_step_id do_not_wait error_trace expiry_date is_test mail_clicked_on mail_opened_on mail_replied_on mail_status name pan_not_sent pan_reason pan_run parent_id parent_position processed_on record_id scheduled_date state step_type trigger_type",
+    "mailing.trace": "mass_mailing_id pan_record_step_id"
   }
 }

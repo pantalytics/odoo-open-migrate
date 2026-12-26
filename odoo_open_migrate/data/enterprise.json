@@ -624,10 +624,26 @@
     },
     "marketing_automation": {
       "app": "Marketing Automation",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Contacts and sent mailings stay. Campaigns with steps are in the export only and stop running."
+      "verdict": "replaced",
+      "install": [
+        "pan_marketing_automation"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-marketing-automation"
+      ],
+      "note": "Campaigns, activities, participants and figures come along, all campaigns stopped. Start each when the old Odoo has stopped: everyone goes on where they were."
+    },
+    "marketing_automation_sms": {
+      "app": "Text messages in campaigns",
+      "verdict": "replaced",
+      "install": [
+        "pan_marketing_automation",
+        "pan_marketing_automation_sms"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-marketing-automation"
+      ],
+      "note": "Text messages stay activities of their campaign, with their figures."
     },
     "social": {
       "app": "Social Marketing",
@@ -774,6 +790,7 @@
     "mail_enterprise": "not_needed",
     "mail_mobile": "not_needed",
     "maintenance_worksheet": "worksheets",
+    "marketing_automation_sms": "marketing_automation_sms",
     "mass_mailing_sale_subscription": "subscriptions",
     "mrp_account_enterprise": "accounting",
     "mrp_accountant": "accounting",
