@@ -31,21 +31,20 @@ def told(i):
 
 
 # --- the conditions of the app: only where they change nothing
-assert {i for i, c in campaign.items() if c.pan_all_contacts} == {1, 4, 5, 8, 14, 15}
+assert {i for i, c in campaign.items() if c.pan_all_contacts} == {1, 4, 8, 14, 15}
 assert {i: c.pan_mailing_list_ids.ids for i, c in campaign.items() if c.pan_mailing_list_ids} == {
     7: [51]
 }
 assert "Friends" in told(8) and "On the mail" in told(9) and "mailing lists" not in told(2).lower()
 assert campaign[9]._pan_lists().ids == [51]
 
-# --- a filter that names the user is about the responsible now, and says so
-assert campaign[5].editable_domain == "[('create_uid', '=', uid)]" and found[5] == {9203, 9205}
-assert "user.id" in told(5) and "names the user" in told(5)
+# --- a filter that asks who the user is let nobody in, and does not here: Enterprise reads values only
 only = campaign[16].automation_step_ids
-assert only.domain == "[('create_uid', '!=', uid)]" and "names the user" in told(16)
+assert only.domain == "[(0, '=', 1)]" and "user.id" in told(16)
+assert any("5 filters are more than plain values" in note for note in said), said
 
 # --- what cannot be read lets nobody in, and does not start
-for i, word in ((6, "nothing_here"), (10, "ref("), (11, "user.partner_id")):
+for i, word in ((5, "user.id"), (6, "nothing_here"), (10, "ref("), (11, "user.partner_id")):
     assert campaign[i].editable_domain == "[(0, '=', 1)]" and not found[i], i
     assert "does not work here" in told(i) and word in told(i), i
 assert campaign[12].editable_domain == "[(0, '=', 1)]" and not found[12]
@@ -66,7 +65,7 @@ def send(self, message, *args, **kw):
 
 
 IrMail = type(env["ir.mail_server"])
-starts = {i for i in campaign if i not in (6, 10, 11, 12, 13)}
+starts = {i for i in campaign if i not in (5, 6, 10, 11, 12, 13)}
 with (
     patch.object(IrMail, "send_email", send),
     patch.object(IrMail, "_connect__", lambda *a, **k: None),

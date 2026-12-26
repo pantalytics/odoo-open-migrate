@@ -1,4 +1,5 @@
-"""A campaign's filter in words the open app evaluates: `user.id` is `uid` there, and only that."""
+"""Which filters of a campaign Enterprise could read: values only. Any other let nobody in, measured
+on its 18.0 and 19.0 (docs/enterprise.md), so it may not let anybody in here either."""
 
 import ast
 from pathlib import Path
@@ -8,37 +9,28 @@ import pytest
 LOAD = Path(__file__).parent.parent / "odoo_open_migrate/community/loads/marketing.py"
 
 
-def plain(text):
+def is_plain(text):
     """The function of the load script, which itself needs Odoo to run."""
     tree = ast.parse(LOAD.read_text())
-    tree.body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "plain"]
+    tree.body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "is_plain"]
     space = {"ast": ast}
     exec(compile(tree, "marketing", "exec"), space)
-    return space["plain"](text)
+    return space["is_plain"](text)
 
 
 @pytest.mark.parametrize(
-    ("text", "expected", "named"),
+    ("text", "plain"),
     [
-        ('[("user_id", "=", user.id)]', "[('user_id', '=', uid)]", True),
-        ('[("user_id", "=", uid)]', '[("user_id", "=", uid)]', True),
-        ('[("user_id.id", "=", 3)]', '[("user_id.id", "=", 3)]', False),
-        ('[("name", "=", "user.id")]', '[("name", "=", "user.id")]', False),
-        # what a record of the user says is not known here: it stays, and does not work
-        (
-            '[("a", "=", user.id), ("b", "=", user.name)]',
-            "[('a', '=', uid), ('b', '=', user.name)]",
-            True,
-        ),
-        ('[("a", "=", user.partner_id.id)]', '[("a", "=", user.partner_id.id)]', True),
-        # a name the filter made itself is not the user
-        (
-            '[("id", "in", [user.id for user in []])]',
-            '[("id", "in", [user.id for user in []])]',
-            False,
-        ),
-        ('[("id", "=", ', '[("id", "=", ', False),
+        ("[]", True),
+        ('["|", ("a", "=", -1), ("b", "in", [1, 2])]', True),
+        ('[("user_id.id", "=", 3), ("active", "=", False)]', True),
+        ('[("name", "=", "user.id")]', True),
+        ('[("user_id", "=", user.id)]', False),
+        ('[("user_id", "=", uid)]', False),
+        ('[("create_date", ">", context_today())]', False),
+        ('[("id", "in", [user.id for user in []])]', False),
+        ('[("id", "=", ', False),
     ],
 )
-def test_only_the_number_of_the_user_is_rewritten(text, expected, named):
-    assert plain(text) == (expected, named)
+def test_a_filter_is_plain_when_it_holds_values_only(text, plain):
+    assert is_plain(text) is plain
