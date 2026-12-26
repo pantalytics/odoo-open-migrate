@@ -1,4 +1,5 @@
 -- Rentals with serial numbers and stock moves, and what the website had, as strip.sql leaves them. Every name is invented.
+-- try_load.py rental --then rental_orders --then rental_stock --then rental_website --fixture rental_stock --install pan_rental_stock,pan_website_rental
 INSERT INTO res_partner (id, name, complete_name, active, type, is_company, commercial_partner_id, autopost_bills)
 VALUES (9002, 'Customer', 'Customer', true, 'contact', true, 9002, 'ask');
 CREATE TEMP TABLE unit AS SELECT (SELECT res_id FROM ir_model_data WHERE module = 'uom' AND name = 'product_uom_unit') AS one,

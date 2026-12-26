@@ -1,4 +1,5 @@
 -- Rental's periods, prices and orders without Inventory, as strip.sql leaves them. Every name is invented.
+-- try_load.py rental --then rental_orders --install pan_rental
 INSERT INTO res_partner (id, name, complete_name, active, type, is_company, commercial_partner_id, autopost_bills)
 VALUES (9001, 'Branch', 'Branch', true, 'contact', true, 9001, 'ask'), (9002, 'Customer', 'Customer', true, 'contact', true, 9002, 'ask');
 CREATE TEMP TABLE branch AS SELECT * FROM res_company WHERE id = 1;

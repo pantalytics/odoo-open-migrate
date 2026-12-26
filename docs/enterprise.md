@@ -164,8 +164,9 @@ serial numbers) is named, and never replaced by a stricter one.
   ordinary sales order now), a price in another currency than its price list, a price of a variant
   or for a period that is gone, a price of a product that is not rented out. They are in the export
   and counted in the report.
-- **Not checked on an Enterprise database older than 19.** A column with another name there is not
-  read, and its values are in the export.
+- **The names of the columns** were read from a 19.0 database only. The stand-ins came along from 17.0
+  too, with those same names. One that an older version calls something else is not read, and its
+  values are in the export.
 
 **Approvals** (`loads/approvals.py`, then `loads/approvals_purchase.py`):
 

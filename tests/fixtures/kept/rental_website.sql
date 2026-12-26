@@ -1,4 +1,5 @@
 -- What a load cannot place: a clock per website, an unknown unit, and rented goods on a shelf. Every name is invented.
+-- try_load.py rental_stock --then rental_website --fixture rental_website --install pan_rental_stock,pan_website_rental
 INSERT INTO res_partner (id, name, complete_name, active, type, is_company, commercial_partner_id, autopost_bills)
 SELECT i, 'Branch ' || i, 'Branch ' || i, true, 'contact', true, i, 'ask' FROM generate_series(9001, 9003) i;
 CREATE TEMP TABLE branch AS SELECT * FROM res_company WHERE id = 1;
