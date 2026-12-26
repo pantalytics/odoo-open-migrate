@@ -15,4 +15,17 @@
     <field name="code">model.search([])</field><field name="interval_type">days</field></record>
   <record id="method_bank_file" model="account.payment.method"><field name="name">Bank File</field>
     <field name="code">x_bank_file</field><field name="payment_type">outbound</field></record>
+    <!-- Export templates: one of its own, one a person adds a line to (customer.py). -->
+    <record id="export_plain" model="ir.exports">
+        <field name="name">Support levels</field>
+        <field name="resource">res.partner</field>
+    </record>
+    <record id="export_plain_line" model="ir.exports.line">
+        <field name="export_id" ref="export_plain"/>
+        <field name="name">support_level</field>
+    </record>
+    <record id="export_theirs" model="ir.exports">
+        <field name="name">Support contacts</field>
+        <field name="resource">res.partner</field>
+    </record>
 </odoo>

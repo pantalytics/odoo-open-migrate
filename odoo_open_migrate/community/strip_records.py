@@ -8,10 +8,11 @@ ONLY_ODOOS = (
     "account.payment.method", "account.report", "barcode.rule", "iap.service",
     "mail.activity.type", "onboarding.onboarding", "payment.method", "payment.provider",
     "website.configurator.feature", "website.menu", "website.snippet.filter",
-    "ir.actions.", "ir.asset", "ir.cron", "ir.default", "ir.embedded.actions", "ir.model.access",
-    "ir.module.category", "ir.rule", "ir.ui.menu", "ir.ui.view", "base.automation", "digest.tip",
-    "mail.message.subtype", "mail.template", "report.layout", "report.paperformat", "res.groups",
-    "sms.template", "spreadsheet.dashboard", "theme.", "web_tour.tour", "website.page",
+    "ir.actions.", "ir.asset", "ir.cron", "ir.default", "ir.embedded.actions", "ir.exports",
+    "ir.model.access", "ir.module.category", "ir.rule", "ir.ui.menu", "ir.ui.view",
+    "base.automation", "digest.tip", "mail.message.subtype", "mail.template", "report.layout",
+    "report.paperformat", "res.groups", "sms.template", "spreadsheet.dashboard", "theme.",
+    "web_tour.tour", "website.page",
 )  # fmt: skip
 _logging.getLogger("odoo.models.unlink").setLevel(_logging.WARNING)
 env = env(context=dict(env.context, _force_unlink=True, active_test=False, prefetch_fields=False))
@@ -57,6 +58,20 @@ def edited_dashboards(records):
     return records.browse(set(records.ids) & {i for (i,) in cr.fetchall()})
 
 
+def edited_exports(records):
+    """Enterprise's own export templates that somebody changed, or the lines of those."""
+    cr.execute(
+        "SELECT e.id FROM ir_exports e JOIN ir_model_data d ON d.model = 'ir.exports' "
+        "AND d.res_id = e.id WHERE d.module IN (SELECT name FROM oom_enterprise.off) "
+        "AND (e.write_uid > 1 OR EXISTS (SELECT 1 FROM ir_exports_line l "
+        "WHERE l.export_id = e.id AND (l.create_uid > 1 OR l.write_uid > 1)))"
+    )
+    theirs = {i for (i,) in cr.fetchall()}
+    if records._name == "ir.exports":
+        return records.browse(set(records.ids) & theirs)
+    return records.filtered(lambda line: line.export_id.id in theirs)
+
+
 def payment_methods_out(methods):
     """A way to pay only Enterprise had (a SEPA file) is no choice for a new payment any more.
     A payment made with it keeps its name: Odoo only takes a line in use off its journal.
@@ -90,6 +105,8 @@ for model, ids in cr.fetchall():
         records = env[model].browse(ids).exists()
         if model == "spreadsheet.dashboard":
             records -= edited_dashboards(records)
+        if model.startswith("ir.exports"):
+            records -= edited_exports(records)
         if model == "account.payment.method":
             records -= payment_methods_out(records)
         if records:

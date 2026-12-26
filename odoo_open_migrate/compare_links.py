@@ -16,6 +16,7 @@ from .compare_types import in_english, text_sql
 
 SAME_LINK = ("ttype", "link", "a", "b")
 GROUPS = "res.groups"
+TAXED = {"product_taxes_rel": "customer", "product_supplier_taxes_rel": "vendor"}
 BUCKET = 20_000
 SMALL = 50_000  # links read at once
 WINDOW = 200_000  # ids of one model whose values per company are read at a time
@@ -403,7 +404,9 @@ def _by_the_hop(values) -> list[dict]:
     """What Odoo itself changed on records of the customer's, and a person may want otherwise."""
     items = []
     for link, ids in values.links_made.items():
-        which = "customer" if link == "product_taxes_rel" else "vendor"
+        if link not in TAXED:
+            continue
+        which = TAXED[link]
         items.append(
             {"what": f"{len(ids)} products got a {which} tax of another company",
              "where": "Sales, Products", "stops": False,

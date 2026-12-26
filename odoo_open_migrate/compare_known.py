@@ -364,6 +364,16 @@ def for_hops(hops: list[str]) -> Known:
             ("account_move", "access_token"): was_empty,
             ("purchase_order", "access_token"): was_empty,
         },
+        # Everybody is in the channels that a module made: Odoo adds who is not when it writes
+        # a group of theirs. Either way round, as the field is on the contact and the channel.
+        made={
+            "discuss_channel_member": " UNION ALL ".join(
+                f"SELECT t.{a}_id AS a, t.{b}_id AS b FROM discuss_channel_member t "
+                "WHERE t.partner_id IS NOT NULL AND EXISTS (SELECT 1 FROM ir_model_data d "
+                "WHERE d.model = 'discuss.channel' AND d.res_id = t.channel_id)"
+                for a, b in (("partner", "channel"), ("channel", "partner"))
+            )
+        },
         # Odoo works it out from the user, and leaves an archived one out only at times.
         sql={("res_partner", "partner_share"): (_SHARED, _SHARED)},
     )
