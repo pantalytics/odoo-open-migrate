@@ -88,6 +88,19 @@ class Kept:
             out.setdefault(row[left], []).append(row[right])
         return out
 
+    def linked(self, model, name):
+        """The many2many field `name` of `model` as {record id: [ids]}, by the table and columns
+        that the backup says it is in."""
+        self.cr.execute(
+            f"SELECT link, link_from, link_to FROM {self.SCHEMA}.fields "
+            "WHERE model = %s AND name = %s AND ttype = 'many2many'",
+            (model, name),
+        )
+        found = self.cr.fetchone()
+        if not found or not {found[1], found[2]} <= self.columns(found[0]):
+            return {}
+        return self.pairs(*found)
+
     def pointing(self, table, relation, name):
         """The column of a kept `table` that pointed to a `relation`, by what the backup says of
         its own fields: `name` when there is one, or the only one there is, else None."""

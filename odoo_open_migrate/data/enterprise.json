@@ -433,10 +433,66 @@
     },
     "rental": {
       "app": "Rental",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Rental orders stay as ordinary sales orders. Pick-up and return dates and the rental schedule are in the export only."
+      "verdict": "replaced",
+      "install": [
+        "pan_rental",
+        "pan_rental_schedule"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-rental",
+        "https://github.com/pantalytics/odoo-open-planning"
+      ],
+      "note": "Rentals keep their period, price and invoices, with what was picked up and returned. Prices per period and late prices come along."
+    },
+    "rental_stock": {
+      "app": "Rental with stock",
+      "verdict": "replaced",
+      "install": [
+        "pan_rental",
+        "pan_rental_stock"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-rental"
+      ],
+      "note": "Serial numbers, preparation time and the goods at customers come along. Stock does not move. Open transfers of rentals are cancelled: pick up and return on the order."
+    },
+    "rental_website": {
+      "app": "Rental on the website",
+      "verdict": "replaced",
+      "install": [
+        "pan_rental",
+        "pan_website_rental"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-rental"
+      ],
+      "note": "Customers rent in your shop. The days you are closed and the shortest rental come along."
+    },
+    "rental_website_stock": {
+      "app": "Rental on the website with stock",
+      "verdict": "replaced",
+      "install": [
+        "pan_rental",
+        "pan_rental_stock",
+        "pan_website_rental",
+        "pan_website_rental_stock"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-rental"
+      ],
+      "note": "The shop rents out what is free."
+    },
+    "rental_pos": {
+      "app": "Rental in Point of Sale",
+      "verdict": "replaced",
+      "install": [
+        "pan_rental",
+        "pan_rental_pos"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-rental"
+      ],
+      "note": "A rental is paid from the sales order, not at the till."
     },
     "commission": {
       "app": "Sales commissions",
@@ -900,7 +956,7 @@
     "pos_restaurant_appointment": "appointments",
     "pos_restaurant_urban_piper": "pos_delivery",
     "pos_sale_purchase_stock_inter_company_rules": "inter_company_orders",
-    "pos_sale_stock_renting": "rental",
+    "pos_sale_stock_renting": "rental_pos",
     "pos_sale_subscription": "subscriptions",
     "pos_tyro": "pos_terminals",
     "product_barcodelookup": "barcode_lookup",
@@ -938,7 +994,7 @@
     "sale_project_forecast": "planning_sale",
     "sale_purchase_inter_company_rules": "inter_company_orders",
     "sale_purchase_stock_inter_company_rules": "inter_company_orders",
-    "sale_stock_renting": "rental",
+    "sale_stock_renting": "rental_stock",
     "sale_timesheet_enterprise": "timesheets",
     "sale_timesheet_enterprise_holidays": "timesheets",
     "sign_ai": "ai",
@@ -1035,8 +1091,8 @@
     ["sale_subscription_*", "subscriptions"],
     ["sale_renting", "rental"],
     ["sale_renting_*", "rental"],
-    ["website_sale_renting*", "rental"],
-    ["website_sale_stock_renting*", "rental"],
+    ["website_sale_renting*", "rental_website"],
+    ["website_sale_stock_renting*", "rental_website_stock"],
     ["sale_commission", "commission"],
     ["sale_commission_*", "commission"],
     ["planning", "planning"],

@@ -38,7 +38,7 @@ CREATE TABLE oom_enterprise.tables (name text PRIMARY KEY, kept text, kind text,
                                     module text);
 CREATE TABLE oom_enterprise.carried (name text, id int, PRIMARY KEY (name, id));
 CREATE TABLE oom_enterprise.fields (model text, name text, ttype text, relation text, label text,
-                                    state text);
+                                    state text, link text, link_from text, link_to text);
 CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, value text);
 CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
 CREATE TABLE oom_enterprise.edited (id int, name text, model text, arch jsonb, base text);

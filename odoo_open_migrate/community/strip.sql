@@ -4,7 +4,7 @@
 
 CREATE TABLE oom_enterprise.tables (name text PRIMARY KEY, kept text NOT NULL, kind text NOT NULL, model text, module text);
 CREATE TABLE oom_enterprise.fields (model text, name text, ttype text, relation text, label text, state text,
-                                    PRIMARY KEY (model, name));
+                                    link text, link_from text, link_to text, PRIMARY KEY (model, name));
 CREATE TABLE oom_enterprise.carried (name text, id int, PRIMARY KEY (name, id));
 CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, value text);
 CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
@@ -93,7 +93,8 @@ END $$;
 INSERT INTO oom_enterprise.fields
   SELECT f.model, f.name, f.ttype, f.relation,
          CASE jsonb_typeof(to_jsonb(f.field_description)) WHEN 'object'
-              THEN to_jsonb(f.field_description) ->> 'en_US' ELSE f.field_description::text END, f.state
+              THEN to_jsonb(f.field_description) ->> 'en_US' ELSE f.field_description::text END, f.state,
+         f.relation_table, f.column1, f.column2
     FROM ir_model_fields f WHERE f.id IN (SELECT id FROM gone_fields);
 
 -- 1. Values of a Community selection that only Enterprise knows. The value is kept; the

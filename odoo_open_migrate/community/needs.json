@@ -80,6 +80,28 @@
     "pan.approval.type": "creates_order",
     "pan.approval.line": "purchase_line_ids vendor_id"
   },
+  "rental": {
+    "pan.rental.period": "active duration name overnight pickup_time return_time unit",
+    "pan.rental.price": "currency_id period_id price pricelist_id product_ids product_tmpl_id",
+    "product.template": "pan_late_price_day pan_late_price_hour pan_preparation_hours pan_rent_ok",
+    "res.company": "pan_late_margin_hours pan_late_price_day pan_late_price_hour pan_preparation_hours pan_rental_cost_product_id"
+  },
+  "rental_orders": {
+    "pan.rental.handover": "company_id date kind order_id order_line_id product_id quantity undone",
+    "res.company": "pan_rental_cost_product_id",
+    "sale.order": "pan_can_pickup pan_can_return pan_is_rental pan_next_action_date pan_rental_start pan_rental_status pan_rental_stop",
+    "sale.order.line": "pan_cost_kind pan_cost_of_id pan_is_rental pan_qty_lost pan_qty_out pan_qty_returned pan_rental_start pan_rental_stop"
+  },
+  "rental_stock": {
+    "pan.rental.handover": "company_id date kind lot_id move_ids order_id order_line_id product_id quantity undone",
+    "res.company": "pan_rental_location_id",
+    "sale.order.line": "_pan_get_waiting pan_is_rental pan_lot_ids",
+    "stock.move": "pan_handover_id"
+  },
+  "rental_website": {
+    "res.company": "pan_closed_fri pan_closed_mon pan_closed_sat pan_closed_sun pan_closed_thu pan_closed_tue pan_closed_wed pan_rental_min_hours pan_rental_tz",
+    "website": "company_id"
+  },
   "documents": {
     "dms.access.group": "explicit_user_ids group_ids name pan_role perm_create perm_unlink perm_write",
     "dms.category": "name",

@@ -22,8 +22,8 @@ CREATE TABLE ir_model (id int PRIMARY KEY, model text, transient bool, state tex
 CREATE TABLE ir_model_data (id int, module text, name text, model text, res_id int,
   noupdate bool);
 CREATE TABLE ir_model_fields (id int PRIMARY KEY, model text, name text, ttype text, relation text,
-  relation_table text, relation_field text, store bool, state text, related text, depends text,
-  field_description jsonb);
+  relation_table text, relation_field text, column1 text, column2 text, store bool, state text,
+  related text, depends text, field_description jsonb);
 CREATE TABLE ir_model_fields_selection (id int, field_id int, value text, sequence int);
 CREATE TABLE ir_model_constraint (name text, module int, model int);
 CREATE TABLE ir_model_relation (name text, module int);
@@ -128,3 +128,14 @@ def test_a_field_change_is_set_aside_with_the_name_of_its_field(psql, column):
     assert psql(f"{kept} FROM oom_enterprise.e_mail_tracking_value") == [
         "1|7|stage|Stage|New|Solved"
     ]
+
+
+def test_the_table_and_columns_of_a_link_are_known(psql):
+    psql(
+        BOOKS + "INSERT INTO ir_model_fields (id, model, name, ttype, relation, relation_table, "
+        "column1, column2, store, state) VALUES (102, 'helpdesk.ticket', 'who', 'many2many', "
+        "'res.partner', 'some_rel', 'ticket', 'partner', true, 'base');"
+    )
+    psql(strip_sql(["helpdesk"]))
+    sql = "SELECT link, link_from, link_to FROM oom_enterprise.fields WHERE name = 'who'"
+    assert psql(sql) == ["some_rel|ticket|partner"]
