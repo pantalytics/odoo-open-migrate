@@ -116,6 +116,23 @@ old = campaign("Old welcome", "mailing.contact", "[]", "stopped", active=False)
 old_hello = activity(old, "Old hello", "begin", mail=hello.mass_mailing_id)
 (once,) = participants(old, people[:1], "completed")
 step(once, old_hello, "processed", went="open", schedule_date=now - timedelta(days=30))
+# A list or something that is no list, and a filter that names the user. The list 'Others' on the
+# mail was no condition of who gets in.
+people[0].company_name = "Bakery"
+baker = env["mailing.contact"].create({"name": "No reader", "company_name": "Bakery"})
+either = campaign(
+    "Readers or bakers",
+    "mailing.contact",
+    f"['|', ('list_ids', 'in', {readers.ids}), ('company_name', '=', 'Bakery')]",
+    "draft",
+)
+asked = activity(either, "Hello all", "begin")
+asked.mass_mailing_id.contact_list_ids = new("mailing.list", name="Others")
+activity(
+    campaign("My readers", "mailing.contact", "[('create_uid', '=', user.id)]", "draft"),
+    "Hello mine",
+    "begin",
+)
 # Texts, about contacts: one was clicked, one was not delivered.
 texts = campaign("Text them", "res.partner", "[('phone', '!=', False)]", "running")
 text = activity(texts, "First text", "begin", "sms")

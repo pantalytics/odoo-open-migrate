@@ -227,7 +227,21 @@ welcome, old = (
 about = one("automation.configuration", "Ask about tickets")
 check("campaigns", (welcome.state, old.state, old.active), ("done", "done", False))
 check("campaign of", (welcome.pan_user_id, welcome.field_id.name), (rowan, "email_normalized"))
-check("campaign lists", welcome.pan_mailing_list_ids.mapped("name"), ["Readers"])
+either, mine = (one("automation.configuration", n) for n in ("Readers or bakers", "My readers"))
+
+
+def fit(campaign):
+    there = campaign._pan_env()
+    domain = campaign._pan_domain(there, joining=True)
+    return sorted(there[campaign.model].search(domain).mapped("name"))
+
+
+readers = [f"Reader {n}" for n in range(1, 5)]
+check("campaign lists", (welcome | either | mine | old).pan_mailing_list_ids.ids, [])
+check("all contacts", [c.pan_all_contacts for c in (welcome, either, mine, old)], [0, 1, 1, 1])
+check("who fits", (fit(welcome), fit(either)), (readers, ["No reader", *readers]))
+check("its opt-outs", welcome._pan_lists().mapped("name"), ["Readers"])
+check("the user in a filter", mine.editable_domain, "[('create_uid', '=', uid)]")
 check("may start it", rowan.has_group("mass_mailing.group_mass_mailing_user"))
 steps = {s.name: s for s in welcome.automation_step_ids}
 hello, news, note = (steps.get(n) for n in ("Hello reader", "More for you", "Note them"))
