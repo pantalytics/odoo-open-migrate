@@ -29,12 +29,14 @@ def shift(day, note, state="published", hour=6, **more):
 
 
 for week in range(4):
-    shift(7 * week, "Every Monday", recurrency_id=weekly.id)
+    shift(7 * week, "Every Monday", recurrency_id=weekly.id, project_id=visits.id, task_id=job.id)
 weekly.last_generated_end_datetime = monday + timedelta(days=21, hours=14.5)
 shift(2, "Not told yet", state="draft", allocated_hours=4.25, allocated_percentage=50)
 shift(3, "Who takes this?", request_to_switch=True)
 nobody = {"resource_id": False, "employee_id": False, "user_id": False}
 shift(4, "Open shift", **nobody)
+shift(5, "Moved to noon", hour=12, publication_warning=True, project_id=visits.id,
+      sale_line_id=repair.order_line.id)  # fmt: skip
 new("planning.planning", company_id=company.id, access_token="old-link", start_datetime=monday,
     end_datetime=monday + timedelta(days=7))  # fmt: skip
 

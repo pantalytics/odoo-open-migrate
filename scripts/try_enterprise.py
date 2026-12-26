@@ -52,6 +52,8 @@ ALL = [
     "marketing_automation",
     "marketing_automation_sms",
     "planning",
+    "project_forecast",
+    "sale_planning",
     "sale_subscription",
     "sign",
     "spreadsheet_dashboard_edition",

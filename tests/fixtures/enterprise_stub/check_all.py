@@ -270,7 +270,7 @@ check("tickets asked", set(tickets_asked), {oven, secret})
 
 # ---- planning
 planned = env["pan.planning.shift"].search([("role_id.name", "=", "Oven shift")])  # no demo data
-check("shifts", len(planned), 7)
+check("shifts", len(planned), 8)
 mondays = planned.filtered(lambda s: s.note == "Every Monday")
 check("a repeat", (len(mondays), len(mondays.repeat_id)), (4, 1))
 draft, swap = (
@@ -280,6 +280,20 @@ check("a draft", (draft.state, draft.allocated_hours), ("draft", 4.25))
 check("a swap", (swap.state, swap.employee_id.name), ("published", "Robin Oven"))
 check("its role", swap.role_id.name, "Oven shift")
 check("open shift", bool(planned.filtered(lambda s: s.note == "Open shift").employee_id), False)
+site = one("project.task", "Fix the oven on site")
+check("project and task", (mondays.project_id, mondays.task_id), (site.project_id, site))
+check("not sent again", (mondays.sent_task_id, any(mondays.mapped("sent_start"))),
+      (site.browse(), False))  # fmt: skip
+values = mondays.repeat_id.shift_values
+check("the next one", (values["project_id"], values["task_id"]), (site.project_id.id, site.id))
+moved = planned.filtered("to_resend")
+check("changed", (moved.note, moved.sent_project_id), ("Moved to noon", site.project_id))
+check("its order", moved.sale_order_id, oven.sale_order_ids)
+check("its line", moved.sale_line_id, oven.sale_order_ids.order_line)
+row = env["pan.planning.schedule"].search([("shift_id", "=", moved.id)])
+row = row.with_user(lou).search([("id", "=", row.id)])
+check("employee sees it", (row.start, row.note, row.allocated_hours, row.task_id),
+      (moved.start, "Moved to noon", 8.5, moved.task_id))  # fmt: skip
 check("plans", rowan.has_group("pan_planning.group_manager"))
 check("does not plan", lou.has_group("pan_planning.group_manager"), False)
 
