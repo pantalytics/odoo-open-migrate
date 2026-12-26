@@ -72,6 +72,27 @@ all of them before the files that are about them. Up to 17.0 a value per company
 - **No place here:** an activity of a kind or trigger we do not know (WhatsApp), with all that
   follow it, and a campaign on a model this Odoo has not got, also when an open app has those
   records under another name. They are in the export and named in the report.
+- **The same people get in.** Enterprise's filter alone decided that; the app has more conditions, so
+  each is set only where it changes nothing. The load then counts whom the filter finds and whom the
+  campaign takes in, and names a difference in the report, with the numbers in the campaign's chatter.
+
+  | Filter of a campaign on mailing contacts | Here |
+  |---|---|
+  | asks for a list, or for one of several lists | the filter, and Mailing Lists empty: that would keep out who unsubscribed. They get in, and get no mail |
+  | asks for members of a list who did not unsubscribe | the filter and Mailing Lists, which says the same |
+  | none, or one that others fit as well (a list *or* something else) | the filter and All Contacts |
+
+  The lists on a mail are no condition of who gets in: Odoo reads them only for a mail to a mailing
+  list. On the campaign they would shrink it, so its chatter has their names instead.
+- **`user` in a filter.** The app gives a filter plain values, so `user.id` becomes `uid`, the same
+  number. But who that is changes: there the user of the scheduled action (OdooBot,
+  unless somebody changed it; not measured on an Enterprise database), here the campaign's responsible. The report counts them. Anything else of `user`, and `ref`, cannot be
+  read here.
+- **The responsible's rights** count here: a record they may not see does not get in. The load counts
+  those too, unless the campaign has no responsible yet.
+- A server action that added a tag or a list stays a server action; it is not made into the app's own
+  Add Tag or Add to Mailing List. A double opt-in on a click still goes by the click, not by the
+  app's confirm link.
 - A filter that cannot be read lets nobody in; one that reads but does not work stays as it was, and
   the campaign does not start. The old text is in the campaign's chatter either way.
 
