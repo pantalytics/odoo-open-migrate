@@ -137,6 +137,36 @@ a location or package is not required when Storage Locations or Packages is off,
 validate. What the app has no setting for (a scan of the product or lot itself, showing reserved
 serial numbers) is named, and never replaced by a stricter one.
 
+**Rental** (`loads/rental.py`, then `rental_orders.py`, `rental_stock.py` and `rental_website.py`):
+
+- **An order stays the same record**, with its lines, prices, amounts and invoices. Nothing is worked
+  out again: a price only changes when somebody changes the rental.
+- **What was picked up and returned** are records in Open Rental. Enterprise kept a number per line, so
+  each line gets a pick-up and a return of that number. Where stock moved, there is one per move and
+  per serial number, with the date of the move; without, the period of the order is the date, as far
+  as it has passed. Nobody is named as the one who did it.
+- **Stock does not move.** Goods at customers stay in the location they were in, which becomes the
+  Location of Rented Goods. The moves are linked to the pick-up, so a return brings back those goods.
+  A pick-up has one serial number, so a done move of several is split per number: together the same
+  quantity and value, and check 13 looks whether that adds up (`compare_opened.py`).
+- **Open transfers of a rental are cancelled**, and what they held is free. A rental in the app makes no
+  transfer: one that stayed open would move the goods a second time. The report counts them; pick up
+  and return on the order.
+- **Serial numbers:** a quotation keeps those that were chosen, an order those that are out and those
+  that still go out. When Inventory and the order do not say which piece is out, none is guessed: the
+  app asks for it at the return.
+- **Prices:** per period, price list and variant. The app has one late price and one preparation time
+  per product, not per company: the main company's comes along and the report counts the others.
+- **Late costs** on an order are linked to the rented line when there is only one.
+- **Website:** the days it is closed, the shortest rental in hours (a month is 30 days) and the time
+  zone, when all websites of the company have the same.
+- **No place here:** an order without a period, or with a return that is not after the pick-up (it is an
+  ordinary sales order now), a price in another currency than its price list, a price of a variant
+  or for a period that is gone, a price of a product that is not rented out. They are in the export
+  and counted in the report.
+- **Not checked on an Enterprise database older than 19.** A column with another name there is not
+  read, and its values are in the export.
+
 **Approvals** (`loads/approvals.py`, then `loads/approvals_purchase.py`):
 
 - **It goes in with SQL**, because the app lets nobody write a status or an answer. Each request has its

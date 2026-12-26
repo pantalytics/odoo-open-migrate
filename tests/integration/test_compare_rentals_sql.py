@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from odoo_open_migrate.compare_rentals import PARTS, named
+from odoo_open_migrate.compare_opened import PARTS, rentals
 
 pytestmark = [
     pytest.mark.docker,
@@ -70,7 +70,7 @@ def look(sql, damage="", columns=COLUMNS):
         return json.loads(said.stdout)
 
     made = {"stock.move": [["a serial number of its own", [70, 71]]]}
-    return named(
+    return rentals(
         SimpleNamespace(
             job_dir=None,
             q=q,

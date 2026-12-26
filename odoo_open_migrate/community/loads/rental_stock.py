@@ -274,14 +274,11 @@ def load_handovers(moves, lots):
                 "UPDATE stock_move SET pan_handover_id = %s WHERE id = ANY(%s)",
                 (new, [move_of[link] for link in links]),
             )
-    # A move that is no pick-up or return of a line that is out: the line has none at all.
-    count["differs"] += sum(
-        not is_same(
-            sum(total(kinds["pickup"]).values()), sum(total(kinds["return"]).values())
-        )
-        for i, kinds in moves.items()
-        if i not in {row[0] for row in rows}
-    )  # fmt: skip
+    # A line that never went out by the order, and Inventory says something is there.
+    known = {row[0] for row in rows}
+    for line, kinds in moves.items():
+        there = sum(total(kinds["pickup"]).values()) - sum(total(kinds["return"]).values())
+        count["differs"] += line not in known and not is_same(there, 0)
 
 
 def load_chosen(lots):

@@ -72,10 +72,11 @@ order (`_contracts`); the file of a document hangs on a field of the open app's 
 dashboard has its edits in the file (check 5); the mail of a campaign's activity is a draft for
 nobody by itself, and what a shared mail sent for the second activity is on that one's copy
 (`_campaigns`); the activity of who still has to approve a request has the open app's type
-(`_approvals`); what an open app brings with it, such as an access rule on its own model or the
-analytic account of a project it makes (`CAME_WITH`, check 1); and rights an open app gives to who
-runs Odoo, or that Enterprise's Accounting or Marketing Automation gave the same group
-(`GIVEN_OPEN`, check 6), which are named.
+(`_approvals`); a transfer of a rental that is cancelled and a move that is split per serial number,
+each only when it adds up (`rentals`); what an open app brings with it, such as an access rule on
+its own model or the analytic account of a project it makes (`CAME_WITH`, check 1); and rights an
+open app gives to who runs Odoo, or that Enterprise's Accounting or Marketing Automation gave the
+same group (`GIVEN_OPEN`, check 6), which are named.
 
 ## Check 6: users
 
