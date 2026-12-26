@@ -52,12 +52,18 @@
   "planning": {
     "pan.planning.role": "active color name sequence shift_properties_definition",
     "pan.planning.sending": "company_id first_day include_open last_day",
-    "pan.planning.shift": "allocated_hours allocated_percentage company_id department_id employee_id manager_id note properties repeat_changed repeat_index resource_id role_id sent_resource_id sent_start sent_stop start state stop swap_requested template_id to_resend user_id",
+    "pan.planning.shift": "allocated_hours allocated_percentage company_id department_id employee_id manager_id note properties repeat_changed repeat_index resource_id role_id sent_company_id sent_hours sent_note sent_properties sent_resource_id sent_role_id sent_start sent_stop start state stop swap_requested template_id to_resend user_id",
     "pan.planning.template": "active duration_days end_time role_id sequence start_time",
     "resource.resource": "pan_default_role_id pan_role_ids"
   },
+  "planning_project": {
+    "pan.planning.shift": "company_id project_id sent_project_id sent_task_id task_id to_resend"
+  },
+  "planning_sale": {
+    "pan.planning.shift": "company_id sale_line_id sale_order_id"
+  },
   "planning_repeats": {
-    "pan.planning.repeat": "_get_occurrence company_id first_start first_stop last_index next_start repeat_interval repeat_number repeat_type repeat_unit repeat_until shift_values tz",
+    "pan.planning.repeat": "_get_occurrence company_id first_start first_step first_stop last_index next_start repeat_interval repeat_number repeat_type repeat_unit repeat_until shift_values tz",
     "pan.planning.shift": "_get_copied_values allocated_percentage company_id note properties repeat_changed repeat_id repeat_index resource_id role_id start stop template_id"
   },
   "barcode": {

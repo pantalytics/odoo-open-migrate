@@ -3,10 +3,13 @@
     planning_role            pan.planning.role, also on the people and machines that had it
     planning_slot_template   pan.planning.template
     planning_slot            pan.planning.shift, draft or published as it was, with its hours. A
-                             published one counts as told: the next Publish is silent about it
+                             published one counts as told: the next Publish is silent about it.
+                             One changed since is shown to employees from its `sent_` fields,
+                             which are what the shift is now: Enterprise did not keep what it was
     planning_planning        pan.planning.sending: when a schedule was sent, by whom
 
-planning_repeats.py, after this one, brings the repeats (planning_recurrency).
+planning_project.py and planning_sale.py, after this one, bring what a shift was for, and
+planning_repeats.py the repeats (planning_recurrency).
 
 Shifts go in with SQL: the app would work their hours out again and mark them as changed.
 Nobody gets a mail. The links in earlier mails stop working.
@@ -25,6 +28,9 @@ SHIFT_COLUMNS = """id resource_id employee_id department_id user_id manager_id c
     template_id previous_template_id recurrency_id access_token state slot_properties name
     was_copied request_to_switch publication_warning template_reset start_datetime end_datetime
     allocated_hours allocated_percentage create_uid create_date write_uid write_date"""
+# What a shift was for: a script of its own brings it, when the module for it is here.
+LINKS = {"project_id": "project.project", "task_id": "project.task",
+         "sale_line_id": "sale.order.line", "sale_order_id": "sale.order"}  # fmt: skip
 
 env = env(context={**env.context, "active_test": False, "tracking_disable": True})
 cr = env.cr
@@ -36,6 +42,8 @@ state|{} shifts were neither draft nor published: they are drafts.
 percentage|{} shifts had a percentage that cannot be (below 0 or above 1000). They have the
  nearest that can be, their hours are as they were.
 template|{} shift templates have no time from and to that can be. They are in the export only.
+changed|{} shifts were changed after they were sent, and what was sent is not kept. Employees see
+ them as they are now, and the next Publish mails that they were changed.
 property|{} properties of shifts point to an app that was replaced. They are in the export only.
 links|The links to a schedule in {} earlier mails stop working. Send the schedule again to who
  has no login, with a schedule link (Planning, Configuration, Settings).
@@ -238,23 +246,29 @@ def load_shifts(roles, templates, dropped):
         INSERT INTO pan_planning_shift (id, resource_id, user_id, employee_id, department_id,
                manager_id, company_id, role_id, template_id, start, stop, allocated_hours,
                allocated_percentage, state, note, properties, swap_requested, to_resend,
-               sent_resource_id, sent_start, sent_stop, repeat_index, repeat_changed,
+               sent_company_id, sent_resource_id, sent_start, sent_stop, sent_role_id, sent_note,
+               sent_hours, sent_properties, repeat_index, repeat_changed,
                create_uid, write_uid, create_date, write_date)
         SELECT new, resource, usr, employee, department, manager, company, role, template, start,
                stop, hours, share, state, note, properties, swap, changed,
-               CASE WHEN told THEN resource END, CASE WHEN told THEN start END,
-               CASE WHEN told THEN stop END, 0, false, coalesce(cu, 1), coalesce(wu, 1),
+               CASE WHEN changed THEN company END, CASE WHEN changed THEN resource END,
+               CASE WHEN changed THEN start END, CASE WHEN changed THEN stop END,
+               CASE WHEN changed THEN role END, CASE WHEN changed THEN note END,
+               CASE WHEN changed THEN hours END, CASE WHEN changed THEN properties END,
+               0, false, coalesce(cu, 1), coalesce(wu, 1),
                coalesce(cd, now() AT TIME ZONE 'utc'), coalesce(wd, now() AT TIME ZONE 'utc')
-          FROM (SELECT *, state = 'published' AND resource IS NOT NULL AS told FROM pl_shift) s
-         ORDER BY old"""
+          FROM pl_shift ORDER BY old"""
     )
+    [(count["changed"],)] = fetch("SELECT count(*) FROM pl_shift WHERE changed")
     cr.execute(
         f"INSERT INTO {kept.SCHEMA}.moved SELECT 'planning.slot', old, %s, new FROM pl_shift "
         "ON CONFLICT DO NOTHING",
         [SHIFT],
     )
     kept.carried("planning_slot", [i for (i,) in fetch("SELECT old FROM pl_shift")])
-    for name in sorted(columns - set(SHIFT_COLUMNS.split())):
+    linked = {kept.pointing("planning_slot", relation, name) for name, relation in LINKS.items()
+              if name in env[SHIFT]._fields}  # fmt: skip
+    for name in sorted(columns - set(SHIFT_COLUMNS.split()) - linked):
         [(n,)] = fetch(
             f"SELECT count(*) FROM {slots} s WHERE to_jsonb(s) ->> %s NOT IN ('false', '')", [name]
         )

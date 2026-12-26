@@ -88,6 +88,17 @@ class Kept:
             out.setdefault(row[left], []).append(row[right])
         return out
 
+    def pointing(self, table, relation, name):
+        """The column of a kept `table` that pointed to a `relation`, by what the backup says of
+        its own fields: `name` when there is one, or the only one there is, else None."""
+        self.cr.execute(
+            f"SELECT name FROM {self.SCHEMA}.fields "
+            "WHERE model = %s AND relation = %s AND ttype = 'many2one'",
+            (table.replace("_", "."), relation),
+        )
+        found = {n for (n,) in self.cr.fetchall()} & self.columns(table)
+        return name if name in found else found.pop() if len(found) == 1 else None
+
     def alive(self, model, ids):
         """The ids of `model` that exist now, as a set."""
         ids = {i for i in ids if i}

@@ -87,7 +87,9 @@ SELECT pg_temp.slot(1, 9101, 'published', '2025-07-01 07:00', '2025-07-01 15:30'
        pg_temp.slot(11, 9101, NULL, '2025-07-03 07:00', '2025-07-03 15:00', NULL, NULL);
 UPDATE oom_enterprise.e_planning_slot SET slot_properties = '{"aa11": "B-7", "bb22": 9009, "cc33": 2, "dd44": 5}', template_id = 1,
   previous_template_id = 2, was_copied = true, sale_line_id = 5, sale_order_id = 6 WHERE id = 1;
-UPDATE oom_enterprise.e_planning_slot SET publication_warning = true, request_to_switch = true WHERE id = 5;
+UPDATE oom_enterprise.e_planning_slot SET publication_warning = true, request_to_switch = true, name = 'Moved', role_id = 1,
+  slot_properties = '{"aa11": "B-9"}' WHERE id = 5;
+UPDATE oom_enterprise.e_planning_slot SET publication_warning = true WHERE id = 3;  -- an open shift
 UPDATE oom_enterprise.e_planning_slot SET publication_warning = true, template_id = 4, create_uid = 77777, company_id = 555 WHERE id = 2;
 
 -- 1: every week since before the clock change, one moved, one deleted, one with a note of its own, the last one deleted.

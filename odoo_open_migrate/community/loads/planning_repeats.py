@@ -17,6 +17,8 @@ from odoo.fields import Datetime
 from psycopg2.extras import execute_values
 
 SHIFT, REPEAT = "pan.planning.shift", "pan.planning.repeat"
+# What a shift is for, when planning_project.py and planning_sale.py brought it.
+LINKS = [n for n in ("project_id", "task_id", "sale_line_id") if n in env[SHIFT]._fields]
 UNITS = ("day", "week", "month", "year")
 TYPES = {"forever": "forever", "until": "until", "x_times": "number"}
 
@@ -126,9 +128,10 @@ def place(shifts, rhythm):
 
 def load_repeats():
     now, places, records, done = Datetime.now(), [], [], []
+    more = "".join(f", s.{name}" for name in LINKS)
     cr.execute(
         "SELECT k.recurrency_id AS repeat, s.id, s.resource_id, s.company_id, s.role_id, "
-        "s.template_id, s.start, s.stop, s.allocated_percentage, s.note, s.properties "
+        f"s.template_id, s.start, s.stop, s.allocated_percentage, s.note, s.properties{more} "
         f"FROM {kept._from('planning_slot')} k JOIN {kept.SCHEMA}.moved m "
         "ON m.model = 'planning.slot' AND m.old = k.id JOIN pan_planning_shift s ON s.id = m.new "
         "WHERE k.recurrency_id IS NOT NULL ORDER BY s.start, s.id"
@@ -163,7 +166,7 @@ def load_repeats():
 
         def like(s):
             return (s["resource_id"], s["role_id"], s["template_id"], s["allocated_percentage"],
-                    s["note"] or "",
+                    s["note"] or "", *(s[name] for name in LINKS),
                     json.dumps(s["properties"], sort_keys=True))  # fmt: skip
 
         # What most of its shifts have is what a new one gets; of two the last.
@@ -236,6 +239,7 @@ def finish(row, kind, rhythm, first, last, goes_on):
     return {
         "repeat_type": kind, "repeat_until": until if kind == "until" else False,
         "repeat_number": number, "first_start": start, "first_stop": stop, "last_index": last,
+        "first_step": 0,
     }  # fmt: skip
 
 

@@ -78,6 +78,8 @@ MODULES |= {
     "pan_dashboards",
     "pan_marketing_automation",
     "pan_planning",
+    "pan_planning_project",
+    "pan_planning_sale",
 }
 
 

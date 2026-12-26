@@ -109,19 +109,26 @@ A word that is not here is named, never guessed at:
 | Participant | `running`, `completed`, `unlinked` |
 | What it had | `scheduled`, `processed`, `rejected`, `canceled` or `cancelled`, `error` |
 
-**Planning** (`loads/planning.py`, then `loads/planning_repeats.py`):
+**Planning** (`loads/planning.py`, then `planning_project.py`, `planning_sale.py` and
+`planning_repeats.py`):
 
 - **Shifts are as they were**: draft or published, with their hours, percentage, note and properties.
   Nobody gets a mail, and the next Publish says nothing about a shift people had heard of already,
-  except one that was changed since.
+  except one that was changed since. What was sent of that one was not kept: employees see it as it is
+  now until the next Publish, which mails that it was changed. The report says how many there are.
+- **What a shift is for:** its project and task (Open Planning: Projects) and its order line (Open
+  Planning: Sales) come along when the backup had them, also on the next shifts of a repeat. The
+  backup itself says which field pointed to a project or a task. One that is gone, or of another
+  company than the shift, is left out and counted in the report. Which services are planned has to
+  be set again: Plan Shifts on the product.
 - **A repeat is worked out from its shifts**, because the table keeps the rule and no first time: the
   rhythm most of them are in, by the clock of the person. A shift that was moved or changed by hand
   is marked, so a later change of the whole repeat leaves it. One that was deleted stays away, also
   the last one. A repeat with no shifts to come makes no new ones.
 - **Rights:** an Administrator stays one. The right User only showed the own schedule, which
   everybody sees here: who plans has to be given Planner, and the report says so.
-- **No place here:** old links to a schedule, a link to a project or sales order, a shift without a
-  start or end, a message on a shift.
+- **No place here:** old links to a schedule, a sales order without a line, a shift without a start or
+  end, a message on a shift.
 
 **Barcode** (`loads/barcode.py`): barcodes, packagings, nomenclatures and transfers are Community's own
 and stay. The settings per operation type go into Open Barcode's: which scans are required, extra

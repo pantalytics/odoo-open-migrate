@@ -53,13 +53,32 @@ one = shifts[1]
 assert one.employee_id.id == 9201 and one.user_id.id == 9001 and one.template_id == templates[1]
 properties = {p["name"]: p.get("value") for p in one.read(["properties"])[0]["properties"]}
 assert properties["aa11"] == "B-7" and properties["bb22"][0] == 9009 and len(properties) == 2
-assert (one.sent_resource_id, one.sent_start, one.sent_stop) == (person[1], one.start, one.stop)
 assert one.create_uid.id == 9001 and one.write_date == datetime(2025, 6, 2, 8)
 assert not one.to_resend and not one.repeat_changed
 assert shifts[2].company_id.id == 1 and not shifts[2].template_id and shifts[2].create_uid.id == 1
 assert not shifts[2].to_resend  # a draft was not told to anybody
 assert shifts[5].to_resend and shifts[5].swap_requested
 assert not shifts[3].resource_id and not shifts[3].sent_resource_id
+# What employees see: a shift as it is, or what was put aside of one that was changed.
+told = env["pan.planning.shift"]._get_told_fields()
+cr.execute("SELECT id FROM pan_planning_shift WHERE to_resend ORDER BY id")
+assert [i for (i,) in cr.fetchall()] == sorted((shifts[3] | shifts[5]).ids)
+same = " AND ".join(
+    f"{name}::text IS NOT DISTINCT FROM {sent}::text" for name, sent in told.items()
+)
+none = " AND ".join(f"{sent} IS NULL" for sent in told.values())
+cr.execute(
+    f"SELECT id FROM pan_planning_shift WHERE NOT CASE WHEN to_resend THEN {same} ELSE {none} END"
+)
+assert not cr.fetchall()
+Schedule = env["pan.planning.schedule"]
+seen = Schedule.search([]).shift_id
+assert seen == env["pan.planning.shift"].search([("state", "=", "published")])
+row = Schedule.search([("shift_id", "=", shifts[5].id)])
+row = Schedule.with_user(9002).search([("id", "=", row.id)])
+assert (row.start, row.note, row.role_id, row.allocated_hours) == (
+    shifts[5].start, "Moved", roles[1], 3
+)  # fmt: skip
 assert not shifts[7].resource_id and shifts[6].resource_id == person[6]
 
 # The repeats: each shift that was not touched is where the app itself counts it.
@@ -67,6 +86,8 @@ assert sorted(repeats) == [1, 2, 3, 6, 7]
 for repeat in repeats.values():
     for s in repeat.shift_ids.filtered(lambda s: not s.repeat_changed):
         assert repeat._get_occurrence(s.repeat_index) == (s.start, s.stop), s.id
+cr.execute("SELECT DISTINCT first_step FROM pan_planning_repeat")
+assert cr.fetchall() == [(0,)]
 week = repeats[1]
 assert week.tz == "Europe/Amsterdam" and week.repeat_type == "forever"
 assert week.first_start == datetime(2026, 3, 2, 8)  # not the moved one's hour
@@ -108,7 +129,9 @@ manager = env.ref("pan_planning.group_manager")
 people = {i: env["res.users"].browse(9000 + i) for i in (1, 2, 3)}
 assert manager in people[1].all_group_ids
 assert not people[2].has_group("pan_planning.group_planner")
-own = env["pan.planning.shift"].with_user(people[2]).search([])
+assert not env["pan.planning.shift"].with_user(people[2]).has_access("read")
+own = Schedule.with_user(people[2]).search([]).sudo().shift_id
+assert shifts[3] | shifts[5] <= own and shifts[1] not in own and shifts[2] not in own
 assert own == own.filtered(lambda s: s.state == "published" and s.user_id.id in (9002, False))
 assert not env["mail.mail"].search_count([]) and not env["pan.planning.cancelled"].search_count([])
 cr.execute("SELECT count(*) FROM oom_enterprise.carried WHERE name = 'planning_slot'")

@@ -18,6 +18,8 @@ LOADS = {
     "sign": "pan_sign",
     "knowledge": "document_page",
     "planning": "pan_planning",
+    "planning_project": "pan_planning_project",
+    "planning_sale": "pan_planning_sale",
     "planning_repeats": "pan_planning",
     "barcode": "pan_barcode",
     "approvals": "pan_approvals",

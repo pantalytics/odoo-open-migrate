@@ -474,12 +474,41 @@
       ],
       "note": "Shifts, roles, templates, repeats and what was sent come along. Nobody gets a mail. Give who plans the right Planner."
     },
-    "planning_links": {
-      "app": "Planning with projects and sales",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "The shifts stay. Their link to a project or a sales order is in the export only."
+    "planning_project": {
+      "app": "Planning with projects",
+      "verdict": "replaced",
+      "install": [
+        "pan_planning",
+        "pan_planning_project"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-planning"
+      ],
+      "note": "Shifts keep their project and task, with planned hours next to the hours that were worked."
+    },
+    "planning_sale": {
+      "app": "Planning with sales",
+      "verdict": "replaced",
+      "install": [
+        "pan_planning",
+        "pan_planning_sale"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-planning"
+      ],
+      "note": "Shifts keep their order line. Turn on Plan Shifts on the services you plan."
+    },
+    "planning_holidays": {
+      "app": "Planning with time off",
+      "verdict": "replaced",
+      "install": [
+        "pan_planning",
+        "pan_planning_holidays"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-planning"
+      ],
+      "note": "Time off that was asked for shows on the timeline before it is approved."
     },
     "project": {
       "app": "Project timeline",
@@ -882,13 +911,14 @@
     "project_enterprise_hr": "project",
     "project_enterprise_hr_contract": "project",
     "project_enterprise_hr_skills": "project",
-    "project_forecast": "planning_links",
+    "planning_holidays": "planning_holidays",
+    "project_forecast": "planning_project",
     "project_helpdesk": "helpdesk",
     "project_holidays": "project",
     "project_mrp_workorder_account": "shop_floor",
     "project_sale_subscription": "subscriptions",
-    "project_timesheet_forecast": "planning_links",
-    "project_timesheet_forecast_sale": "planning_links",
+    "project_timesheet_forecast": "planning_project",
+    "project_timesheet_forecast_sale": "planning_project",
     "purchase_accountant": "accounting",
     "purchase_intrastat": "intrastat",
     "purchase_mrp_workorder_quality": "quality",
@@ -904,8 +934,8 @@
     "sale_intrastat": "intrastat",
     "sale_management_renting": "rental",
     "sale_mrp_renting": "rental",
-    "sale_planning": "planning_links",
-    "sale_project_forecast": "planning_links",
+    "sale_planning": "planning_sale",
+    "sale_project_forecast": "planning_sale",
     "sale_purchase_inter_company_rules": "inter_company_orders",
     "sale_purchase_stock_inter_company_rules": "inter_company_orders",
     "sale_stock_renting": "rental",

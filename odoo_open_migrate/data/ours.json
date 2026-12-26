@@ -15,6 +15,9 @@
   "pan_marketing_automation": "https://github.com/pantalytics/odoo-open-marketing-automation",
   "pan_marketing_automation_sms": "https://github.com/pantalytics/odoo-open-marketing-automation",
   "pan_planning": "https://github.com/pantalytics/odoo-open-planning",
+  "pan_planning_holidays": "https://github.com/pantalytics/odoo-open-planning",
+  "pan_planning_project": "https://github.com/pantalytics/odoo-open-planning",
+  "pan_planning_sale": "https://github.com/pantalytics/odoo-open-planning",
   "pan_web_gantt": "https://github.com/pantalytics/odoo-open-planning",
   "pan_sign": "https://github.com/pantalytics/odoo-open-sign",
   "pan_sign_sale": "https://github.com/pantalytics/odoo-open-sign"
