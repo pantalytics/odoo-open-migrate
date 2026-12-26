@@ -102,7 +102,7 @@
     "spreadsheet.spreadsheet.tag": "name"
   },
   "marketing": {
-    "automation.configuration": "_get_eval_context _message_log _pan_mailing_step_types active company_id editable_domain field_id is_periodic model model_id name pan_mailing_list_ids pan_user_id pan_utm_campaign_id state tag_ids",
+    "automation.configuration": "_get_eval_context _message_log _pan_domain _pan_env _pan_filter _pan_lists _pan_mailing_step_types _pan_names_list active company_id editable_domain field_id is_periodic model model_id name pan_all_contacts pan_mailing_list_ids pan_user_id pan_utm_campaign_id state tag_ids",
     "automation.configuration.step": "_trigger_types configuration_id domain expiry expiry_interval expiry_interval_type mail_author_id name pan_mailing_id parent_id server_action_id step_type trigger_interval trigger_interval_type trigger_type",
     "automation.tag": "color name",
     "mailing.filter": "mailing_domain",

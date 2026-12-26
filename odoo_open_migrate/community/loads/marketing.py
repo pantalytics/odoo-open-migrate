@@ -8,14 +8,21 @@
 
 marketing_people.py, after this one, brings the participants and what each of them had.
 
+Who gets in stays the same: Enterprise's filter alone decided that. The app has more conditions
+(Mailing Lists, All Contacts, the rights of the responsible), so each is set only where it changes
+nothing, and `compare_audience` counts whom the filter found and the campaign does not.
+
 The words below are what a database of 17.0 to 19.0 is taken to hold. One that is not in them is
 named in the report and gets no place.
 """
 
+import ast
 from collections import Counter
 
+from odoo.exceptions import AccessError
 from odoo.fields import Domain
-from odoo.tools import html_escape, mute_logger
+from odoo.orm.domains import DomainAnd
+from odoo.tools import SQL, html_escape, mute_logger
 from odoo.tools.safe_eval import safe_eval
 from psycopg2.extras import execute_values
 
@@ -31,7 +38,7 @@ TRIGGERS = {
 }  # fmt: skip
 UNITS = ("hours", "days", "weeks", "months")
 NOBODY = "[(0, '=', 1)]"
-LISTS = ("list_ids", "subscription_ids.list_id")
+CONTACT = "mailing.contact"
 
 quiet = """tracking_disable mail_create_nosubscribe mail_create_nolog mail_notrack
     mail_auto_subscribe_no_notify"""
@@ -49,8 +56,21 @@ elsewhere|{} campaigns are about records of an app that was replaced. Their filt
  records by a number that is another one here: check them.
 unique|{} campaigns kept participants unique by a field that is not here. Choose another before you
  start, or somebody who is in twice can get a mail twice.
-lists|{} campaigns on mailing contacts name no mailing list. Choose it on the campaign, so that who
- unsubscribed from it is left out.
+favorite|{} campaigns used a favorite filter that is gone, and had no copy of it: they let nobody in
+ until you give them a filter.
+user|{} filters name the user who runs them. In the old Odoo that was the user of the scheduled
+ action, mostly OdooBot. Here it is the campaign's responsible, so other people can fit: check the
+ number of records before you start. The campaign's chatter has the old text.
+everybody|{} campaigns are for mailing contacts and their filter does not ask for a mailing list.
+ All Contacts is on, so the same people get in as before. Is one meant for a list, then choose it
+ before you start.
+listed|{} campaigns have their mailing list in the filter, and Mailing Lists is empty: that would
+ also keep out who unsubscribed. Those get in as before, and get no mail.
+mail lists|{} campaigns had mailing lists on their mails that are not in the filter. They did not
+ decide who got in, so they are not on the campaign. Its chatter has their names.
+other|{} campaigns find other people here than their filter does, because their responsible may not
+ see all of them. The campaign's chatter has the numbers. Choose another responsible before you
+ start.
 saved|{} campaigns used a favorite filter. The campaign has the filter itself, no link to it.
 kind|{} activities have no place here, with {} that follow them ({}). They are in the export; who
  was planned for one is cancelled there.
@@ -93,6 +113,35 @@ def leftover(rows, computed, label):
     Row.read.clear()
 
 
+def plain(text):
+    """(the filter for the app, whether it names the user). The app gives a filter `uid` and no
+    records: `user.id` is that same number. Anything else of `user` stays, and does not work."""
+    try:
+        tree = ast.parse(text, mode="eval")
+    except (SyntaxError, ValueError):
+        return text, False
+    names = [n for n in ast.walk(tree) if isinstance(n, ast.Name)]
+    own = {n.id for n in names if not isinstance(n.ctx, ast.Load)}
+    own |= {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    if "user" in own or "uid" in own:  # a name the filter made itself
+        return text, False
+    named = any(n.id in ("user", "uid") for n in names)
+
+    class Plain(ast.NodeTransformer):
+        done = 0
+
+        def visit_Attribute(self, node):
+            self.generic_visit(node)
+            if node.attr == "id" and isinstance(node.value, ast.Name) and node.value.id == "user":
+                self.done += 1
+                return ast.Name("uid", ast.Load())
+            return node
+
+    change = Plain()
+    tree = change.visit(tree)
+    return (ast.unparse(tree) if change.done else text), named
+
+
 def works(campaign, text):
     """Whether a filter can be read (None when not even that) and finds records here."""
     try:
@@ -108,36 +157,104 @@ def works(campaign, text):
         return False
 
 
-def set_filter(campaign, record, field, text, name):
-    """The filter as it was. Starting refuses one that does not work; one that cannot even be
-    read would break the screen, so that one lets nobody in."""
-    text = (text or "").strip() or "[]"
+def log(campaign, text):
+    campaign._message_log(body=html_escape(text))
+
+
+def set_filter(campaign, record, field, old, name):
+    """The filter as it was: whether it works, and whether it names the user. Starting refuses
+    one that does not work; one that cannot even be read would break the screen, so that one
+    lets nobody in."""
+    old = (old or "").strip() or "[]"
+    text, named = plain(old)
     found = works(campaign, text)
     record[field] = NOBODY if found is None else text
     if not found:
         count["filter"] += 1
-        body = env._("This filter does not work here: %s", f"{name}: {text}")
-        campaign._message_log(body=html_escape(body))
+        log(campaign, env._("This filter does not work here: %s", f"{name}: {old}"))
+    elif named:
+        count["user"] += 1
+        log(campaign, env._("This filter names the user who runs it: %s", f"{name}: {old}"))
+    return bool(found), named
 
 
-def lists_of(campaign, mailings):
-    """The mailing lists a campaign on contacts is about: in its filter and on its mails."""
-    if campaign.model != "mailing.contact":
-        return []
-    domain = Domain(safe_eval(campaign.editable_domain, campaign._get_eval_context()))
-    found = set(mailings.contact_list_ids.ids)
-    for condition in domain.iter_conditions():
-        if condition.field_expr in LISTS and condition.operator in ("in", "="):
-            value = condition.value
-            value = [value] if isinstance(value, int | str) else value
-            found |= {i for i in value if type(i) is int}
-    found = kept.alive("mailing.list", found)
-    count["lists"] += not found
-    return sorted(found)
+def same_lists(campaign):
+    """The lists of a filter that asks for members who did not unsubscribe, word for word what
+    Mailing Lists does. Any other filter finds other people than that field."""
+    domain, Contact = campaign._pan_filter(), env[CONTACT]
+    parts = domain.children if isinstance(domain, DomainAnd) else [domain]
+    found = []
+    for part in parts:
+        if getattr(part, "field_expr", "") != "subscription_ids" or part.operator != "any":
+            continue
+        ids = []
+        for condition in Domain(part.value).iter_conditions():
+            if condition.field_expr == "list_id" and condition.operator in ("in", "="):
+                value = condition.value
+                ids += [value] if isinstance(value, int) else value
+        if not ids or not all(type(i) is int for i in ids):
+            continue
+        member = Domain("list_id", "in", ids) & Domain("opt_out", "=", False)
+        ours = Domain("subscription_ids", "any", member)
+        if ours.optimize(Contact) == part.optimize(Contact):
+            found.append(kept.alive("mailing.list", ids))
+    return sorted(found[0]) if len(found) == 1 else []
+
+
+def set_audience(campaign, mailings, good):
+    """The app starts no campaign on mailing contacts that does not say which: a list, a list in
+    the filter, or All Contacts. `good`: the filter works."""
+    if campaign.model != CONTACT:
+        return
+    if good:
+        if lists := same_lists(campaign):
+            campaign.pan_mailing_list_ids = [(6, 0, lists)]
+        elif campaign._pan_names_list(campaign._pan_filter()):
+            count["listed"] += 1
+        else:
+            count["everybody"] += 1
+            campaign.pan_all_contacts = True
+    more = mailings.contact_list_ids - (campaign._pan_lists() if good else env["mailing.list"])
+    if more:
+        count["mail lists"] += 1
+        names = ", ".join(more.mapped("name"))
+        log(campaign, env._("Mailing lists on the mails of this campaign: %s", names))
+
+
+def compare_audience(campaigns, same):
+    """Whom the filter finds, and who gets in with the rights of the responsible. `same`: the
+    old ids of the campaigns whose filter works and does not name the user."""
+    env.flush_all()
+    for old in same:
+        campaign = campaigns[old]
+        if not campaign.pan_user_id:
+            continue  # who starts it becomes that: nobody knows yet what they may see
+        before = env[campaign.model].with_context(active_test=True)
+        before = before._search(campaign._pan_filter()).select()
+        try:
+            with cr.savepoint():
+                there = campaign._pan_env()
+                domain = campaign._pan_domain(there, joining=True)
+                after = there[campaign.model]._search(domain).select()
+                sides = [
+                    SQL("(%s) EXCEPT (%s)", *pair) for pair in ((before, after), (after, before))
+                ]
+                query = SQL(
+                    "SELECT (SELECT count(*) FROM (%s) a), (SELECT count(*) FROM (%s) b)", *sides
+                )
+                [(less, more)] = env.execute_query(query)
+        except AccessError:
+            [(less,)] = env.execute_query(SQL("SELECT count(*) FROM (%s) a", before))
+            more = 0
+        if less or more:
+            count["other"] += 1
+            log(campaign, env._("Of the records its filter finds, %(less)s do not get in; %(more)s "
+                                "others do.", less=less, more=more))  # fmt: skip
 
 
 def load_campaigns(rows, mailings_of):
-    Campaign, Model, out, gone = env[CAMPAIGN], env["ir.model"], {}, set()
+    """{old id: the campaign}, and the old ids of those whose audience can be compared."""
+    Campaign, Model, out, gone, same = env[CAMPAIGN], env["ir.model"], {}, set(), []
     utms = env["utm.campaign"].browse(
         kept.alive("utm.campaign", {r.get("utm_campaign_id") for r in rows})
     )
@@ -180,7 +297,13 @@ def load_campaigns(rows, mailings_of):
         if saved in filters:
             count["saved"] += 1
             domain = domain or env["mailing.filter"].browse(saved).mailing_domain
-        set_filter(campaign, campaign, "editable_domain", domain, campaign.name)
+        if saved and saved not in filters and not domain:
+            count["favorite"] += 1  # no filter would be everybody
+            campaign.editable_domain, good, named = NOBODY, False, False
+        else:
+            good, named = set_filter(campaign, campaign, "editable_domain", domain, campaign.name)
+        if good and not named:
+            same.append(row["id"])
         if wanted := row.get("unique_field_id"):
             field = env["ir.model.fields"].browse(wanted if wanted in unique else [])
             if field.model == model and field.store:
@@ -188,10 +311,10 @@ def load_campaigns(rows, mailings_of):
             else:
                 count["unique"] += 1
         mails = env["mailing.mailing"].browse(mailings_of.get(row["id"], []))
-        campaign.pan_mailing_list_ids = [(6, 0, lists_of(campaign, mails))]
+        set_audience(campaign, mails, good)
         count["elsewhere"] += kept._tables.get(model.replace(".", "_"), ("", ""))[1] == "table"
     places["model"] = ", ".join(sorted(gone))
-    return out
+    return out, same
 
 
 def load_steps(rows, campaigns, mailings):
@@ -335,7 +458,7 @@ if campaign_rows and not fetch(
     for r in step_rows:
         if r.get("mass_mailing_id") in mailings:
             mailings_of.setdefault(r["campaign_id"], []).append(r["mass_mailing_id"])
-    campaigns = load_campaigns(campaign_rows, mailings_of)
+    campaigns, same = load_campaigns(campaign_rows, mailings_of)
     leftover(campaign_rows, "last_sync_date model_id", "Campaign")
     step_rows = [r for r in step_rows if r["campaign_id"] in campaigns]
     steps = load_steps(step_rows, campaigns, mailings)
@@ -353,4 +476,5 @@ if campaign_rows and not fetch(
     kept.stamp(env[STEP].concat(*(steps[r["id"]] for r in step_rows if steps[r["id"]])),
                [r for r in step_rows if steps[r["id"]]])  # fmt: skip
     give_access()
+    compare_audience(campaigns, same)
     say()
