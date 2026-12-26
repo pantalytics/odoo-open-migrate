@@ -65,6 +65,33 @@ def test_an_open_app_without_what_the_load_uses_is_a_named_stop():
         k.needs("pan_documents", {"dms.file": "_pan_adopt_new", "dms.tag": "pan_role"})
 
 
+class Columns(Cursor):
+    """A kept table: {column: how many rows have it filled in}."""
+
+    def execute(self, sql, params=()):
+        self.said.append(sql)
+        self.asked = params
+
+    def fetchall(self):
+        if "information_schema" in self.said[-1]:
+            return [(name,) for name in self.rows[0]]
+        return (
+            [("planning_role", "e_planning_role", "table")] if "kind FROM" in self.said[-1] else []
+        )
+
+    def fetchone(self):
+        return (self.rows[0][self.asked[0]],)
+
+
+def test_a_filled_in_column_without_a_place_is_named():
+    k = kept(Columns([{"id": 4, "name": 4, "sync_shift_rental": 2, "x_empty": 0}]))
+    k.unplaced("planning_role", ["id", "name"], "Planning: a role")
+    k.unplaced("not_in_the_backup", [], "Nothing")
+    assert k.notes == [
+        "Planning: a role has no place here for its field sync_shift_rental (2 filled in)."
+    ]
+
+
 CORE = re.compile(  # Community's own models, as far as the load scripts use them
     r"(hr|ir|mail|mailing|product|project|purchase|rating|res|resource|sale|stock|utm)\..*"
     r"|account\.(account|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"

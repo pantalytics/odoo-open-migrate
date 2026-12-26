@@ -376,6 +376,18 @@ class Kept:
         if text not in self.notes:
             self.notes.append(text)
 
+    def unplaced(self, table, known, what):
+        """Name every other column of a kept table that is filled in: `known` are the ones a load
+        script gives a place, or that need none."""
+        for name in sorted(self.columns(table) - set(known)):
+            self.cr.execute(
+                f"SELECT count(*) FROM {self._from(table)} t "
+                "WHERE to_jsonb(t) ->> %s NOT IN ('false', '', '{}', '[]')",
+                (name,),
+            )
+            if n := self.cr.fetchone()[0]:
+                self.note(f"{what} has no place here for its field {name} ({n} filled in).")
+
     def done(self):
         self.env.flush_all()
         self.cr.commit()
