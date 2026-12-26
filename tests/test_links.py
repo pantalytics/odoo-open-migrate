@@ -104,7 +104,8 @@ def test_an_upload_link_takes_one_backup_for_that_person(client, pipeline, bob):
     assert shlex.split(link["curl"]) == [
         "curl", "--globoff", "-T", "my acme.zip", link["upload_url"],
     ]  # fmt: skip
-    r = client.put(link["upload_url"], content=backup_zip())  # no bearer, no cookie
+    backup = backup_zip()  # once: a zip holds the time it was made
+    r = client.put(link["upload_url"], content=backup)  # no bearer, no cookie
     assert r.status_code == 201, r.text
     assert r.headers["cache-control"] == "no-store"
     body = r.json()
@@ -113,7 +114,7 @@ def test_an_upload_link_takes_one_backup_for_that_person(client, pipeline, bob):
     job = pipeline.store.get(body["job"])
     assert (job.owner, job.filename) == ("bob-sub", "my acme.zip")
     assert job.report["check"]["ok"] is True
-    assert (pipeline.job_dir(job.id) / "backup.zip").read_bytes() == backup_zip()
+    assert (pipeline.job_dir(job.id) / "backup.zip").read_bytes() == backup
 
     assert refused(client.put(link["upload_url"], content=backup_zip())) == (409, "link_used")
     assert len(pipeline.store.all()) == 1

@@ -96,6 +96,24 @@ def test_hop_command_line(docker, runner, job, tmp_path):
     assert docker.calls.index(chown[0]) < docker.calls.index(run)
 
 
+def test_what_a_hop_mounts_is_in_a_folder_the_host_has_too(docker, runner, job, tmp_path):
+    """2026-12-26: in a container the server's own package is not on the host. Docker mounted
+    an empty folder in its place, and Odoo went on without `oom_keep`."""
+    runner.hop(job, ("18.0", "19.0"), [], [], [])
+    (run,) = docker.odoo_runs()
+    given = [run["cmd"][i + 1] for i, a in enumerate(run["cmd"]) if a == "-v"]
+    folders = [v.split(":")[0] for v in given if v.startswith("/")]
+    assert len(folders) == 3 and all(f.startswith(f"{tmp_path.resolve()}/") for f in folders)
+    assert (job / "keep" / "oom_keep" / "__manifest__.py").exists()
+
+
+def test_a_hop_without_our_keeper_failed(docker, runner, job):
+    said = "ERROR ? odoo.service.server: Failed to load server-wide module `oom_keep`.\n"
+    docker.on(lambda cmd, inp: "/usr/bin/odoo" in cmd, stdout=said)
+    result = runner.hop(job, ("18.0", "19.0"), [], [], [])
+    assert not result.ok and "oom_keep" in result.error_tail
+
+
 def test_a_hop_that_is_not_switched_on_is_refused(docker, runner, job):
     with pytest.raises(RunError) as err:
         runner.hop(job, ("19.0", "20.0"), [], [], [])

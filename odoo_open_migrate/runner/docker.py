@@ -67,7 +67,7 @@ from . import (
 from .community import CommunitySteps
 from .dockerbase import CORE_ADDONS, FILESTORE, OWNER, READER, DockerBase, DockerTimeout
 from .packing import ACTIVE_BEFORE, DUMP_TIMEOUT, Packing  # noqa: F401
-from .screens import FORGET_KEEP, KEEP_AT, KEEP_MOUNT, ScreenSteps
+from .screens import FORGET_KEEP, KEEP_AT, ScreenSteps
 
 QUERY_TIMEOUT_MS = 60_000  # the agent's and the MCP's queries
 FIX_TIMEOUT_MS = 2 * 3600 * 1000  # one SQL fix, or neutralizing
@@ -356,12 +356,10 @@ class DockerRunner(CommunitySteps, ScreenSteps, Packing, DockerBase):
             *fixes.NEUTRALIZE_ARGS,
         ]
         mounts = ("-v", f"{ou}:/ou:ro", "-v", f"{oulib}:/oulib:ro", "-e", "PYTHONPATH=/oulib")
-        mounts += KEEP_MOUNT
         if scripts:
             mounts += ("-v", f"{scripts}:/own:ro")
-        rc = self.odoo(job_dir, image, args, fh, mounts=mounts, addons=tuple(addons))
-        fh.write(f"oom: openupgrade exit {rc}\n")
-        return rc == 0 and self._sql(job_dir, FORGET_KEEP, fh)
+        done = self.with_keep(job_dir, image, args, fh, mounts=mounts, addons=addons)
+        return done and self._sql(job_dir, FORGET_KEEP, fh)
 
 
 def _paths(addons: list[Path], *more: str) -> str:
