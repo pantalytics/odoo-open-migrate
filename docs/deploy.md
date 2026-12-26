@@ -46,6 +46,10 @@ reads that path on the host. So both folders must be mounted at the **same
 absolute path** on the host and in the container. The image uses
 `/var/lib/oom/jobs` and `/var/lib/oom/cache`; keep those on the host too.
 
+A folder of this package itself is not on the host, and Docker mounts an empty one there without
+a word. So what a hop needs of ours (`keep/oom_keep`) is copied into the job folder first, and a
+hop where it did not load failed.
+
 `serve` proves it at startup: it writes a file in each folder and reads it
 back through the daemon. A folder the daemon sees elsewhere stops `serve`
 with `mount_mismatch` (exit 2), before it takes any upload.

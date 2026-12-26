@@ -2,6 +2,7 @@
 
 import pytest
 
+from odoo_open_migrate import compare_records
 from odoo_open_migrate.compare_records import explain
 
 ASIDE = "openupgrade_legacy_20_0_resource_calendar_attendance"
@@ -92,3 +93,12 @@ def test_a_message_goes_with_the_record_it_was_on_and_not_without():
     )
     cmp.left = (7,)
     assert explain(cmp, "mail.message") is None
+
+
+def test_addresses_made_by_the_hop_and_with_an_open_app_are_told_together(monkeypatch):
+    with_app = {3}
+    monkeypatch.setattr(compare_records, "came_along", lambda c, m, made: made & with_app)
+    cmp = Cmp({1}, {1, 2, 3}, {"maintenance.team": [2]})
+    assert explain(cmp, "mail.alias") == ("1 made by the hop, 1 made for a record in an open app")
+    with_app.clear()
+    assert explain(cmp, "mail.alias") is None

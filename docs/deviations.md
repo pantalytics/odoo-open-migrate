@@ -301,6 +301,17 @@ The four steps of 17.0 to 18.0 were measured on a 17.0 database with a case of e
 - **What it does:** before OpenUpgrade, gives that table another name (`oom_old_...`) when no
   field uses it.
 
+### `enterprise_links_19`
+
+- **Hop:** 18.0 to 19.0
+- **Upstream:** not offered yet
+- **Why:** 19.0 merges Employee Contracts into Employees. A database that ever saw Enterprise's
+  code still lists its links that wait for Employee Contracts. Everything they wait for is there
+  now, so they are marked to be installed, and there is no code: Odoo reports modules in an
+  inconsistent state at every update.
+- **What it does:** before OpenUpgrade, no Enterprise module that is not installed installs by
+  itself any more. Taking Enterprise off does the same for the earlier hops.
+
 ### `fleet_contract_names_19`
 
 - **Hop:** 18.0 to 19.0

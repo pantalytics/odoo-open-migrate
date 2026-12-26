@@ -189,6 +189,12 @@ ALL = (
         upstream="not offered yet",
     ),
     Deviation(
+        name="enterprise_links_19",
+        hop="18.0 to 19.0",
+        why="Links between Enterprise's apps are marked to install, without code for them.",
+        upstream="not offered yet",
+    ),
+    Deviation(
         name="fleet_contract_names_19",
         hop="18.0 to 19.0",
         why="The name a person gave a vehicle contract is worked out again.",

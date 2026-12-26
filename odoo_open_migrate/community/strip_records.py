@@ -127,5 +127,7 @@ cr.execute(
     "UPDATE ir_ui_menu SET action = NULL WHERE action IS NOT NULL "
     "AND split_part(action, ',', 2)::int NOT IN (SELECT id FROM ir_actions)"
 )
+# The moments a scheduled action that is gone should run: 19.0 has no place for one without.
+cr.execute("DELETE FROM ir_cron_trigger WHERE cron_id IS NULL")
 cr.commit()
 print("OOM strip done")

@@ -48,14 +48,17 @@ def explain(cmp, model: str) -> str | None:
         if with_parent:
             why.append(f"{len(with_parent)} went with a {PARENTS[model][0]} of Odoo's own")
     if made:
-        if model in HOP_MAKES and _made_by_hop(cmp, model, made) == made:
-            why.append(f"{len(made)} made by the hop")
+        by_hop = _made_by_hop(cmp, model, made)
+        with_app = came_along(cmp, model, made - by_hop)
+        if by_hop | with_app == made:
+            if by_hop:
+                why.append(f"{len(by_hop)} made by the hop")
+            if with_app:
+                why.append(f"{len(with_app)} made for a record in an open app")
         elif model in MADE_WITH_PARENT and _parent_of_module(cmp, "work", model, made) == made:
             why.append(f"{len(made)} made with a {PARENTS[model][0]} of Odoo's own")
         elif model in MADE_OF and _made_of(cmp, model, made) == made:
             why.append(f"{len(made)} made of {MADE_OF[model][0]}")
-        elif came_along(cmp, model, made) == made:
-            why.append(f"{len(made)} made for a record in an open app")
         else:
             return None
     return kind(", ".join(why) or "the same records, a module's xml id came or went")
@@ -104,6 +107,8 @@ def _present(cmp, db: str, model: str, ids: set[int]) -> set[int]:
 
 def _made_by_hop(cmp, model: str, made: set[int]) -> set[int]:
     """Of `made`, the rows of the kind the hop makes itself (`HOP_MAKES`)."""
+    if model not in HOP_MAKES:
+        return set()
     if HOP_MAKES[model] == "true":
         return made
     sql = f"WHERE t.id IN ({_in(made)}) AND {HOP_MAKES[model]}"

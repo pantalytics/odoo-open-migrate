@@ -296,6 +296,7 @@ HOPS: dict[str, Known] = {
             ("hr_leave_accrual_level", "second_month"): one_of(_MONTHS),
             ("hr_leave_accrual_level", "yearly_month"): one_of(_MONTHS),
             ("hr_leave_accrual_plan", "carryover_month"): one_of(_MONTHS),
+            ("sale_order", "delivery_status"): one_of({"": "cancel"}),  # all of it called off
             ("mrp_workorder", "state"): one_of({"waiting": "blocked", "pending": "blocked"}),
             ("project_task", "priority"): one_of({"1": "2"}),  # three stars now, one was high
             # The paths follow `parent_id`, which is compared; the top category "All" and the
