@@ -75,8 +75,9 @@ all of them before the files that are about them. Up to 17.0 a value per company
 - A filter that cannot be read lets nobody in; one that reads but does not work stays as it was, and
   the campaign does not start. The old text is in the campaign's chatter either way.
 
-The words in the database are assumed, from Odoo's public documentation, which gives only the
-labels. A word that is not here is named, never guessed at:
+The words in the database were compared on 2026-12-26 with the field values stored in our own 18.0 and
+19.0 test databases; those for texts (`sms`, `sms_*`) and `cancelled` were not in them and are assumed.
+A word that is not here is named, never guessed at:
 
 | | |
 |---|---|
