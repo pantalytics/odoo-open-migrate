@@ -1,4 +1,4 @@
-"""A campaign's filter in words the open app evaluates: `user.id` is `uid` there, nothing else is."""
+"""A campaign's filter in words the open app evaluates: `user.id` is `uid` there, and only that."""
 
 import ast
 from pathlib import Path
