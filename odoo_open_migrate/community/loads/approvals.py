@@ -242,7 +242,7 @@ def load_types():
         if quiet.browse(new).name == "-":
             quiet.browse(new).name = f"Approval Type {old}"
     env.flush_all()
-    # After the names: the app writes the name of a type on its counter, and that one stays as it was.
+    # After the names: the app writes a type's name on its counter, and that stays as it was.
     cr.executemany(
         "UPDATE pan_approval_type SET number_prefix = %s, sequence_id = %s WHERE id = %s",
         [(kinds[old]["prefix"], kinds[old]["counter"], new) for old, new in ids.items()],
