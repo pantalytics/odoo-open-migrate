@@ -33,6 +33,12 @@ STRENGTH = ("not_needed", "waiting", "pending", "approved", "refused")
 USES = ["date", "period", "quantity", "amount", "reference", "partner", "location"]
 NEEDED = {"request_status", "category_id", "request_owner_id"}
 LOG = ("create_uid", "create_date", "write_uid", "write_date")
+# The columns of a type and a request that have a place, or need none.
+KNOWN = """id company_id name description active sequence sequence_id sequence_code category_id
+    automated_sequence approval_minimum approver_sequence approval_type manager_approval location
+    requirer_document has_product has_payment_method partner_id request_owner_id reference reason
+    request_status date date_start date_end date_confirmed quantity amount
+    message_main_attachment_id create_uid create_date write_uid write_date"""
 
 env = env(context={**env.context, "active_test": False})
 cr = env.cr
@@ -44,8 +50,7 @@ own|{} approval types let people approve a request of their own, as somebody did
  Requests on the type when that is not meant.
 few|{} approval types ask for more approvals than they have approvers. Add approvers or lower the
  minimum, or nobody can submit.
-payment|{} approval types showed a payment method. A request had no column for it, so there is no
- value to bring.
+payment|{} approval types showed a payment method. A request had no column for its value.
 prefix|{} approval types share the prefix of their numbers with another one: two requests can get
  the same number. Give each its own.
 sequence|{} approval types lost the counter of their numbers. It goes on after the highest number
@@ -61,6 +66,7 @@ stuck|{} submitted requests have nobody left who can answer. Use Back to
  Draft or Cancel on them.
 loose line|{} products belong to no request. They are in the export only.
 no product|{} lines name a product that is not there any more. Their description stays.
+archived|{} requests were archived. Requests have no archive here: they are in the list.
 starter|The {} approval types that come with the app are archived: yours are there.
 officer|{} people who could see all requests are Officer here, or Manager.
 """
@@ -278,6 +284,7 @@ def rules_of(row, kind, asked, state):
 def load_requests(types):
     requests = [r for r in all_requests if r.get("category_id") in types]  # by id: newest last
     count["no type"] = len(all_requests) - len(requests)
+    count["archived"] = sum(r.get("active") is False for r in requests)
     companies = {c.id: c for c in env["res.company"].search([])}
     partners = kept.alive("res.partner", {r.get("partner_id") for r in requests})
     names = {new: env[TYPE].browse(new).name for new in types.values()}
@@ -483,6 +490,9 @@ elif not done and kept.has("approval_category"):
     keep_activities(requests)
     keep_files(requests)
     access()
+    known = KNOWN.split() + [f"has_{use}" for use in USES]
+    kept.unplaced("approval_category", known, "Approvals: an approval type")
+    kept.unplaced("approval_request", known, "Approvals: a request")
     env.invalidate_all()
     for entry in NOTES.replace("\n ", " ").strip().splitlines():
         key, text = entry.split("|")

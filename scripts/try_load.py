@@ -5,14 +5,15 @@
 Makes a fresh database, installs the modules, runs `tests/fixtures/kept/<name>.sql`
 (it fills `oom_enterprise`, see `KEEP` below), then the load script twice (the second run
 must change nothing), then `tests/fixtures/kept/<name>_check.py` in the same shell: plain
-asserts on `env`. With a `<name>_settled.py` settle.py runs too, and then that. Everything it
-starts has its own name and is removed. Needs Docker.
+asserts on `env`, and on `said`, the notes for the report. With a `<name>_settled.py` settle.py
+runs too, and then that. Everything it starts has its own name and is removed. Needs Docker.
 --then runs another load script after it, one that needs what the first brought.
 --fixture takes other rows for the same script, such as the tables of an older version.
 --keep-db leaves the database for a look in the browser and prints how to start Odoo on it.
 """
 
 import argparse
+import json
 import os
 import secrets
 import subprocess
@@ -144,9 +145,10 @@ def main() -> int:
         if settled.exists():  # what has to be true after settle.py too
             todo.append(prelude + (LOADS / "settle.py").read_text())
             todo.append(settled.read_text() + f"\nprint('OOM settled {fixture} ok')\n")
+        said = []
         for text in todo:
             # exec: a script, not lines typed at a prompt, so blocks and errors behave
-            wrapped = f"exec(compile({text!r}, '{a.name}', 'exec'), globals())\n"
+            wrapped = f"said = {said!r}; exec(compile({text!r}, '{a.name}', 'exec'), globals())\n"
             out = run(
                 *odoo,
                 f"{pip}odoo shell {base} --log-level=warn",
@@ -154,8 +156,12 @@ def main() -> int:
                 capture_output=True,
                 check=False,  # its own words come out below
             )
-            print("\n".join(ln for ln in out.stdout.splitlines() if ln.startswith("OOM")))
-            if out.returncode or not any(ln.startswith("OOM") for ln in out.stdout.splitlines()):
+            told = [ln for ln in out.stdout.splitlines() if ln.startswith("OOM")]
+            print("\n".join(told))
+            for line in told:
+                if line.startswith("OOM load "):
+                    said += json.loads(line.removeprefix("OOM load "))["notes"]
+            if out.returncode or not told:
                 print(out.stdout[-3000:], out.stderr[-6000:])
                 return 1
         if a.keep_db:

@@ -84,10 +84,13 @@ all of them before the files that are about them. Up to 17.0 a value per company
 
   The lists on a mail are no condition of who gets in: Odoo reads them only for a mail to a mailing
   list. On the campaign they would shrink it, so its chatter has their names instead.
-- **`user` in a filter.** The app gives a filter plain values, so `user.id` becomes `uid`, the same
-  number. But who that is changes: there the user of the scheduled action (OdooBot,
-  unless somebody changed it; not measured on an Enterprise database), here the campaign's responsible. The report counts them. Anything else of `user`, and `ref`, cannot be
-  read here.
+- **A filter that is more than values** (`user.id`, `uid`, `context_today()`, `ref`) lets nobody in,
+  and the report counts them. Enterprise does the same: it refuses such a filter on a campaign with an
+  activity, and one that is in the database all the same ends in an error, for the scheduled action
+  and for Start (measured on 18.0 and 19.0, 2026-12-26). The old text is in the campaign's chatter.
+- **Whose rights a filter has.** In Enterprise those of the user of the scheduled action that syncs the
+  participants, whoever pressed Start: OdooBot unless somebody changed it, and OdooBot sees every
+  company (measured on both, 2026-12-26).
 - **The responsible's rights** count here: a record they may not see does not get in. The load counts
   those too, unless the campaign has no responsible yet.
 - A server action that added a tag or a list stays a server action; it is not made into the app's own
@@ -97,7 +100,8 @@ all of them before the files that are about them. Up to 17.0 a value per company
   the campaign does not start. The old text is in the campaign's chatter either way.
 
 The words in the database were compared on 2026-12-26 with the field values stored in our own 18.0 and
-19.0 test databases; those for texts (`sms`, `sms_*`) and `cancelled` were not in them and are assumed.
+19.0 test databases, and those for texts (`sms`, `sms_*`) with what SMS Marketing Automation offers there.
+Both write `canceled`; `cancelled` is assumed, for an older version.
 A word that is not here is named, never guessed at:
 
 | | |
@@ -119,8 +123,12 @@ A word that is not here is named, never guessed at:
 - **What a shift is for:** its project and task (Open Planning: Projects) and its order line (Open
   Planning: Sales) come along when the backup had them, also on the next shifts of a repeat. The
   backup itself says which field pointed to a project or a task. One that is gone, or of another
-  company than the shift, is left out and counted in the report. Which services are planned has to
-  be set again: Plan Shifts on the product.
+  company than the shift, is left out and counted in the report.
+- **Settings:** a service that was planned has Plan Shifts and its role. A company keeps how many months
+  ahead repeats are made (24 at most) and what employees can do: `switch` is Ask to swap a shift,
+  `unassign` is Give back a shift. The days before only counted for giving back (measured on 18.0,
+  2026-12-26), so a company with `switch` gets none. In Enterprise a server call to ask for a swap
+  worked with `unassign` too; here it is one or the other.
 - **A repeat is worked out from its shifts**, because the table keeps the rule and no first time: the
   rhythm most of them are in, by the clock of the person. A shift that was moved or changed by hand
   is marked, so a later change of the whole repeat leaves it. One that was deleted stays away, also
@@ -128,7 +136,7 @@ A word that is not here is named, never guessed at:
 - **Rights:** an Administrator stays one. The right User only showed the own schedule, which
   everybody sees here: who plans has to be given Planner, and the report says so.
 - **No place here:** old links to a schedule, a sales order without a line, a shift without a start or
-  end, a message on a shift.
+  end, a message on a shift, a template's own name, the link of a role with rental orders.
 
 **Barcode** (`loads/barcode.py`): barcodes, packagings, nomenclatures and transfers are Community's own
 and stay. The settings per operation type go into Open Barcode's: which scans are required, extra
@@ -183,8 +191,12 @@ serial numbers) is named, and never replaced by a stricter one.
   that waits for its own requester. The report names it, so that it can be turned off.
 - **A refusal** always refused the request. Here one of an approver who is not required only does when the
   minimum cannot be reached any more.
-- **Rights:** Officer sees all requests, Manager also sets up the types. Neither goes further than it did.
-- **No place here:** a payment method, the warehouse of a product, a request without a type.
+- **Rights:** Officer sees all requests, Manager also sets up the types. Neither goes further than it did:
+  in Enterprise `group_approval_user` reads and writes every request of the companies the user is in,
+  also as neither requester nor approver, and cannot change a type (measured on 18.0 and 19.0,
+  2026-12-26).
+- **No place here:** a payment method, the warehouse of a product, a request without a type, the archive
+  (an archived request is in the list), the properties a type gives its requests since 19.0.
 
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
@@ -237,6 +249,9 @@ purpose (own fields and automations, changed views and templates, several compan
 all steps run to the end and the trial balance, open items, stock and files are equal. What stays is
 for a person to read: an automation the customer made on an Enterprise screen has nothing to work
 on, and the report names it. The backups are not in this repository.
+
+The loads of Marketing Automation, Planning, Barcode and Approvals have not run on those databases yet:
+only what Enterprise does with the same data was measured there, and the columns and words it stores.
 
 Not measured yet: a real company's own Enterprise database, and 16.0 and 17.0 with real Enterprise.
 

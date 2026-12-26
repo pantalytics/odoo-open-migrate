@@ -58,9 +58,9 @@ unique|{} campaigns kept participants unique by a field that is not here. Choose
  start, or somebody who is in twice can get a mail twice.
 favorite|{} campaigns used a favorite filter that is gone, and had no copy of it: they let nobody in
  until you give them a filter.
-user|{} filters name the user who runs them. In the old Odoo that was the user of the scheduled
- action, mostly OdooBot. Here it is the campaign's responsible, so other people can fit: check the
- number of records before you start. The campaign's chatter has the old text.
+words|{} filters are more than plain values: they ask who the user is, or what day it is. In
+ Enterprise 18.0 and 19.0 those let nobody in, and here they do not either. The campaign's chatter
+ has the old text: correct them before you start.
 everybody|{} campaigns are for mailing contacts and their filter does not ask for a mailing list.
  All Contacts is on, so the same people get in as before. Is one meant for a list, then choose it
  before you start.
@@ -113,33 +113,14 @@ def leftover(rows, computed, label):
     Row.read.clear()
 
 
-def plain(text):
-    """(the filter for the app, whether it names the user). The app gives a filter `uid` and no
-    records: `user.id` is that same number. Anything else of `user` stays, and does not work."""
+def is_plain(text):
+    """Whether a filter is values only. Enterprise reads no other: `user.id`, `uid` or
+    `context_today()` is an error there, and nobody gets in (docs/enterprise.md)."""
     try:
-        tree = ast.parse(text, mode="eval")
-    except (SyntaxError, ValueError):
-        return text, False
-    names = [n for n in ast.walk(tree) if isinstance(n, ast.Name)]
-    own = {n.id for n in names if not isinstance(n.ctx, ast.Load)}
-    own |= {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
-    if "user" in own or "uid" in own:  # a name the filter made itself
-        return text, False
-    named = any(n.id in ("user", "uid") for n in names)
-
-    class Plain(ast.NodeTransformer):
-        done = 0
-
-        def visit_Attribute(self, node):
-            self.generic_visit(node)
-            if node.attr == "id" and isinstance(node.value, ast.Name) and node.value.id == "user":
-                self.done += 1
-                return ast.Name("uid", ast.Load())
-            return node
-
-    change = Plain()
-    tree = change.visit(tree)
-    return (ast.unparse(tree) if change.done else text), named
+        ast.literal_eval(text)
+    except (SyntaxError, ValueError, TypeError):
+        return False
+    return True
 
 
 def works(campaign, text):
@@ -162,20 +143,15 @@ def log(campaign, text):
 
 
 def set_filter(campaign, record, field, old, name):
-    """The filter as it was: whether it works, and whether it names the user. Starting refuses
-    one that does not work; one that cannot even be read would break the screen, so that one
-    lets nobody in."""
-    old = (old or "").strip() or "[]"
-    text, named = plain(old)
-    found = works(campaign, text)
+    """The filter as it was, and whether it works. Starting refuses one that does not; one that
+    cannot even be read, there or here, lets nobody in."""
+    text = (old or "").strip() or "[]"
+    found = works(campaign, text) if is_plain(text) else None
     record[field] = NOBODY if found is None else text
     if not found:
-        count["filter"] += 1
-        log(campaign, env._("This filter does not work here: %s", f"{name}: {old}"))
-    elif named:
-        count["user"] += 1
-        log(campaign, env._("This filter names the user who runs it: %s", f"{name}: {old}"))
-    return bool(found), named
+        count["filter" if is_plain(text) else "words"] += 1
+        log(campaign, env._("This filter does not work here: %s", f"{name}: {text}"))
+    return bool(found)
 
 
 def same_lists(campaign):
@@ -223,7 +199,7 @@ def set_audience(campaign, mailings, good):
 
 def compare_audience(campaigns, same):
     """Whom the filter finds, and who gets in with the rights of the responsible. `same`: the
-    old ids of the campaigns whose filter works and does not name the user."""
+    old ids of the campaigns whose filter works."""
     env.flush_all()
     for old in same:
         campaign = campaigns[old]
@@ -299,10 +275,10 @@ def load_campaigns(rows, mailings_of):
             domain = domain or env["mailing.filter"].browse(saved).mailing_domain
         if saved and saved not in filters and not domain:
             count["favorite"] += 1  # no filter would be everybody
-            campaign.editable_domain, good, named = NOBODY, False, False
+            campaign.editable_domain, good = NOBODY, False
         else:
-            good, named = set_filter(campaign, campaign, "editable_domain", domain, campaign.name)
-        if good and not named:
+            good = set_filter(campaign, campaign, "editable_domain", domain, campaign.name)
+        if good:
             same.append(row["id"])
         if wanted := row.get("unique_field_id"):
             field = env["ir.model.fields"].browse(wanted if wanted in unique else [])
