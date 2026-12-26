@@ -71,7 +71,8 @@ Meant, and no difference: what a contract of the open app invoices now is not in
 order (`_contracts`); the file of a document hangs on a field of the open app's record; an edited
 dashboard has its edits in the file (check 5); the mail of a campaign's activity is a draft for
 nobody by itself, and what a shared mail sent for the second activity is on that one's copy
-(`_campaigns`); what an open app brings with it, such as an access rule on its own model or the
+(`_campaigns`); the activity of who still has to approve a request has the open app's type
+(`_approvals`); what an open app brings with it, such as an access rule on its own model or the
 analytic account of a project it makes (`CAME_WITH`, check 1); and rights an open app gives to who
 runs Odoo, or that Enterprise's Accounting or Marketing Automation gave the same group
 (`GIVEN_OPEN`, check 6), which are named.

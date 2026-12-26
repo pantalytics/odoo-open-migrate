@@ -137,5 +137,3 @@ for who in participants(tickets, oven | secret, "completed"):
     step(who, ask, "processed", schedule_date=now - timedelta(days=3))
 # Odoo's demo file of SMS Marketing clicks again on every update; a customer has no demo data.
 env["ir.module.module"].search([("name", "=", "mass_mailing_sms")]).demo = False
-env.cr.commit()
-print("CUSTOMER all ok")

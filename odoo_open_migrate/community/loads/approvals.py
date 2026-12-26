@@ -188,7 +188,7 @@ def load_types():
         lines = one_each(type_approvers[old])
         manager = known(kind, "manager_approval", {"approver": "optional", "required": "required"})
         named = len(lines) + bool(manager)
-        kind["prefix"], sequence = numbers(kind)
+        kind["prefix"], kind["counter"] = numbers(kind)
         minimum = max(kind.get("approval_minimum") or 1, 1)
         count["few"] += 0 < named < minimum
         count["payment"] += kind.get("has_payment_method") in ("required", "optional")
@@ -210,8 +210,6 @@ def load_types():
                 "minimum": minimum,
                 "in_order": bool(kind.get("approver_sequence")),
                 "allow_own": old in own,
-                "number_prefix": kind["prefix"],
-                "sequence_id": sequence,
                 **log(kind),
             }
         )
@@ -244,6 +242,11 @@ def load_types():
         if quiet.browse(new).name == "-":
             quiet.browse(new).name = f"Approval Type {old}"
     env.flush_all()
+    # After the names: the app writes the name of a type on its counter, and that one stays as it was.
+    cr.executemany(
+        "UPDATE pan_approval_type SET number_prefix = %s, sequence_id = %s WHERE id = %s",
+        [(kinds[old]["prefix"], kinds[old]["counter"], new) for old, new in ids.items()],
+    )
     kept.chatter("approval.category", TYPE, ids)
     carried("approval_category", ids)
     placed = [r["id"] for old in ids for r in type_approvers[old]]
@@ -448,7 +451,7 @@ def access():
 
 cr.execute(f"SELECT 1 FROM {kept.SCHEMA}.moved WHERE model = 'approval.category' LIMIT 1")
 done = cr.fetchall()
-if not done and kept.has("approval_request") and not NEEDED <= kept.columns("approval_request"):
+if not done and kept.has("approval_request") and NEEDED - kept.columns("approval_request"):
     kept.note(
         "Approvals: this version keeps the status of a request in another way than we know. "
         "All of it is in the export only."

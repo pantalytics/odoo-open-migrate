@@ -1,0 +1,7 @@
+<odoo>
+  <record id="group_planning_user" model="res.groups"><field name="name">Planning User</field></record>
+  <record id="group_planning_manager" model="res.groups"><field name="name">Planning Administrator</field></record>
+  <record id="slot_action" model="ir.actions.act_window"><field name="name">Shifts</field>
+    <field name="res_model">planning.slot</field><field name="view_mode">list,form</field></record>
+  <menuitem id="menu_root" name="Planning" action="slot_action"/>
+</odoo>

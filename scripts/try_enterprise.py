@@ -35,9 +35,11 @@ STUB = ROOT / "tests" / "fixtures" / "enterprise_stub"
 
 CORE = ["contacts", "account", "project"]
 # Every app with a load script (`--all`), and Payroll, which nothing takes over.
-CORE_ALL = [*CORE, "sale_management", "hr_timesheet", "spreadsheet_dashboard"]
+CORE_ALL = [*CORE, "sale_management", "hr_timesheet", "spreadsheet_dashboard", "stock", "purchase"]
 ALL = [
     "account_accountant",
+    "approvals",
+    "approvals_purchase",
     "documents",
     "documents_spreadsheet",
     "helpdesk",
@@ -49,9 +51,11 @@ ALL = [
     "knowledge",
     "marketing_automation",
     "marketing_automation_sms",
+    "planning",
     "sale_subscription",
     "sign",
     "spreadsheet_dashboard_edition",
+    "stock_barcode",
 ]
 
 
@@ -77,7 +81,7 @@ def customer(addons: Path, everything: bool) -> str:
     """What the customer entered, as one script for `odoo shell`."""
     names = ["customer.py"]
     if everything:
-        names += ["customer_all.py", "customer_all2.py", "customer_all3.py", "customer_all4.py"]
+        names += ["customer_all.py", *(f"customer_all{n}.py" for n in range(2, 6))]
     return "\n".join((addons / name).read_text() for name in names)
 
 

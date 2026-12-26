@@ -1,0 +1,9 @@
+<odoo>
+  <record id="group_approval_user" model="res.groups"><field name="name">Approvals Officer</field></record>
+  <record id="group_approval_manager" model="res.groups"><field name="name">Approvals Administrator</field></record>
+  <record id="mail_activity_data_approval" model="mail.activity.type"><field name="name">Approval</field>
+    <field name="res_model">approval.request</field></record>
+  <record id="request_action" model="ir.actions.act_window"><field name="name">Approvals</field>
+    <field name="res_model">approval.request</field><field name="view_mode">list,form</field></record>
+  <menuitem id="menu_root" name="Approvals" action="request_action"/>
+</odoo>

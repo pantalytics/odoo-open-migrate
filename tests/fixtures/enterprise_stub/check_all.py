@@ -254,6 +254,44 @@ asked = env["automation.record"].search([("configuration_id", "=", about.id)])
 tickets_asked = Ticket.browse(asked.mapped("res_id"))
 check("tickets asked", set(tickets_asked), {oven, secret})
 
+# ---- planning
+planned = env["pan.planning.shift"].search([("role_id.name", "=", "Oven shift")])  # no demo data
+check("shifts", len(planned), 7)
+mondays = planned.filtered(lambda s: s.note == "Every Monday")
+check("a repeat", (len(mondays), len(mondays.repeat_id)), (4, 1))
+draft, swap = (
+    planned.filtered(lambda s, n=n: s.note == n) for n in ("Not told yet", "Who takes this?")
+)
+check("a draft", (draft.state, draft.allocated_hours), ("draft", 4.25))
+check("a swap", (swap.state, swap.employee_id.name), ("published", "Robin Oven"))
+check("its role", swap.role_id.name, "Oven shift")
+check("open shift", bool(planned.filtered(lambda s: s.note == "Open shift").employee_id), False)
+check("plans", rowan.has_group("pan_planning.group_manager"))
+check("does not plan", lou.has_group("pan_planning.group_manager"), False)
+
+# ---- barcode
+strict = env["stock.picking.type"].search([("pan_barcode_extra", "=", "refuse")])
+check("strict receipt", (len(strict), strict.pan_barcode_all, strict.code), (1, False, "incoming"))
+
+# ---- approvals
+Asked = env["pan.approval.request"]
+waits, ordered = one(Asked._name, "LAP/0006", "number"), one(Asked._name, "LAP/0007", "number")
+check("waits", (waits.state, waits.amount, waits.user_id), ("submitted", 1899.95, lou))
+answers = {a.user_id: a.state for a in waits.approver_ids}
+check("answers", answers, {sky: "approved", rowan: "pending"})
+check("its history", says(waits, "It fell in the dough"))
+check("its file", waits.file_ids.mapped("raw"), [b"1899.95"])
+asks = env.ref("pan_approvals.mail_activity_type_approval")
+check("still asked", [(a.user_id, a.activity_type_id) for a in waits.activity_ids], [(rowan, asks)])
+check("ordered", ordered.line_ids.purchase_line_ids.order_id.partner_id.name, "Laptop Store")
+check("vendor", ordered.line_ids.vendor_id.name, "Laptop Store")
+fair, moon = one(Asked._name, "To the fair"), one(Asked._name, "To the moon")
+check("in order", (fair.in_order, moon.state), (True, "refused"))
+check("approval rights", [u.has_group(f"pan_approvals.group_pan_approvals_{g}") for u, g in (
+    (sky, "manager"), (rowan, "officer"), (rowan, "manager"), (lou, "officer"))],
+    [True, True, False, False])  # fmt: skip
+check("nobody was mailed", env["mail.mail"].search_count([("model", "=", Asked._name)]), 0)
+
 # ---- nothing left hanging
 env.cr.execute("SELECT count(*) FROM pg_namespace WHERE nspname = 'oom_enterprise'")
 check("schema gone", env.cr.fetchone()[0], 0)
