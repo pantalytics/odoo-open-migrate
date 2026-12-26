@@ -8,7 +8,7 @@ which are new.
 """
 
 from . import compare_expected
-from .compare_data import HOP_MAKES, KEPT_ASIDE, MADE_OF, MADE_WITH_PARENT, PARENTS
+from .compare_data import HOP_MAKES, KEPT_ASIDE, MADE_OF, MADE_WITH_PARENT, ON_ANY, PARENTS
 from .compare_enterprise import came_along, went_along
 
 TABLES = {"ir.actions.server": "ir_act_server"}  # not named after the model
@@ -36,8 +36,11 @@ def explain(cmp, model: str) -> str | None:
         aside = _kept_aside(cmp, model, gone)
         with_parent = _went_with_parent(cmp, model, gone - aside)
         along = went_along(cmp, model, gone - aside - with_parent)
-        if aside | with_parent | along != gone:
+        on_gone = _on_gone(cmp, model, gone - aside - with_parent - along)
+        if aside | with_parent | along | on_gone != gone:
             return None
+        if on_gone:
+            why.append(f"{len(on_gone)} went with the record they were on")
         if along:
             why.append(f"{len(along)} went with Enterprise")
         if aside:
@@ -45,14 +48,17 @@ def explain(cmp, model: str) -> str | None:
         if with_parent:
             why.append(f"{len(with_parent)} went with a {PARENTS[model][0]} of Odoo's own")
     if made:
-        if model in HOP_MAKES and _made_by_hop(cmp, model, made) == made:
-            why.append(f"{len(made)} made by the hop")
+        by_hop = _made_by_hop(cmp, model, made)
+        with_app = came_along(cmp, model, made - by_hop)
+        if by_hop | with_app == made:
+            if by_hop:
+                why.append(f"{len(by_hop)} made by the hop")
+            if with_app:
+                why.append(f"{len(with_app)} made for a record in an open app")
         elif model in MADE_WITH_PARENT and _parent_of_module(cmp, "work", model, made) == made:
             why.append(f"{len(made)} made with a {PARENTS[model][0]} of Odoo's own")
         elif model in MADE_OF and _made_of(cmp, model, made) == made:
             why.append(f"{len(made)} made of {MADE_OF[model][0]}")
-        elif came_along(cmp, model, made) == made:
-            why.append(f"{len(made)} made for a record in an open app")
         else:
             return None
     return kind(", ".join(why) or "the same records, a module's xml id came or went")
@@ -101,6 +107,8 @@ def _present(cmp, db: str, model: str, ids: set[int]) -> set[int]:
 
 def _made_by_hop(cmp, model: str, made: set[int]) -> set[int]:
     """Of `made`, the rows of the kind the hop makes itself (`HOP_MAKES`)."""
+    if model not in HOP_MAKES:
+        return set()
     if HOP_MAKES[model] == "true":
         return made
     sql = f"WHERE t.id IN ({_in(made)}) AND {HOP_MAKES[model]}"
@@ -112,6 +120,26 @@ def _went_with_parent(cmp, model: str, gone: set[int]) -> set[int]:
     parents = _module_parents(cmp, "ref", model, gone)
     left = _present(cmp, "work", PARENTS[model][0], set(parents.values())) if parents else set()
     return {i for i, parent in parents.items() if parent not in left}
+
+
+def _on_gone(cmp, model: str, gone: set[int]) -> set[int]:
+    """Of `gone`, the messages on a record that is gone itself (`ON_ANY`)."""
+    if model not in ON_ANY or not gone:
+        return set()
+    of, column = ON_ANY[model]
+    rows = cmp.q(
+        "ref",
+        f'SELECT t.id, t."{of}" AS model, t."{column}" AS res FROM "{_table(model)}" t '
+        f"WHERE t.id IN ({_in(gone)})",
+    )
+    out = set()
+    for name in {r["model"] for r in rows if r["model"]}:
+        on = {r["id"]: r["res"] for r in rows if r["model"] == name and r["res"]}
+        if _table(name) not in cmp.tables("work"):
+            continue
+        left = _present(cmp, "work", name, set(on.values()))
+        out |= {i for i, res in on.items() if res not in left}
+    return out
 
 
 def _parent_of_module(cmp, db: str, model: str, ids: set[int]) -> set[int]:

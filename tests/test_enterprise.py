@@ -389,7 +389,9 @@ def test_rows_that_stood_on_enterprise_went_with_it(tmp_path):
     ticket = ({"helpdesk.ticket": ["helpdesk"]}, {})
     opened = ({"helpdesk.ticket": ["pan_helpdesk"]}, {})
     c = Compare(Runner({"ref": ticket, "work": opened}), tmp_path, ["helpdesk"])
-    assert went_along(c, "mail.alias", {7, 9}) == {7}
+    # An automation and the versions of its code too: check 14 names the automation itself.
+    for model in ("mail.alias", "base.automation", "ir.actions.server.history"):
+        assert went_along(c, model, {7, 9}) == {7}
     assert went_along(c, "res.partner", {7, 9}) == set()
     assert came_along(c, "mail.alias", {7, 9}) == {7}
     assert went_along(Compare(c.runner, tmp_path), "mail.alias", {7, 9}) == set()

@@ -8,7 +8,6 @@
     sales order, timesheets    with OCA helpdesk_mgmt_sale and helpdesk_mgmt_timesheet
     chatter, files, ratings    the same rows, on the new record
     stage emails, managers     the customer's own text where it still works; the same right
-
 Tickets go in with SQL, so nothing fires. An SLA missed before counts as announced. The app's own
 setup is archived when unused. Only in the report: assignment by tag, website forms, other fields.
 """
@@ -32,6 +31,7 @@ COMPUTED = """sale_order_id assign_hours close_hours open_hours first_response_h
     sla_fail sla_success commercial_partner_id total_hours_spent"""
 WEBSITE = "website_menu_id website_form_view_id is_published is_seo_optimized seo_name"
 NOW = fields.Datetime.now()
+NAMED = {"object.ticket_ref": "object.number", ".alias_email_from": ".alias_email"}
 
 
 def bulk(sql, rows):
@@ -97,8 +97,7 @@ def load_teams(rows):
     domains = kept.alive("mail.alias.domain", {a.get("alias_domain_id") for a in alias.values()})
     methods = {"randomly": "round_robin", "balanced": "balanced"}
     for row in rows:
-        automatic = row.get("auto_assignment")
-        seen = row.get("privacy_visibility") == "portal"
+        automatic, seen = row.get("auto_assignment"), row.get("privacy_visibility") == "portal"
         values = {
             "name": kept.text(row["name"]), "sequence": row.get("sequence") or 10,
             "active": row.get("active") is not False, "company_id": row.get("company_id"),
@@ -186,23 +185,21 @@ def set_mails(rows, stages, tickets):
     texts = {r["id"]: r for r in kept.rows("mail_template")}
     files = kept.pairs("email_template_attachment_rel", "email_template_id", "attachment_id")
     plain = ["email_from", "email_to", "partner_to", "email_cc", "reply_to", "lang"]
-    model = env["ir.model"]._get_id(TICKET)
     for row in [r for r in rows if r.get("template_id")]:
         old = texts.get(row["template_id"], {})
         text = json.dumps({n: old.get(n) for n in [*plain, "subject", "body_html"]})
         try:
-            with cr.savepoint(), mute_logger("odoo.addons.mail.models.mail_render_mixin"):
-                text = json.loads(text.replace("object.ticket_ref", "object.number"))
+            with cr.savepoint(), mute_logger("odoo.addons.mail.models"):
+                text = json.loads(re.sub("|".join(NAMED), lambda m: NAMED[m[0]], text))
                 mail = env["mail.template"].create({
                     **{n: text[n] or False for n in plain}, "name": kept.text(old["name"]),
-                    "model_id": model, "auto_delete": bool(old.get("auto_delete")),
-                    "use_default_to": bool(old.get("use_default_to")),
+                    "model_id": env["ir.model"]._get_id(TICKET),
+                    **{n: bool(old.get(n)) for n in ("auto_delete", "use_default_to")},
                 })  # fmt: skip
                 for name in ("subject", "body_html"):
                     mail[name] = kept.text(text[name])
                     kept.translate(mail, name, text[name])
-                for name in text:
-                    mail._render_field(name, [max(tickets.values())])
+                [mail._render_field(name, [max(tickets.values())]) for name in text]
         except Exception:
             kept.note("The mail of a stage did not work here: it has the app's own text, check it.")
         else:
@@ -276,8 +273,10 @@ def load_tickets(rows, teams, stages, types):
     top = max([cr.fetchone()[0], *(r["id"] for r in rows)])
     ids = {r["id"]: r["id"] if r["id"] not in taken else (top := top + 1) for r in rows}
     partners = kept.alive("res.partner", {r.get("partner_id") for r in rows})
-    known = {r.get(c) for r in rows for c in ("user_id", "create_uid", "write_uid")}
-    users = kept.alive("res.users", known)
+    who = ("user_id", "create_uid", "write_uid")
+    users = kept.alive("res.users", {r.get(c) for r in rows for c in who})
+    projects = {r.get("project_id") for r in rows} if "project_id" in env[TICKET]._fields else ()
+    projects = kept.alive("project.project", projects)
     channels = channel_of_medium({r.get("medium_id") for r in rows})
     unattended = set(env["helpdesk.ticket.stage"].search([("unattended", "=", True)]).ids)
     company_of = {t.id: t.company_id.id for t in env["helpdesk.ticket.team"].search([])}
@@ -304,6 +303,7 @@ def load_tickets(rows, teams, stages, types):
             "properties": Json(row["properties"]) if row.get("properties") else None,
             "create_date": created, "write_date": row.get("write_date") or created,
             "create_uid": who("create_uid"), "write_uid": who("write_uid"),
+            **({"project_id": row["project_id"]} if row.get("project_id") in projects else {}),
         }  # fmt: skip
 
     insert(TICKET, [ticket(row) for row in rows])
@@ -319,8 +319,8 @@ def load_tickets(rows, teams, stages, types):
 def channel_of_medium(ids):
     if "utm.medium" not in env:
         return {}
-    ref = lambda name: env.ref(f"helpdesk_mgmt.helpdesk_ticket_channel_{name}").id  # noqa: E731
-    channel = {"email": ref("email"), "phone": ref("phone"), "website": ref("web")}
+    names, ref = {"email": "email", "phone": "phone", "website": "web"}, "helpdesk_ticket_channel_"
+    channel = {name: env.ref(f"helpdesk_mgmt.{ref}{ours}").id for name, ours in names.items()}
     media = env["utm.medium"].browse(kept.alive("utm.medium", ids))
     if any((m.name or "").lower() not in channel for m in media):
         kept.note("Tickets keep their channel only for email, phone and website.")
@@ -426,8 +426,8 @@ def finish_chatter(tickets, teams):
            AND r.parent_res_model IN ('helpdesk.team', 'oom:helpdesk.team')""",
         list(teams.items()))  # fmt: skip
     env.invalidate_all()
-    ratings = env["rating.rating"].search([("res_model", "=", TICKET)])
-    rated = set(ratings.mapped("res_id")) & set(tickets.values())
+    rated = set(env["rating.rating"].search([("res_model", "=", TICKET)]).mapped("res_id"))
+    rated &= set(tickets.values())
     recompute(TICKET, ["rating_last_value", "positive_rate_percentage"], rated)
     cr.execute("""
         UPDATE helpdesk_ticket t SET pan_first_response_date = m.date FROM (
@@ -444,7 +444,7 @@ def give_access(team_rows):
     had = {"user": {u for ids in members.values() for u in ids}, "manager": set()}
     for row in kept.rows("res_groups_users_rel", order="uid"):
         had.get(row["group_name"].removeprefix("helpdesk.group_helpdesk_"), set()).add(row["uid"])
-    private = any(r.get("privacy_visibility") == "invited_internal" for r in team_rows)
+    private = "invited_internal" in {r.get("privacy_visibility") for r in team_rows}
     for kind, name in (("manager", "manager"), ("user", "user_team" if private else "user")):
         group = env.ref(f"helpdesk_mgmt.group_helpdesk_{name}")
         users = env["res.users"].browse(kept.alive("res.users", had[kind]))

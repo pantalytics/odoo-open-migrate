@@ -296,6 +296,7 @@ HOPS: dict[str, Known] = {
             ("hr_leave_accrual_level", "second_month"): one_of(_MONTHS),
             ("hr_leave_accrual_level", "yearly_month"): one_of(_MONTHS),
             ("hr_leave_accrual_plan", "carryover_month"): one_of(_MONTHS),
+            ("sale_order", "delivery_status"): one_of({"": "cancel"}),  # all of it called off
             ("mrp_workorder", "state"): one_of({"waiting": "blocked", "pending": "blocked"}),
             ("project_task", "priority"): one_of({"1": "2"}),  # three stars now, one was high
             # The paths follow `parent_id`, which is compared; the top category "All" and the
@@ -363,6 +364,16 @@ def for_hops(hops: list[str]) -> Known:
             # The secret in a link; one that had none gets it.
             ("account_move", "access_token"): was_empty,
             ("purchase_order", "access_token"): was_empty,
+        },
+        # Everybody is in the channels that a module made: Odoo adds who is not when it writes
+        # a group of theirs. Either way round, as the field is on the contact and the channel.
+        made={
+            "discuss_channel_member": " UNION ALL ".join(
+                f"SELECT t.{a}_id AS a, t.{b}_id AS b FROM discuss_channel_member t "
+                "WHERE t.partner_id IS NOT NULL AND EXISTS (SELECT 1 FROM ir_model_data d "
+                "WHERE d.model = 'discuss.channel' AND d.res_id = t.channel_id)"
+                for a, b in (("partner", "channel"), ("channel", "partner"))
+            )
         },
         # Odoo works it out from the user, and leaves an archived one out only at times.
         sql={("res_partner", "partner_share"): (_SHARED, _SHARED)},

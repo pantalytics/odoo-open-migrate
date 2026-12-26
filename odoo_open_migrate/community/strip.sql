@@ -359,3 +359,5 @@ DELETE FROM ir_config_parameter WHERE key LIKE 'database.%' AND key NOT IN
 UPDATE ir_module_module SET state = 'uninstalled', latest_version = NULL, auto_install = false
  WHERE name IN (SELECT name FROM oom_enterprise.off) OR name = 'studio_customization';
 DELETE FROM ir_module_module_dependency WHERE name IN (SELECT name FROM oom_enterprise.off);
+-- One that was never installed waits for two apps to be there, and a later version may merge one.
+UPDATE ir_module_module SET auto_install = false WHERE auto_install AND license LIKE 'OEEL%';

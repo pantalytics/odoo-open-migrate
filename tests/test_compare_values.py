@@ -82,7 +82,7 @@ def test_an_answer_too_big_to_read_is_an_unfinished_check():
 
 def test_what_odoo_changed_by_itself_is_named():
     values = SimpleNamespace(
-        links_made={"product_taxes_rel": {4, 5}},
+        links_made={"product_taxes_rel": {4, 5}, "discuss_channel_member": {6}},
         renamed={
             ("account_fiscal_position", "name"): [("Inside", "Domestic")],
             ("account_tax_group", "name"): [

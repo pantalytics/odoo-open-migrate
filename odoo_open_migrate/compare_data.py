@@ -138,11 +138,16 @@ PARENTS = {
     "stock.rule": ("stock.route", "route_id"),
     # 17.0 has no event templates "Sell Online" and "Conference" any more.
     "event.type.mail": ("event.type", "event_type_id"),
+    "product.value": ("product.product", "product_id"),
 }
 
-# Lines Odoo makes itself with a record of a module: the versions of the code of a
-# server action. The same line on a record of the customer's stays a difference.
-MADE_WITH_PARENT = {"ir.actions.server.history"}
+# Lines Odoo makes itself with a record of a module: the versions of the code of a server
+# action, the first cost price of a product. On a record of the customer's: a difference.
+MADE_WITH_PARENT = {"ir.actions.server.history", "product.value"}
+
+# On a record of any model, by its name and number, and gone when that record is: whether the
+# record may go is asked of the record itself.
+ON_ANY = {"mail.message": ("model", "res_id")}
 
 # Rows a hop takes out because the target has no such thing, and keeps in a table of its
 # own: model to that table and what the rows are (SQL on its row `t`). 20.0 has no lunch

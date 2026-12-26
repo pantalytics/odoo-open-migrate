@@ -115,3 +115,8 @@ def test_what_a_contract_invoices_now_is_not_invoiced_from_the_order():
     opened = Opened(Cmp(("sale_order_line", "contract_line")), values())
     assert opened.named["sale_order_line", "qty_to_invoice"] == {2}
     assert opened.named["sale_order", "invoice_status"] == {2}
+
+
+def test_a_report_that_was_a_version_of_enterprises_stands_alone():
+    assert Opened(Cmp(("account_report",)), values()).named["account_report", "root_report_id"]
+    assert ("account_report", "root_report_id") not in Opened(Cmp(), values()).named

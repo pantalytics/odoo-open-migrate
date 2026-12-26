@@ -102,7 +102,14 @@ along is in `report.community.tables`.
 load script, in one database with links between them. `check_all.py` there looks at the result record
 by record (`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
 Enterprise 19.0 demo with 151 of its modules was measured before this was built, with a simpler
-script ([spike](spikes/enterprise_to_community.md)). Not measured yet: these steps on a real
-Enterprise database.
+script ([spike](spikes/enterprise_to_community.md)).
+
+**On real Enterprise databases**, made with Enterprise 18.0 and 19.0 on made-up data that is hard on
+purpose (own fields and automations, changed views and templates, several companies, odd names):
+all steps run to the end and the trial balance, open items, stock and files are equal. What stays is
+for a person to read: an automation the customer made on an Enterprise screen has nothing to work
+on, and the report names it. The backups are not in this repository.
+
+Not measured yet: a real company's own Enterprise database, and 16.0 and 17.0 with real Enterprise.
 
 Written by Rutger's AI agent (Pantalytics), not reviewed by a human.

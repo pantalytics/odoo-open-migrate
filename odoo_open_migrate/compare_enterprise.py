@@ -17,11 +17,18 @@ _LEAVES = (
 _ON_DEAD_MESSAGE = (
     "EXISTS (SELECT 1 FROM mail_message m WHERE m.id = t.mail_message_id AND m.model IN ({dead}))"
 )
+_ON_DEAD_MODEL = "EXISTS (SELECT 1 FROM ir_model m WHERE m.id = t.model_id AND m.model IN ({dead}))"
 # SQL on the row `t` in `ref`: the payment method, the model an alias makes records of, the
-# screen a button is on, the chatter a mail was sent for, the page a website's menu opens.
+# screen a button is on, the chatter a mail was sent for, the page a website's menu opens, the
+# model an automation is on or its code works on (check 14 names those one by one).
 GONE_WITH = {
     "account.payment.method.line": (
         f"EXISTS ({_LEAVES.format(model='account.payment.method', id='t.payment_method_id')})"
+    ),
+    "base.automation": _ON_DEAD_MODEL,
+    "ir.actions.server.history": (
+        "EXISTS (SELECT 1 FROM ir_act_server a JOIN ir_model m ON m.id = a.model_id "
+        "WHERE a.id = t.action_id AND m.model IN ({dead}))"
     ),
     "ir.embedded.actions": "t.parent_res_model IN ({dead})",
     "mail.alias": (
@@ -37,9 +44,7 @@ GONE_WITH = {
 }
 # The same on the row `t` in `work`, for what came with an open app.
 CAME_WITH = GONE_WITH | {
-    "ir.rule": (
-        "EXISTS (SELECT 1 FROM ir_model m WHERE m.model IN ({dead}) AND m.id = t.model_id)"
-    ),
+    "ir.rule": _ON_DEAD_MODEL,
     "account.analytic.account": (
         "EXISTS (SELECT 1 FROM project_project p WHERE p.account_id = t.id "
         f"AND EXISTS ({_LEAVES.format(model='project.project', id='p.id')}))"

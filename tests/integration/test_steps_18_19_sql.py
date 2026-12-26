@@ -191,6 +191,17 @@ def test_a_contract_not_in_force_is_not_the_present_one(sql):
     assert value(sql, jobs) == {"1": 1, "2": 9, "6": 5}  # the present one follows the employee
 
 
+def test_a_link_between_enterprise_apps_no_longer_installs_itself(sql):
+    tables = """
+    CREATE TABLE ir_module_module (name text, state text, license text, auto_install bool);
+    INSERT INTO ir_module_module VALUES ('planning_contract', 'uninstalled', 'OEEL-1', true),
+      ('sale_crm', 'uninstalled', 'LGPL-3', true), ('sign', 'installed', 'OEEL-1', true),
+      ('new', 'uninstalled', NULL, true);"""
+    ok(sql, tables, STEPS["enterprise_links_19"].pre_sql())
+    on = "SELECT json_agg(name ORDER BY name) FROM ir_module_module WHERE auto_install"
+    assert value(sql, on) == ["new", "sale_crm", "sign"]
+
+
 def test_a_fiscal_position_that_gives_another_tax_is_named(sql):
     old = [(1, 5, 50), (2, 5, None), (3, 6, 50), (4, 7, 70)]
     rows = ", ".join(str(r).replace("None", "NULL") for r in old)

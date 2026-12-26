@@ -174,6 +174,9 @@ env["ir.module.module"].create(
 )
 env["ir.config_parameter"].set_param("database.enterprise_code", "TEST000")
 env["x.ticket.quote"].create({"name": "Quote 1", "ticket_id": tickets[0].id})
+# Somebody adds a column to one of Enterprise's export templates.
+line = env["ir.exports.line"].with_user(env.ref("base.user_admin"))
+line.create({"export_id": env.ref("helpdesk.export_theirs").id, "name": "email"})
 partner["support_note"] = "of the customer's own app"
 env.cr.commit()
 print("CUSTOMER ok")

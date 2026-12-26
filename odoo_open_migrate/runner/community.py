@@ -23,7 +23,7 @@ from ..community import plan as plan_mod
 from ..recipe import Fix, module_name
 from . import HopResult, RunError, fixes, logtail, streams
 from .dockerbase import CORE_ADDONS, DATA
-from .screens import FORGET_KEEP, KEEP_AT, KEEP_MOUNT, LOADED_WITH
+from .screens import FORGET_KEEP, KEEP_AT, LOADED_WITH
 
 HERE = Path(community.__file__).parent
 LEFT_BEHIND = "left_behind.zip"  # in the job folder: what did not come along
@@ -144,8 +144,7 @@ class CommunitySteps:
         args += ["--update=all"] if update else []
         args += fixes.NEUTRALIZE_ARGS
         if new or update:
-            kept = (*mounts, *KEEP_MOUNT)
-            todo.append(("install the open apps", self._odoo(job_dir, image, args, kept, paths)))
+            todo.append(("install the open apps", self._odoo(job_dir, image, args, mounts, paths)))
             todo.append(("forget our own module", self._own(job_dir, FORGET_KEEP)))
             todo.append(("every app is installed", self._all_in(job_dir, [*install, *given])))
         for name in loads:
@@ -185,7 +184,7 @@ class CommunitySteps:
         todo = self._fixes(job_dir, fixes_pre, image, [], "pre")
         todo += [
             ("every app has its code", self._all_coded(job_dir, image, given)),
-            ("load the database", self._odoo(job_dir, image, args, KEEP_MOUNT, addons)),
+            ("load the database", self._odoo(job_dir, image, args, (), addons)),
             ("forget our own module", self._own(job_dir, FORGET_KEEP)),
             ("every app is installed", self._all_in(job_dir, given)),
         ]
@@ -209,9 +208,7 @@ class CommunitySteps:
         ]
 
     def _odoo(self, job_dir, image, args, mounts, addons):
-        return lambda fh: (
-            self.odoo(job_dir, image, args, fh, mounts=mounts, addons=tuple(addons)) == 0
-        )
+        return lambda fh: self.with_keep(job_dir, image, args, fh, mounts=mounts, addons=addons)
 
     def _shell(self, job_dir, image, addons, name="", text="", m=()):
         """One of our scripts in `odoo shell`; it says `OOM ` when it came to its end."""

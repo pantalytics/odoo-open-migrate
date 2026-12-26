@@ -190,3 +190,10 @@ def test_the_counts_of_what_has_no_place_are_reported(done):
     report, _zf, _dump = done
     notes = {n["what"]: n["n"] for n in report["notes"]}
     assert notes["edited:ir.ui.menu"] == 1 and notes["followers"] >= 1
+
+
+def test_an_export_template_goes_with_its_app_unless_a_person_changed_it(done):
+    _report, _zf, dump = done
+    names = {r["name"] for r in table(dump, "ir_exports")}
+    assert "Support contacts" in names and "Support levels" not in names
+    assert "email" in {r["name"] for r in table(dump, "ir_exports_line")}

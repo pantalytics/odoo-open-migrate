@@ -49,6 +49,8 @@ class Opened:
         self._payments()
         self._contracts()
         self._files()
+        self._reports()
+        self._bank_fees()
 
     def now(self, model: str, old: int) -> tuple[str, int] | None:
         for first, there, new, n in self.became.get(model, ()):
@@ -141,6 +143,29 @@ class Opened:
         if self.models and self.cmp.both("ir_attachment"):
             sql = f"SELECT t.id FROM ir_attachment t WHERE t.res_model IN ({_in(self.models)})"
             self.named["ir_attachment", "res_field"] = self._ids("ref", sql)
+
+    def _reports(self) -> None:
+        """A report that was a country's version of one of Enterprise's: that one went."""
+        if self.cmp.both("account_report"):
+            roots = (
+                "SELECT d.res_id FROM ir_model_data d WHERE d.model = 'account.report' "
+                f"AND d.module IN ({_in(self.cmp.enterprise)})"
+            )
+            sql = f"SELECT t.id FROM account_report t WHERE t.root_report_id IN ({roots})"
+            self.named["account_report", "root_report_id"] = self._ids("ref", sql)
+
+    def _bank_fees(self) -> None:
+        """The button for bank fees stood on the chart's first cost account, wages in the
+        Netherlands: Open Accounting puts it on bank charges. Not where a person set it up."""
+        if self.cmp.both("account_reconcile_model", "account_reconcile_model_line"):
+            sql = (
+                "SELECT t.id FROM account_reconcile_model_line t JOIN ir_model_data d "
+                "ON d.model = 'account.reconcile.model' AND d.res_id = t.model_id "
+                "WHERE d.module = 'account' AND d.name LIKE '%\\_bank\\_fees\\_reco' "
+                "AND coalesce(t.write_uid, 1) = 1"
+            )
+            named = self._ids("ref", sql)
+            self.named["account_reconcile_model_line", "account_id"] = named
 
     def _payments(self) -> None:
         lines = "account_payment_method_line"

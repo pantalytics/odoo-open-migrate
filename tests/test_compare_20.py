@@ -2,6 +2,7 @@
 
 import pytest
 
+from odoo_open_migrate import compare_records
 from odoo_open_migrate.compare_records import explain
 
 ASIDE = "openupgrade_legacy_20_0_resource_calendar_attendance"
@@ -64,3 +65,40 @@ def test_code_history_only_of_a_modules_own_action():
 def test_a_draft_scrap_makes_a_move_and_another_new_move_fails():
     assert explain(Cmp({1}, {1, 2}, {"is_scrap": [2]}), "stock.move")
     assert explain(Cmp({1}, {1, 2}), "stock.move") is None
+
+
+def test_the_first_cost_price_of_a_product_a_module_brings():
+    made = {"d.model = 'product.product'": [2]}
+    assert explain(Cmp({1}, {1, 2}, made), "product.value")
+    assert explain(Cmp({1}, {1, 2}), "product.value") is None
+
+
+class Messages(Cmp):
+    """Message 2 is on server action 7, which `left` says is there on the target or not."""
+
+    left = ()
+
+    def q(self, db, sql, limit=0):
+        if 'AS model, t."res_id"' in sql:
+            return [{"id": 2, "model": "ir.actions.server", "res": 7}]
+        if 'FROM "ir_act_server"' in sql:
+            return [{"id": i} for i in self.left]
+        return super().q(db, sql, limit)
+
+
+def test_a_message_goes_with_the_record_it_was_on_and_not_without():
+    cmp = Messages({1, 2}, {1, 3}, tables={"ir_act_server"})
+    assert explain(cmp, "mail.message") == (
+        "1 went with the record they were on, 1 made by the hop"
+    )
+    cmp.left = (7,)
+    assert explain(cmp, "mail.message") is None
+
+
+def test_addresses_made_by_the_hop_and_with_an_open_app_are_told_together(monkeypatch):
+    with_app = {3}
+    monkeypatch.setattr(compare_records, "came_along", lambda c, m, made: made & with_app)
+    cmp = Cmp({1}, {1, 2, 3}, {"maintenance.team": [2]})
+    assert explain(cmp, "mail.alias") == ("1 made by the hop, 1 made for a record in an open app")
+    with_app.clear()
+    assert explain(cmp, "mail.alias") is None

@@ -12,6 +12,7 @@ switched off, so its screen opens; the old text stays in the database.
 import json
 import logging
 import re
+import shutil
 from pathlib import Path
 
 from .. import keep, screens
@@ -24,7 +25,7 @@ HERE = Path(screens.__file__).parent
 PARTS = ("paths", "modern", "views", "refs", "pages")
 KEEP = Path(keep.__file__).parent
 KEEP_AT = "/keep"
-KEEP_MOUNT = ("-v", f"{KEEP.resolve()}:{KEEP_AT}:ro")
+KEEP_OFF = "Failed to load server-wide module `oom_keep`"
 # The module is never installed; Odoo still writes down every module it finds.
 FORGET_KEEP = (
     "DELETE FROM ir_model_data WHERE model = 'ir.module.module' AND name = 'module_oom_keep'; "
@@ -42,6 +43,28 @@ def script(gone: dict[str, list[str]]) -> str:
 
 class ScreenSteps:
     """Mixed into `DockerRunner`."""
+
+    def with_keep(self, job_dir: Path, image: str, args, fh, *, mounts=(), addons=()) -> bool:
+        """`odoo <args>` with `KEEP` beside it; False when Odoo ran without it.
+
+        `KEEP` is copied into the job folder: the Docker daemon can mount that, and not a
+        folder of this package when the server itself runs in a container (docs/deploy.md).
+        Odoo only logs a server wide module it cannot load, and goes on without."""
+        dest = Path(job_dir) / "keep"
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(KEEP, dest, ignore=shutil.ignore_patterns("__pycache__"))
+        mounts = (*mounts, "-v", f"{dest.resolve()}:{KEEP_AT}:ro")
+        fh.flush()
+        start = fh.tell()
+        rc = self.odoo(job_dir, image, args, fh, mounts=mounts, addons=tuple(addons))
+        with open(fh.name, errors="replace") as log:
+            log.seek(start)
+            off = any(KEEP_OFF in line for line in log)
+        fh.seek(0, 2)
+        fh.write(f"oom: odoo exit {rc}\n")
+        if off:
+            fh.write("ERROR oom: oom_keep, which keeps the customer's records, did not load\n")
+        return rc == 0 and not off
 
     def screens(self, job_dir: Path, target: str, addons: list[Path], gone: dict) -> dict:
         """What of `work` does not open or names what is gone; `{}` when it could not be seen."""

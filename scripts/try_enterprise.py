@@ -1,11 +1,14 @@
 """An Enterprise backup to Community, start to end, on made-up data.
 
     python scripts/try_enterprise.py 19.0 [--all] [--open-apps] [--work <folder>]
+        [--zip <backup.zip> [--keep-databases]]
 
 Makes a database on the stand-in Enterprise modules (tests/fixtures/enterprise_stub: their
 shapes, none of Odoo's code), backs it up, runs the pipeline on it in Docker as the server
 would, and says what the report says. `--open-apps` also installs the real open apps for it;
 without, the data of the stand-ins goes to the zip of what stayed behind. The folder is kept.
+`--keep-databases` leaves `ref` and `work` in the container `oom-<job>-db`, to find out why a
+check failed: the server removes them when the job is done. Remove `oom-<job>*` afterwards.
 """
 
 import argparse
@@ -127,9 +130,12 @@ def main() -> int:
     ap.add_argument("--keep-app", action="store_true", help="the customer's app gets new code")
     ap.add_argument("--work", type=Path, default=None)
     ap.add_argument("--zip", type=Path, default=None, help="use this backup, make none")
+    ap.add_argument("--keep-databases", action="store_true", help="to look at afterwards")
     a = ap.parse_args()
     work = a.work or Path(tempfile.mkdtemp(prefix="oom-enterprise-"))
     runner = DockerRunner()
+    if a.keep_databases:
+        runner.cleanup = lambda job_dir: None
     if not a.open_apps:
         plan_mod.plan = lambda modules: plan_mod.Plan([], [], [])
     backup = a.zip or make(runner, work / f"make{re.sub(r'[^0-9]', '', a.series)}", a.series, a.all)

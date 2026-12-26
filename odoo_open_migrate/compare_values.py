@@ -29,7 +29,7 @@ import json
 from pathlib import Path
 
 from . import compare_known as known
-from .compare_data import MOVES
+from .compare_data import MOVES, PARTIAL
 from .compare_look import (
     BUCKET,
     COLUMNS_AT_A_TIME,
@@ -112,6 +112,8 @@ class Values(Look):
         for model, now in sorted(self.moves.items()):
             if model in known.STRUCTURE or model.startswith(known.STRUCTURE_PREFIXES):
                 continue
+            if model != now and model in PARTIAL:
+                continue  # with ids of their own; check 4 has what they are worth
             name, new = self.ref.table_of(model), self.work.table_of(now)
             if not name or not new or "id" not in self.ref.columns[name]:
                 continue

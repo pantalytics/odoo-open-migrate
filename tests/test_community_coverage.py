@@ -44,6 +44,8 @@ def test_modules_of_one_app_are_one_answer():
         # gone in 19.0, still in older backups
         ("account_sepa", "Accounting", REPLACED),
         ("helpdesk_sale_coupon", "Helpdesk", REPLACED),
+        ("hr_contract_sign", "Sign", REPLACED),
+        ("project_mrp_workorder_account", "Shop Floor", LOST),
         ("social_media_something", "Social Marketing", LOST),
     ],
 )

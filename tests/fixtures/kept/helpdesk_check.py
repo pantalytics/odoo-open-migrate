@@ -43,6 +43,7 @@ assert [bool(s.mail_template_id) for s in stages] == [True, False, False, True, 
 received, solved, shop = stages.mapped("mail_template_id")
 assert received.name == "Ticket: Received" and received.auto_delete, received.name
 assert received._render_field("subject", [101])[101] == "We have it: 00101"
+assert "team_id.alias_email or" in received.email_from
 assert (
     "Our words for" in received.body_html
     and "00101" in received._render_field("body_html", [101])[101]

@@ -158,6 +158,15 @@ for view in env["ir.ui.view"].browse(theirs):
     set_aside(view.id, view.name, view.model, old, what)
 env.flush_all()
 
+# The colour of a person or machine was Planning's in 18.0 and is Odoo's own in 19.0, which gave
+# every one the same.
+if "color" in kept.columns("resource_resource") and "color" in env["resource.resource"]._fields:
+    cr.execute(
+        f"UPDATE resource_resource r SET color = k.color FROM {kept._from('resource_resource')} k "
+        "WHERE k.id = r.id AND k.color IS NOT NULL"
+    )
+    env.invalidate_all()
+
 # -- 2. what did not come along ------------------------------------------------------------
 
 cr.execute("SELECT model, name, ttype, relation, label FROM oom_enterprise.fields")

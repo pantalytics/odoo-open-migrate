@@ -16,7 +16,7 @@ pytestmark = [
 
 BOOKS = """
 CREATE TABLE ir_module_module (id int, name text, state text, latest_version text,
-  auto_install bool);
+  auto_install bool, license text);
 CREATE TABLE ir_module_module_dependency (name text, module_id int);
 CREATE TABLE ir_model (id int PRIMARY KEY, model text, transient bool, state text);
 CREATE TABLE ir_model_data (id int, module text, name text, model text, res_id int,
@@ -79,6 +79,15 @@ def test_a_database_without_that_table(psql):
     psql(BOOKS + strip_sql(["helpdesk"]))
     names = psql("SELECT name FROM oom_enterprise.tables ORDER BY 1")
     assert "mail_template" in names and "email_template_attachment_rel" not in names
+
+
+def test_no_enterprise_module_installs_itself_later(psql):
+    rows = (
+        "(3, 'link', 'uninstalled', NULL, true, 'OEEL-1'), "
+        "(4, 'ours', 'uninstalled', NULL, true, 'LGPL-3')"
+    )
+    psql(BOOKS + f"INSERT INTO ir_module_module VALUES {rows};" + strip_sql(["helpdesk"]))
+    assert psql("SELECT name FROM ir_module_module WHERE auto_install") == ["ours"]
 
 
 VIEWS = """
