@@ -88,6 +88,20 @@ A word that is not here is named, never guessed at:
 | Participant | `running`, `completed`, `unlinked` |
 | What it had | `scheduled`, `processed`, `rejected`, `canceled` or `cancelled`, `error` |
 
+**Planning** (`loads/planning.py`, then `loads/planning_repeats.py`):
+
+- **Shifts are as they were**: draft or published, with their hours, percentage, note and properties.
+  Nobody gets a mail, and the next Publish says nothing about a shift people had heard of already,
+  except one that was changed since.
+- **A repeat is worked out from its shifts**, because the table keeps the rule and no first time: the
+  rhythm most of them are in, by the clock of the person. A shift that was moved or changed by hand
+  is marked, so a later change of the whole repeat leaves it. One that was deleted stays away, also
+  the last one. A repeat with no shifts to come makes no new ones.
+- **Rights:** an Administrator stays one. The right User only showed the own schedule, which
+  everybody sees here: who plans has to be given Planner, and the report says so.
+- **No place here:** old links to a schedule, a link to a project or sales order, a shift without a
+  start or end, a message on a shift.
+
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
 as the place of a menu, and only an update puts those back. Updating only some modules could not be

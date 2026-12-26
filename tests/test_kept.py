@@ -71,7 +71,7 @@ CORE = re.compile(  # Community's own models, as far as the load scripts use the
 )
 NOT_OURS = {"pan_changed", "pan_refused", "pan_saved"}  # values of a selection
 MODULES = {f"pan_{n}" for n in ("accounting", "documents", "field_service", "helpdesk", "sign")}
-MODULES |= {"pan_dashboards", "pan_marketing_automation"}
+MODULES |= {"pan_dashboards", "pan_marketing_automation", "pan_planning"}
 
 
 @pytest.mark.parametrize("name", plan.LOADS)

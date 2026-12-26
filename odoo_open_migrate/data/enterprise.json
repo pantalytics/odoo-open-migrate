@@ -465,10 +465,21 @@
     },
     "planning": {
       "app": "Planning",
+      "verdict": "replaced",
+      "install": [
+        "pan_planning"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-planning"
+      ],
+      "note": "Shifts, roles, templates, repeats and what was sent come along. Nobody gets a mail. Give who plans the right Planner."
+    },
+    "planning_links": {
+      "app": "Planning with projects and sales",
       "verdict": "lost",
       "install": [],
       "repos": [],
-      "note": "Shifts are in the export only. There is no open shift planning for Odoo 19 yet. Tasks and time off stay."
+      "note": "The shifts stay. Their link to a project or a sales order is in the export only."
     },
     "project": {
       "app": "Project timeline",
@@ -832,13 +843,13 @@
     "project_enterprise_hr": "project",
     "project_enterprise_hr_contract": "project",
     "project_enterprise_hr_skills": "project",
-    "project_forecast": "planning",
+    "project_forecast": "planning_links",
     "project_helpdesk": "helpdesk",
     "project_holidays": "project",
     "project_mrp_workorder_account": "shop_floor",
     "project_sale_subscription": "subscriptions",
-    "project_timesheet_forecast": "planning",
-    "project_timesheet_forecast_sale": "planning",
+    "project_timesheet_forecast": "planning_links",
+    "project_timesheet_forecast_sale": "planning_links",
     "purchase_accountant": "accounting",
     "purchase_intrastat": "intrastat",
     "purchase_mrp_workorder_quality": "quality",
@@ -854,7 +865,8 @@
     "sale_intrastat": "intrastat",
     "sale_management_renting": "rental",
     "sale_mrp_renting": "rental",
-    "sale_project_forecast": "planning",
+    "sale_planning": "planning_links",
+    "sale_project_forecast": "planning_links",
     "sale_purchase_inter_company_rules": "inter_company_orders",
     "sale_purchase_stock_inter_company_rules": "inter_company_orders",
     "sale_stock_renting": "rental",

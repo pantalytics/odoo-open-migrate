@@ -17,6 +17,8 @@ LOADS = {
     "field_service": "pan_field_service",
     "sign": "pan_sign",
     "knowledge": "document_page",
+    "planning": "pan_planning",
+    "planning_repeats": "pan_planning",
     "documents": "pan_documents",
     "dashboards": "pan_dashboards",
     "marketing": "pan_marketing_automation",

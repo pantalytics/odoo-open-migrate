@@ -49,6 +49,17 @@
     "fsm.team": "company_id name order_ids",
     "res.company": "fsm_order_allow_schedule_on_leave"
   },
+  "planning": {
+    "pan.planning.role": "active color name sequence shift_properties_definition",
+    "pan.planning.sending": "company_id first_day include_open last_day",
+    "pan.planning.shift": "allocated_hours allocated_percentage company_id department_id employee_id manager_id note properties repeat_changed repeat_index resource_id role_id sent_resource_id sent_start sent_stop start state stop swap_requested template_id to_resend user_id",
+    "pan.planning.template": "active duration_days end_time role_id sequence start_time",
+    "resource.resource": "pan_default_role_id pan_role_ids"
+  },
+  "planning_repeats": {
+    "pan.planning.repeat": "_get_occurrence company_id first_start first_stop last_index next_start repeat_interval repeat_number repeat_type repeat_unit repeat_until shift_values tz",
+    "pan.planning.shift": "_get_copied_values allocated_percentage company_id note properties repeat_changed repeat_id repeat_index resource_id role_id start stop template_id"
+  },
   "documents": {
     "dms.access.group": "explicit_user_ids group_ids name pan_role perm_create perm_unlink perm_write",
     "dms.category": "name",
