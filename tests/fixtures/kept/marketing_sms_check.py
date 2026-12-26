@@ -10,11 +10,18 @@ step = {i: Step.browse(now["activity", i]) for i in range(11, 15)}
 did = {old: Did.browse(new) for (m, old), new in now.items() if m == "trace"}
 
 assert [step[i].step_type for i in step] == ["sms", "sms", "action", "action"]
-assert [step[i].trigger_type for i in step] == ["start", "sms_click", "sms_not_clicked", "sms_bounce"]
+assert [step[i].trigger_type for i in step] == [
+    "start",
+    "sms_click",
+    "sms_not_clicked",
+    "sms_bounce",
+]
 assert step[11].pan_mailing_id.id == 901 and step[11].pan_mailing_id.body_plaintext == "Hello there"
 assert step[11].pan_mailing_id.mailing_type == "sms"
 figures = ("sent", "clicked", "bounced", "failed")
-assert [step[11][f"pan_{f}_count"] for f in figures] == [3, 1, 1, 0], [step[11][f"pan_{f}_count"] for f in figures]
+assert [step[11][f"pan_{f}_count"] for f in figures] == [3, 1, 1, 0], [
+    step[11][f"pan_{f}_count"] for f in figures
+]
 assert did[1012].state == "scheduled" and not did[1012].scheduled_date
 
 texts = []

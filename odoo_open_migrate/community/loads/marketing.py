@@ -261,13 +261,16 @@ def load_steps(rows, campaigns, mailings):
 def link_mailings(rows, steps, mailings):
     """An activity owns its mailing, which only the campaign sends: a draft for Email Marketing.
     With SQL, or the app would copy a mailing that is no draft, away from its traces."""
-    owner = {}
+    owner, copies = {}, []
     for row in rows:
         step, mailing = steps.get(row["id"]), row.get("mass_mailing_id")
         if not step or step.step_type not in MAILS or mailing not in mailings:
             continue
         if mailing in owner:
-            copy = env["mailing.mailing"].browse(mailing).copy({"name": False})
+            # Without a campaign: a new mailing writes its own A/B test date on the one it has.
+            bare = {"name": False, "campaign_id": False, "ab_testing_enabled": False}
+            copy = env["mailing.mailing"].browse(mailing).copy(bare)
+            copies.append(copy.id)
             mailing = copy.id
             count["shared"] += 1
             kept.made("mailing.mailing", copy.ids, "an activity that shared its mail")
@@ -282,8 +285,10 @@ def link_mailings(rows, steps, mailings):
           FROM mk_mailing m WHERE m.step = s.id;
         UPDATE mailing_mailing t SET pan_automation_step_id = m.step,
                pan_configuration_id = m.campaign, state = 'draft', mailing_domain = %s
-          FROM mk_mailing m WHERE m.id = t.id""",
-        [NOBODY],
+          FROM mk_mailing m WHERE m.id = t.id;
+        UPDATE mailing_mailing t SET campaign_id = c.pan_utm_campaign_id
+          FROM automation_configuration c WHERE c.id = t.pan_configuration_id AND t.id = ANY(%s)""",
+        [NOBODY, copies],
     )
     flagged = [
         r["id"] for r in kept.rows("mailing_mailing") if r.get("use_in_marketing_automation")
@@ -331,7 +336,7 @@ if campaign_rows and not fetch(
         if r.get("mass_mailing_id") in mailings:
             mailings_of.setdefault(r["campaign_id"], []).append(r["mass_mailing_id"])
     campaigns = load_campaigns(campaign_rows, mailings_of)
-    leftover(campaign_rows, "last_sync_date", "Campaign")
+    leftover(campaign_rows, "last_sync_date model_id", "Campaign")
     step_rows = [r for r in step_rows if r["campaign_id"] in campaigns]
     steps = load_steps(step_rows, campaigns, mailings)
     link_mailings(step_rows, steps, mailings)

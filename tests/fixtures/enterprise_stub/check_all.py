@@ -219,6 +219,41 @@ check("sheet", "change 2" in json.dumps(sheet.get_spreadsheet_data()), changed)
 check("sheet owner", sheet.owner_id, sky)
 check("quote sheet", bool(one("spreadsheet.spreadsheet", "Quote sheet")))
 
+# ---- marketing automation
+welcome, old = (
+    one("automation.configuration", "Welcome, reader"),
+    one("automation.configuration", "Old welcome"),
+)
+about = one("automation.configuration", "Ask about tickets")
+check("campaigns", (welcome.state, old.state, old.active), ("done", "done", False))
+check("campaign of", (welcome.pan_user_id, welcome.field_id.name), (rowan, "email_normalized"))
+check("campaign lists", welcome.pan_mailing_list_ids.mapped("name"), ["Readers"])
+check("may start it", rowan.has_group("mass_mailing.group_mass_mailing_user"))
+steps = {s.name: s for s in welcome.automation_step_ids}
+hello, news, note = (steps.get(n) for n in ("Hello reader", "More for you", "Note them"))
+check("the tree", (news.parent_id, note.parent_id, news.trigger_type), (hello, hello, "mail_open"))
+check("its delay", (news.trigger_interval, news.trigger_interval_type), (1, "days"))
+check("its mail", (hello.pan_mailing_id.subject, hello.pan_mailing_id.state), (hello.name, "draft"))
+check("figures", (hello.pan_sent_count, hello.pan_opened_count), (2, 1))
+old_hello = old.automation_step_ids
+check(
+    "a shared mail",
+    old_hello.pan_mailing_id != hello.pan_mailing_id and old_hello.pan_sent_count,
+    1,
+)
+texts = one("automation.configuration", "Text them")
+text = texts.automation_step_ids.filtered(lambda s: s.trigger_type == "start")
+check("texts", (text.step_type, text.pan_mailing_id.mailing_type), ("sms", "sms"))
+check("text figures", (text.pan_sent_count, text.pan_bounced_count), (2, 1))
+check("text clicked", (texts.automation_step_ids - text).trigger_type, "sms_click")
+Did = env["automation.record.step"]
+had = Did.search([("configuration_id", "=", welcome.id)])
+check("activities had", len(had), 7)
+check("still planned", len(had.filtered(lambda d: d.state == "scheduled")), 4)
+asked = env["automation.record"].search([("configuration_id", "=", about.id)])
+tickets_asked = Ticket.browse(asked.mapped("res_id"))
+check("tickets asked", set(tickets_asked), {oven, secret})
+
 # ---- nothing left hanging
 env.cr.execute("SELECT count(*) FROM pg_namespace WHERE nspname = 'oom_enterprise'")
 check("schema gone", env.cr.fetchone()[0], 0)

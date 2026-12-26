@@ -244,5 +244,3 @@ env["ir.model.fields"].create(
     }
 )
 own["x_studio_shelf"] = "B4"
-env.cr.commit()
-print("CUSTOMER all ok")

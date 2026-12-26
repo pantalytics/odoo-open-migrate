@@ -47,6 +47,8 @@ ALL = [
     "hr_payroll",
     "industry_fsm",
     "knowledge",
+    "marketing_automation",
+    "marketing_automation_sms",
     "sale_subscription",
     "sign",
     "spreadsheet_dashboard_edition",
@@ -75,7 +77,7 @@ def customer(addons: Path, everything: bool) -> str:
     """What the customer entered, as one script for `odoo shell`."""
     names = ["customer.py"]
     if everything:
-        names += ["customer_all.py", "customer_all2.py", "customer_all3.py"]
+        names += ["customer_all.py", "customer_all2.py", "customer_all3.py", "customer_all4.py"]
     return "\n".join((addons / name).read_text() for name in names)
 
 

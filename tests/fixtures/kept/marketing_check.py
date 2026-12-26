@@ -1,4 +1,3 @@
-import json
 from unittest.mock import patch
 
 Campaign = env["automation.configuration"].with_context(active_test=False)
@@ -43,7 +42,10 @@ assert (
 )
 assert not step[17] and not step[18]
 told = str(first.message_ids.mapped("body"))
-assert "whatsapp" in told
+assert "(whatsapp)" in told
+# A text has a place only with the app for texts, which needs Odoo's SMS Marketing.
+texts = "sms" in dict(Step._fields["step_type"].selection)
+assert bool(step[20]) == texts and ("(sms)" in told) != texts
 assert (step[15].trigger_type, step[15].trigger_interval, step[15].trigger_interval_type) == (
     "mail_not_open",
     3,
@@ -70,6 +72,9 @@ shared = step[14].pan_mailing_id | step[21].pan_mailing_id
 assert (
     len(shared) == 2 and 904 in shared.ids and all("Design of 904" in m.body_html for m in shared)
 )
+assert (step[14] | step[21]).pan_mailing_id.campaign_id.ids == [701, 702]
+dates = env["utm.campaign"].browse([701, 702]).mapped("ab_testing_schedule_datetime")
+assert [d.year for d in dates] == [2020, 2020]
 assert Mailing.browse(905).state == "draft" and not Mailing.browse(905).pan_automation_step_id
 assert Mailing.browse(910).state == "done"
 
@@ -148,12 +153,11 @@ assert env.cr.fetchone()[0] == 0
 # --- who may work with it
 assert env["res.users"].browse(9001).has_group("mass_mailing.group_mass_mailing_user")
 
-# --- what does not fit is said, never with a customer's value
-print("OOM notes", json.dumps(kept.notes))
 
 # --- the responsible starts it: each goes on where it was, and nobody gets a mail twice
 env.cr.commit()
 step[19].server_action_id = 9500
+step[20].unlink()  # it has no text to send
 went = []
 
 

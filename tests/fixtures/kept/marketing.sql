@@ -25,6 +25,7 @@ INSERT INTO utm_campaign (id, name, title, user_id, stage_id, is_auto_campaign, 
 SELECT i, 'c' || i, jsonb_build_object('en_US', t), u, (SELECT min(id) FROM utm_stage), false, true
   FROM (VALUES (701, 'Welcome', 9001), (702, 'Old news', 9001), (703, 'Unreadable', 1), (704, 'On a gone model', 9001),
                (705, 'Strange state', 9001), (706, 'Big', 9001)) v(i, t, u);
+UPDATE utm_campaign SET ab_testing_schedule_datetime = '2020-01-01' WHERE id BETWEEN 701 AND 706;
 INSERT INTO utm_tag (id, name, color) VALUES (801, '{"en_US": "Newcomers"}', 4);
 INSERT INTO utm_tag_rel (tag_id, campaign_id) VALUES (701, 801);  -- Odoo has these two the wrong way round
 INSERT INTO utm_source (id, name) SELECT i, 'Act ' || i FROM generate_series(601, 640) i;
@@ -80,6 +81,7 @@ SELECT id, src, mail, act, camp, n, 0, vn, parent, kind, 'mail', unit, vt, '[]',
    (16, 607, NULL, 9500, 1, 0, 'hours', NULL, NULL, 11, 'action', '[]', 'mail_bounce'),
    (17, 608, NULL, NULL, 1, 1, 'days', NULL, NULL, 11, 'whatsapp', '[]', 'activity'),
    (18, 609, 910, NULL, 1, 1, 'days', NULL, NULL, 17, 'email', '[]', 'activity'),
+   (20, 614, NULL, NULL, 1, 1, 'days', NULL, NULL, 11, 'sms', '[]', 'activity'),  -- a place only with the app for texts
    (19, 610, NULL, 888888, 1, 1, 'days', NULL, NULL, 14, 'action', '[]', 'activity'),
    (21, 611, 904, NULL, 2, 0, 'hours', NULL, NULL, NULL, 'email', '[]', 'begin'),
    (61, 606, 906, NULL, 6, 0, 'hours', NULL, NULL, NULL, 'email', '[]', 'begin'),

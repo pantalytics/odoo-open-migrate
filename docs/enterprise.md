@@ -58,6 +58,35 @@ its records went (`kept.moved`), and a script that links to one asks for the new
 all of them before the files that are about them. Up to 17.0 a value per company is a row of
 `ir_property`; `kept.properties` reads those as the columns 18.0 made of them.
 
+**Marketing Automation** (`loads/marketing.py`, then `loads/marketing_people.py`):
+
+- **Every campaign is stopped**, or the old and the new Odoo would both send. Starting one goes on
+  where each participant was. A responsible who is gone stays empty: who starts it becomes that.
+- **Nobody gets a mail twice.** What was done is done. A planned activity stays planned only for a
+  running participant whose record exists, and when it was neither done nor planned already, also
+  under a second participant for the same record. Every other one is cancelled with its reason. A
+  mail that went while its activity was still planned is an error a person looks at.
+- **Mailings stay the same records**, with their design, traces and clicks, so the figures are the
+  old ones. Two activities that shared one each have their own; the second gets a copy.
+- **Test participants** come along, marked as a test: in no figure, and no job runs them.
+- **No place here:** an activity of a kind or trigger we do not know (WhatsApp), with all that
+  follow it, and a campaign on a model this Odoo has not got, also when an open app has those
+  records under another name. They are in the export and named in the report.
+- A filter that cannot be read lets nobody in; one that reads but does not work stays as it was, and
+  the campaign does not start. The old text is in the campaign's chatter either way.
+
+The words in the database are assumed, from Odoo's public documentation, which gives only the
+labels. A word that is not here is named, never guessed at:
+
+| | |
+|---|---|
+| Campaign | `draft`, `running`, `stopped` |
+| Activity | `email`, `sms`, `action` |
+| Trigger | `begin`, `activity`, `mail_open`, `mail_not_open`, `mail_reply`, `mail_not_reply`, `mail_click`, `mail_not_click`, `mail_bounce`, `sms_click`, `sms_not_click`, `sms_bounce` |
+| Delay, validity | `hours`, `days`, `weeks`, `months` |
+| Participant | `running`, `completed`, `unlinked` |
+| What it had | `scheduled`, `processed`, `rejected`, `canceled` or `cancelled`, `error` |
+
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
 as the place of a menu, and only an update puts those back. Updating only some modules could not be
