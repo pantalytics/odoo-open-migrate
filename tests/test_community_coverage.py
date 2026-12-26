@@ -46,7 +46,9 @@ def test_modules_of_one_app_are_one_answer():
         ("sale_planning", "Planning with projects and sales", LOST),
         ("project_forecast", "Planning with projects and sales", LOST),
         ("web_studio", "Studio", PARTLY),
-        ("stock_barcode_mrp", "Barcode", LOST),
+        ("stock_barcode", "Barcode", REPLACED),
+        ("stock_barcode_picking_batch", "Barcode for batches and waves", REPLACED),
+        ("stock_barcode_mrp", "Barcode in manufacturing", LOST),
         ("web_enterprise", "Screens", NOT_NEEDED),
         # gone in 19.0, still in older backups
         ("account_sepa", "Accounting", REPLACED),

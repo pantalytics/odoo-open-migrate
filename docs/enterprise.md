@@ -102,6 +102,13 @@ A word that is not here is named, never guessed at:
 - **No place here:** old links to a schedule, a link to a project or sales order, a shift without a
   start or end, a message on a shift.
 
+**Barcode** (`loads/barcode.py`): barcodes, packagings, nomenclatures and transfers are Community's own
+and stay. The settings per operation type go into Open Barcode's: which scans are required, extra
+products, validating without scanning. Two settings that asked for the same are one here. A scan of
+a location or package is not required when Storage Locations or Packages is off, or nobody could
+validate. What the app has no setting for (a scan of the product or lot itself, showing reserved
+serial numbers) is named, and never replaced by a stricter one.
+
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
 as the place of a menu, and only an update puts those back. Updating only some modules could not be

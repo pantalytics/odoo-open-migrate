@@ -66,12 +66,12 @@ def test_an_open_app_without_what_the_load_uses_is_a_named_stop():
 
 
 CORE = re.compile(  # Community's own models, as far as the load scripts use them
-    r"(hr|ir|mail|mailing|product|project|rating|res|resource|sale|utm)\..*"
+    r"(hr|ir|mail|mailing|product|project|rating|res|resource|sale|stock|utm)\..*"
     r"|account\.(account|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"
 )
 NOT_OURS = {"pan_changed", "pan_refused", "pan_saved"}  # values of a selection
 MODULES = {f"pan_{n}" for n in ("accounting", "documents", "field_service", "helpdesk", "sign")}
-MODULES |= {"pan_dashboards", "pan_marketing_automation", "pan_planning"}
+MODULES |= {"pan_barcode", "pan_dashboards", "pan_marketing_automation", "pan_planning"}
 
 
 @pytest.mark.parametrize("name", plan.LOADS)
@@ -90,6 +90,7 @@ def test_every_load_checks_the_open_app_before_anything_is_written(name):
     module = re.escape(plan.LOADS[name].replace("_", "."))
     ours = set(re.findall(r"\b_?pan_\w+", re.sub(rf"\b(pan_documents\w*|{module}\S*)", "", text)))
     named = set(" ".join(needs.values()).split())
+    named |= {model.replace(".", "_") for model in needs}  # its table, in SQL
     assert not {n for n in ours if n.lstrip("_") not in MODULES} - named - NOT_OURS
 
 

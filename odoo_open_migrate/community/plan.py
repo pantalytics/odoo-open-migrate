@@ -19,6 +19,7 @@ LOADS = {
     "knowledge": "document_page",
     "planning": "pan_planning",
     "planning_repeats": "pan_planning",
+    "barcode": "pan_barcode",
     "documents": "pan_documents",
     "dashboards": "pan_dashboards",
     "marketing": "pan_marketing_automation",

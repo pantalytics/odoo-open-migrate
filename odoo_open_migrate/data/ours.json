@@ -3,6 +3,8 @@
   "pan_accounting": "https://github.com/pantalytics/odoo-open-accounting",
   "pan_accounting_prepare": "https://github.com/pantalytics/odoo-open-accounting",
   "pan_l10n_nl_books": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_barcode": "https://github.com/pantalytics/odoo-open-barcode",
+  "pan_barcode_batch": "https://github.com/pantalytics/odoo-open-barcode",
   "pan_dashboards": "https://github.com/pantalytics/odoo-open-dashboards",
   "pan_documents": "https://github.com/pantalytics/odoo-open-documents",
   "pan_field_service": "https://github.com/pantalytics/odoo-open-field-service",

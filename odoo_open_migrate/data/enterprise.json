@@ -535,10 +535,33 @@
     },
     "barcode": {
       "app": "Barcode",
+      "verdict": "replaced",
+      "install": [
+        "pan_barcode"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-barcode"
+      ],
+      "note": "Open Barcode takes over the scanning screens, with your settings per operation type. Barcodes and transfers stay."
+    },
+    "barcode_batch": {
+      "app": "Barcode for batches and waves",
+      "verdict": "replaced",
+      "install": [
+        "pan_barcode",
+        "pan_barcode_batch"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-barcode"
+      ],
+      "note": "Batches and waves are scanned in Open Barcode."
+    },
+    "barcode_mrp": {
+      "app": "Barcode in manufacturing",
       "verdict": "lost",
       "install": [],
       "repos": [],
-      "note": "Barcodes and transfers stay. The scanning screens have no open replacement for Odoo 19 yet; a scanner still works in the ordinary transfer form."
+      "note": "Manufacturing orders stay. Scanning on them has no open replacement yet: use the ordinary form."
     },
     "barcode_lookup": {
       "app": "Barcode lookup",
@@ -976,6 +999,8 @@
     ["timesheet_grid_*", "timesheets"],
     ["quality", "quality"],
     ["quality_*", "quality"],
+    ["stock_barcode*batch*", "barcode_batch"],
+    ["stock_barcode*mrp*", "barcode_mrp"],
     ["stock_barcode", "barcode"],
     ["stock_barcode_*", "barcode"],
     ["sale_amazon*", "marketplaces"],

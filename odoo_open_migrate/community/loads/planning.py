@@ -232,7 +232,7 @@ def load_shifts(roles, templates, dropped):
         """
         UPDATE pl_shift s SET new = n.id, state = CASE state WHEN 'published' THEN state
                ELSE 'draft' END, changed = changed AND state = 'published'
-          FROM (SELECT o.old, nextval('pan_planning_shift_id_seq') AS id
+          FROM (SELECT o.old, nextval(pg_get_serial_sequence('pan_planning_shift', 'id')) AS id
                   FROM (SELECT old FROM pl_shift ORDER BY old) o) n WHERE n.old = s.old;
         ANALYZE pl_shift;
         INSERT INTO pan_planning_shift (id, resource_id, user_id, employee_id, department_id,
