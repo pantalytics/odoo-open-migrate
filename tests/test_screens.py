@@ -93,6 +93,19 @@ def test_what_needs_attention_is_named_with_the_broken_first():
     assert "attention" not in none
 
 
+def test_a_tax_in_another_box_stands_above_the_download_and_not_among_the_rest():
+    tax = {
+        "what": "1 tax goes to another box of the VAT return", "where": "Taxes", "stops": False,
+        "detail": "New entries land in the new box.", "first": True,
+        "list": ["21% ST O: box 1c, now box 1a"],
+    }  # fmt: skip
+    rest = {"what": 'View "Mine"', "where": "Views", "detail": "Off.", "stops": False}
+    check = {"n": 13, "name": "Values", "ok": True, "detail": "", "attention": [rest, tax]}
+    shown = render(job(state="done", report={"checks": [check]}))[0]["text"]
+    assert shown.index("box 1c, now box 1a") < shown.index("What is it for?")
+    assert "1 thing needs attention" in shown and shown.count("another box") == 1
+
+
 def test_a_check_that_did_not_finish_is_not_a_check_that_was_not_run():
     checks = [
         {"n": 1, "name": "Trial balance", "ok": True, "detail": ""},

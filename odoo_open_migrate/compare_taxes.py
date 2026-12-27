@@ -1,0 +1,122 @@
+"""Check 13 after Enterprise went: the taxes that Dutch Bookkeeping corrects when it is installed.
+
+`pan_l10n_nl_books` goes over the taxes of a company with the Dutch chart, once: one that is
+still as Odoo made it may get another box of the VAT return, another tax that it stands in for
+across the border, or another text on the invoice. It leaves a tax alone that somebody changed.
+Percentages, accounts and entries stay, and are compared like any other value.
+
+That is a change in what the next return says, so it is no failure and never silent: the report
+names each tax and its boxes. Only the taxes of that chart may differ, and only in these three.
+"""
+
+APP = "pan_l10n_nl_books"
+# The taxes of the Dutch chart that Odoo made for a company: 1_btw_21, of `account` since 17.0.
+OF_THE_CHART = (
+    "SELECT t.id FROM account_tax t JOIN res_company c ON c.id = t.company_id "
+    "JOIN ir_model_data d ON d.model = 'account.tax' AND d.res_id = t.id "
+    "AND d.module IN ('account', 'l10n_nl') AND d.name LIKE t.company_id || '\\_btw\\_%' "
+    "WHERE c.parent_id IS NULL"
+)
+NAME = "coalesce(to_jsonb({0}.name) ->> 'en_US', to_jsonb({0}.name) #>> '{{}}')"
+BOXES = "account_account_tag_account_tax_repartition_line_rel"
+WHERE = "Invoicing, Configuration, Taxes"
+
+
+class Taxes:
+    def __init__(self, cmp, fields: dict):
+        self.cmp = cmp
+        self.ids: set[int] = set()
+        self.lines: set[int] = set()
+        self.instead = fields.get("account.tax", {}).get("original_tax_ids")
+        if APP not in cmp.opened() or not cmp.both("account_tax", BOXES):
+            return
+        self.ids = {r["id"] for r in cmp.q("ref", OF_THE_CHART)}
+        if self.ids:
+            some = f"SELECT id FROM account_tax_repartition_line WHERE tax_id IN ({self._some()})"
+            self.lines = {r["id"] for r in cmp.q("ref", some)}
+
+    def _some(self) -> str:
+        return ", ".join(map(str, sorted(self.ids)))
+
+    def linked(self, model: str, name: str) -> set[int]:
+        """The records whose links in this field the app may have changed."""
+        if (model, name) == ("account.tax", "original_tax_ids"):
+            return self.ids
+        return self.lines if (model, name) == ("account.tax.repartition.line", "tag_ids") else set()
+
+    def attention(self) -> list[dict]:
+        if not self.ids:
+            return []
+        items = []
+        if moved := self._moved():
+            items.append(
+                {"what": f"{_taxes(len(moved))} to another box of the VAT return",
+                 "where": WHERE, "stops": False, "first": True, "list": moved,
+                 "detail": "Posted entries and past returns do not change, but new entries land "
+                 "in the new box. Have your accountant check them."}
+            )  # fmt: skip
+        if swapped := self._swapped():
+            items.append(
+                {"what": f"{_taxes(len(swapped))} in the place of another tax than before",
+                 "where": WHERE, "stops": False, "first": True, "list": swapped,
+                 "detail": "Posted entries and past returns do not change, but a new invoice can "
+                 "get another tax than before. Have your accountant check them."}
+            )  # fmt: skip
+        return items
+
+    def _names(self) -> dict[int, str]:
+        """The name of each tax, with its company when there are more with these taxes."""
+        out = {}
+        for db in ("work", "ref"):  # the customer's own name for it last
+            sql = (
+                f"SELECT t.id, {NAME.format('t')} AS name, c.name AS company FROM account_tax t "
+                "JOIN res_company c ON c.id = t.company_id"
+            )
+            rows = self.cmp.q(db, sql)
+            many = len({r["company"] for r in rows if r["id"] in self.ids}) > 1
+            out |= {r["id"]: f"{r['name']} ({r['company']})" if many else r["name"] for r in rows}
+        return out
+
+    def _moved(self) -> list[str]:
+        """'21% ST O: box 1c, now 1a' of every tax with another box."""
+        sides: list[dict[int, set]] = []
+        for db in ("ref", "work"):
+            rows = self.cmp.q(
+                db,  # 18.0 has a box twice, + and -
+                f"SELECT DISTINCT t.id, ltrim({NAME.format('g')}, '+-') AS box FROM account_tax t "
+                "JOIN account_tax_repartition_line l ON l.tax_id = t.id "
+                f"JOIN {BOXES} r ON r.account_tax_repartition_line_id = l.id "
+                "JOIN account_account_tag g ON g.id = r.account_account_tag_id "
+                f"WHERE t.id IN ({self._some()})",
+            )
+            here: dict[int, set] = {}
+            for r in rows:
+                here.setdefault(r["id"], set()).add(r["box"].split(" ")[0])
+            sides.append(here)
+        return self._said(*sides, "box ", "no box")
+
+    def _swapped(self) -> list[str]:
+        """'0% EX: for 21% ST, now for 9% ST' of every tax that replaces others than it did."""
+        f = self.instead
+        if not f or f["link"] not in self.cmp.tables("work"):
+            return []
+        names, sides = self._names(), []
+        for db in ("ref", "work"):
+            here: dict[int, set] = {}
+            for r in self.cmp.q(db, f'SELECT "{f["a"]}" AS a, "{f["b"]}" AS b FROM "{f["link"]}"'):
+                here.setdefault(r["a"], set()).add(names.get(r["b"], str(r["b"])))
+            sides.append(here)
+        return self._said(*sides, "for ", "for no tax")
+
+    def _said(self, old: dict, new: dict, word: str, none: str) -> list[str]:
+        names, out = self._names(), []
+        for i in sorted(self.ids):
+            was, now = old.get(i, set()), new.get(i, set())
+            if was != now and i in names:
+                a, b = (word + ", ".join(sorted(x)) if x else none for x in (was, now))
+                out.append(f"{names[i]}: {a}, now {b}")
+        return out
+
+
+def _taxes(n: int) -> str:
+    return "1 tax goes" if n == 1 else f"{n} taxes go"

@@ -9,6 +9,7 @@ TECHNICAL = {
     "ir.attachment",  # check 5
     "ir.config_parameter",  # versions and neutralizing write keys
     "ir.cron.trigger",
+    "ir.cron.progress",  # how far a run of a scheduled action was: gone with the action, or old
     "ir.default",  # modules set defaults from code
     "ir.logging",
     "ir.model.constraint",

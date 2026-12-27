@@ -12,6 +12,7 @@ class Expected(str):
     """The reason of a difference that an open app is meant to make."""
 
 
+TAX_LINES = "account.tax.repartition.line"  # what a tax brings along, without an xml id
 LINES = {"account.move.line": ("account.move", "move_id")}  # goes with the record it is a line of
 
 
@@ -80,7 +81,7 @@ def _planned_again(cmp, model: str, gone: set[int]) -> tuple[set[int], list[str]
 
 def _parents(cmp, db: str, model: str, ids: set[int]) -> dict[int, int]:
     """{line: the record it is a line of}"""
-    _parent, column = LINES[model]
+    column = "tax_id" if model == TAX_LINES else LINES[model][1]
     table, some = model.replace(".", "_"), ", ".join(map(str, sorted(ids))) or "0"
     sql = f'SELECT t.id, t."{column}" AS parent FROM "{table}" t WHERE t.id IN ({some})'
     return {r["id"]: r["parent"] for r in cmp.q(db, sql)}
@@ -107,17 +108,22 @@ def turned(cmp, model: str, gone: set[int], present) -> tuple[set[int], list[str
     return again | set(now), words + why
 
 
-def added(cmp, model: str, made: set[int]) -> tuple[set[int], list[str]]:
+def added(cmp, model: str, made: set[int], present) -> tuple[set[int], list[str]]:
     """Of `made`, the records a load script made itself, and what for."""
     found, words = set(), []
     for why, ids in _said(cmp).get("made", {}).get(model, []):
         if here := made & set(ids):
             found |= here
             words.append(f"{len(here)} made for {why}")
+    if model == TAX_LINES and cmp.enterprise and made:
+        of = _parents(cmp, "work", model, made)
+        new = set(of.values()) - present(cmp, "ref", "account.tax", set(of.values()))
+        if found := {line for line, tax in of.items() if tax in new}:
+            words.append(f"{len(found)} of {len(new)} account.tax that an open app brought")
     if model in LINES and (rest := made - found):
         parent = LINES[model][0]
         of = _parents(cmp, "work", model, rest)
-        parents, _words = added(cmp, parent, set(of.values()))
+        parents, _words = added(cmp, parent, set(of.values()), present)
         if lines := {line for line, record in of.items() if record in parents}:
             found |= lines
             words.append(f"{len(lines)} of {len(parents)} {parent} made by an open app")

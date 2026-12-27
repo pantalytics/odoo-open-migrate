@@ -19,9 +19,16 @@ CREATE TABLE account_asset (id int);
 CREATE TABLE account_move (id int);
 CREATE TABLE account_move_line (id int, move_id int);
 CREATE TABLE ir_rule (id int);
+CREATE TABLE account_tax (id int);
+CREATE TABLE account_tax_repartition_line (id int, tax_id int);
+CREATE TABLE ir_cron_progress (id int);
 INSERT INTO ir_module_module VALUES (1, 'base', 'installed'), (2, 'account_asset', 'installed');
 INSERT INTO ir_model (id, model) VALUES (1, 'account.asset'), (2, 'account.move'),
-  (3, 'account.move.line'), (4, 'ir.rule');
+  (3, 'account.move.line'), (4, 'ir.rule'),
+  (5, 'account.tax'), (6, 'account.tax.repartition.line'), (7, 'ir.cron.progress');
+INSERT INTO account_tax VALUES (1);
+INSERT INTO account_tax_repartition_line VALUES (1, 1), (2, 1);
+INSERT INTO ir_model_data VALUES ('base', 'account.tax', 1);
 INSERT INTO ir_rule VALUES (1);
 """
 REF = """
@@ -204,3 +211,30 @@ def test_nothing_else_goes_or_comes_with_them(planned, tmp_path, db, sql):
     result = records(planned, tmp_path)
     assert result["ok"] is False, result["detail"]
     assert "account.move" in result["detail"].split("differ: ")[1].split("; expected")[0]
+
+
+NEW_TAX = """
+INSERT INTO account_tax VALUES (2);
+INSERT INTO ir_model_data VALUES ('base', 'account.tax', 2);
+INSERT INTO account_tax_repartition_line VALUES (3, 2), (4, 2);
+"""
+
+
+def test_a_tax_that_an_open_app_brings_brings_its_lines(runner, tmp_path):
+    runner.dbs["work"].executescript(NEW_TAX)
+    result = records(runner, tmp_path)
+    assert result["ok"] is True, result["detail"]
+    words = "account.tax.repartition.line 2 to 4 (2 of 1 account.tax that an open app brought)"
+    assert words in result["detail"].split("; expected: ")[1]
+
+
+def test_a_new_line_on_a_tax_that_was_there_differs(runner, tmp_path):
+    runner.dbs["work"].executescript(NEW_TAX)
+    runner.dbs["work"].execute("INSERT INTO account_tax_repartition_line VALUES (5, 1)")
+    result = records(runner, tmp_path)
+    assert result["ok"] is False and "account.tax.repartition.line 2 to 5" in result["detail"]
+
+
+def test_how_far_a_scheduled_action_was_is_no_record_of_the_customer(runner, tmp_path):
+    runner.dbs["ref"].execute("INSERT INTO ir_cron_progress VALUES (1)")
+    assert records(runner, tmp_path)["ok"] is True

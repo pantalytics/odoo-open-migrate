@@ -77,6 +77,8 @@ def links(values) -> tuple[list[str], int]:
                 made -= hop
                 if hop:
                     values.links_made[link] = {a for a, _ in hop}
+            if values.opened and (own := values.opened.taxes.linked(model, f["name"])):
+                lost, made = ({p for p in some if p[0] not in own} for some in (lost, made))
             what = [f"{len(x)} {w}" for x, w in ((lost, "gone"), (made, "new")) if x]
             if what:
                 ids = few(sorted({a for a, _ in lost | made}), 5)

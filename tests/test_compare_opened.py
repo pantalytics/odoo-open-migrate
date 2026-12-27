@@ -29,6 +29,9 @@ class Cmp:
     def tables(self, db):
         return self.names
 
+    def opened(self):
+        return set()
+
     def one_side(self, db):
         return GONE if db == "ref" else {"dms.file"}
 

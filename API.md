@@ -475,10 +475,12 @@ at in the new Odoo: `{"what": "Automation rule \"Call back\"", "where":
 "stops": true}`. `stops` true: it does not work until somebody mends it, and
 the check fails. False: it was adjusted or switched off so that its screen
 opens, or something went with the new version. The names are the customer's
-own; `detail` of a check still has only counts, model names and ids.
+own. `first` true, with a `list` of sentences: it changes what the person files or
+pays (a tax that goes to another box of the VAT return), so it is shown whole, above
+the download, and not among the rest. `detail` of a check still has only counts, model names and ids.
 
 *Platform change that follows.* The platform shows `attention` beside the
-failed checks, with `stops` first, wherever it shows `problems`. It must not
+failed checks, with `first` above the download and then `stops` first, wherever it shows `problems`. It must not
 count on ten checks or on their place in the list: a check is found by `n`.
 
 ### Signed links

@@ -30,7 +30,7 @@ app's: a new text there is what an upgrade is for. The same record changed by a 
 like the customer's own.
 
 A difference fails the check, with the model, the field, how many and the first ids, never the
-value. What Odoo changed on purpose and a person may want otherwise goes to `attention`.
+value. What Odoo changed on purpose and a person may want otherwise goes to `attention`. What changes a VAT return (`compare_taxes.py`) is `first` there.
 
 ## Differences a hop is meant to make
 

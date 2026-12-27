@@ -13,6 +13,7 @@ from collections import defaultdict
 from .compare_enterprise import _in
 from .compare_known import one_of, was_empty
 from .compare_sql import few
+from .compare_taxes import Taxes
 from .compare_types import text_sql
 
 # Columns that together say which record a row is about.
@@ -83,6 +84,9 @@ class Opened:
         self._bank_fees()
         self._campaigns()
         self._approvals()
+        self._activity_types()
+        self.taxes = Taxes(cmp, values.ref.fields)
+        self.named["account_tax", "invoice_legal_notes"] = self.taxes.ids
         self.named |= rentals(cmp, values.ref.columns)
         self.named |= keys_taken_out(cmp, values.ref.columns)
 
@@ -239,6 +243,15 @@ class Opened:
             for column in ("activity_type_id", "automated"):
                 self.named["mail_activity", column] = self._ids("ref", sql)
 
+    def _activity_types(self) -> None:
+        """Enterprise's types of activity that a message is of are archived, not gone."""
+        if self.cmp.both("mail_activity_type"):
+            sql = (
+                "SELECT d.res_id AS id FROM ir_model_data d WHERE d.model = 'mail.activity.type' "
+                f"AND d.module IN ({_in(self.cmp.enterprise)})"
+            )
+            self.named["mail_activity_type", "active"] = self._ids("ref", sql)
+
     def _payments(self) -> None:
         lines = "account_payment_method_line"
         if not self.cmp.both("account_payment", lines):
@@ -289,8 +302,9 @@ class Opened:
             items.append(
                 {"what": f"{len(own)} of your own fields that stood on an Enterprise app",
                  "where": "the download of what did not come along", "stops": False,
-                 "detail": f"They cannot be in Community, their values are kept: {few(names, 8)}."}
+                 "detail": f"They have no place here, their values are kept: {few(names, 8)}."}
             )  # fmt: skip
+        items += self.taxes.attention()
         if not self.payments:
             return items
         return [

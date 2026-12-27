@@ -412,8 +412,14 @@ function modeChoice(j) {
 
 // What a person made in Odoo that no longer works or was changed so it does (`attention` of the
 // checks, compare_custom.py): what it is, where to find it, what is wrong with it.
+// `first`: it changes what the person files or pays, so it stands above the choice, whole.
+const attention = (j, first) => (j.report.checks || []).flatMap((c) => c.attention || []).filter((i) => !!i.first === first);
+const attentionFirst = (j) => attention(j, true).map((i) => alertBox(i.stops ? "bad" : "warn", i.what, i.detail, null, [
+  h("ul", { class: "desc" }, (i.list || []).map((line) => h("li", {}, line))),
+  h("span", { class: "desc" }, sentence(`Where: ${i.where}`))]));
+
 function attentionFold(j) {
-  const items = (j.report.checks || []).flatMap((c) => c.attention || []);
+  const items = attention(j, false);
   if (!items.length) return null;
   const list = [...items.filter((i) => i.stops), ...items.filter((i) => !i.stops)];
   return fold("attention", `${plural(list.length, "thing needs", "things need")} attention`,
@@ -440,6 +446,7 @@ function screenDone(j) {
     problems.length ? alertBox(wrong.length ? "bad" : "warn",
       wrong.length ? `${plural(wrong.length, "check", "checks")} failed: ${wrong.map((c) => c.name).join(", ")}` : `Not checked to the end: ${names}`,
       "Your data may not be complete. Look at the checks below before you use this.") : null,
+    ...attentionFirst(j),
     modeChoice(j),
     h("div", { class: "row-actions" },
       btn("download", ui.downloading ? "Preparing download" : label, () => download(j), { disabled: ui.downloading, attrs: { "aria-busy": ui.downloading ? "true" : null } }),

@@ -188,14 +188,14 @@ function fold(id, title, body, onOpen) {
 // role=alert only the first time an error shows, so a render does not read it again.
 let seenAlerts = new Set();
 let shownAlerts = new Set();
-function alertBox(kind, title, desc, reason) {
+function alertBox(kind, title, desc, reason, more) {
   const name = { ok: "check", warn: "pause", bad: "cross" }[kind];
   const key = `${kind}:${title}:${desc || ""}`;
   shownAlerts.add(key);
   const role = kind === "bad" && !seenAlerts.has(key) ? "alert" : null;
   return h("div", { class: `alert alert-${kind}`, role, "data-reason": reason || null },
     icon(name, 16, `ico-${kind}`, 2.4),
-    h("div", { class: "text" }, h("span", { class: "title" }, title), desc ? h("span", { class: "desc" }, desc) : null));
+    h("div", { class: "text" }, h("span", { class: "title" }, title), desc ? h("span", { class: "desc" }, desc) : null, more || null));
 }
 
 function badge(dot, text) { return h("span", { class: "badge" }, h("span", { class: `dot ${dot}`.trim(), "aria-hidden": "true" }), text); }

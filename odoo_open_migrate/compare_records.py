@@ -29,7 +29,7 @@ def explain(cmp, model: str) -> str | None:
     gone = (ref - work) - _present(cmp, "work", model, ref - work)
     made = (work - ref) - _present(cmp, "ref", model, work - ref)
     became, why = compare_expected.turned(cmp, model, gone, _present)
-    own, words = compare_expected.added(cmp, model, made)
+    own, words = compare_expected.added(cmp, model, made, _present)
     gone, made, why = gone - became, made - own, why + words
     kind = compare_expected.Expected if why else str
     if gone:
