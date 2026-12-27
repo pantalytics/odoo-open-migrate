@@ -231,11 +231,12 @@ def test_two_jobs_that_install_the_same_packages(tmp_path, monkeypatch):
     assert (dest / "whole").exists() and [p.name for p in dest.parent.iterdir()] == [dest.name]
 
 
-def module(repo, name, depends=(), python=()):
+def module(repo, name, depends=(), python=(), auto=False):
     folder = repo / name
     (folder / "tests").mkdir(parents=True)
     (folder / "tests" / "__init__.py").write_text("")
     manifest = {"name": name, "version": "19.0.1.0.0", "depends": list(depends)}
+    manifest["auto_install"] = auto
     manifest["external_dependencies"] = {"python": list(python)}
     (folder / "__manifest__.py").write_text(repr(manifest))
 
@@ -253,6 +254,33 @@ def test_gather_takes_only_what_is_needed(tmp_path):
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["oca_y", "pan_x"]
     assert not (tmp_path / "out" / "pan_x" / "tests").exists()
     assert python == [f"cssselect=={code.pins()['pip']['cssselect']}"]  # lxml is in the image
+
+
+OURS = "https://github.com/pantalytics/odoo-open-x"
+
+
+@pytest.mark.parametrize(
+    ("installed", "found"),
+    [
+        (set(), ["pan_x_stock"]),  # what comes with another one is there too
+        ({"repair"}, ["pan_x_repair", "pan_x_stock"]),
+        ({"sale", "repair", "loyalty"}, ["pan_x_loyalty", "pan_x_repair", "pan_x_stock"]),
+        ({"pan_x_repair", "repair"}, ["pan_x_stock"]),  # it has that one, with its own code
+    ],
+)
+def test_our_module_beside_one_of_communitys(tmp_path, installed, found):
+    ours, oca = tmp_path / "ours", tmp_path / "oca"
+    module(ours, "pan_x", ["sale", "oca_y"])
+    module(ours, "pan_x_stock", ["pan_x", "stock"], auto=True)
+    module(ours, "pan_x_repair", ["pan_x_stock", "repair"], auto=True)
+    module(ours, "pan_x_loyalty", ["pan_x", "loyalty", "hr"], auto=["pan_x", "loyalty"])
+    module(ours, "pan_x_apart", ["pan_x", "repair"])
+    module(oca, "oca_y", ["stock"])
+    module(oca, "oca_y_repair", ["repair"], auto=True)
+    repos = {OURS: ("c1", ours), "https://github.com/OCA/y": ("c2", oca)}
+    assert sorted(code.beside(["pan_x"], repos, installed)) == found
+    assert "pan_x_stock" not in code.beside(["pan_x"], repos, installed, {"pan_x_stock"})
+    assert code.beside([], repos, installed) == []
 
 
 def test_gather_names_what_is_missing(tmp_path):

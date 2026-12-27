@@ -103,7 +103,8 @@ class CommunitySteps:
         addons: list[Path],
         update: bool,
     ) -> HopResult:
-        """Install the open apps on `work` and put Enterprise's data in them.
+        """Install the open apps on `work` and put Enterprise's data in them. One the backup has
+        nothing for is left out (`WITH` in community/plan.py).
 
         `update`: also update every module, for a backup that was on the target already
         (OpenUpgrade's last hop did so for the others). Enterprise's modules changed
@@ -115,6 +116,10 @@ class CommunitySteps:
         """
         job_dir, image = Path(job_dir), self.image(f"odoo:{target}")
         folder = job_dir / "open" / "addons"
+        self.start(job_dir)
+        plan = self._wanted(job_dir, plan_mod.Plan(install, repos, loads))
+        left_out = {*install} - {*plan.install}
+        install, repos, loads = plan.install, plan.repos, plan.loads
         pinned = code_mod.pins()["repos"]
         found = {}
         for url in repos:
@@ -125,9 +130,9 @@ class CommunitySteps:
                 found[url] = (pinned[url], self.checkout(url, name, pinned[url]))
             except RunError as exc:
                 raise RunError(FETCH_FAILED, exc.detail) from None
+        install = [*install, *code_mod.beside(install, found, self._installed(job_dir), left_out)]
         modules, packages = code_mod.gather(install, found, self.core_modules(image), folder)
         mounts = self._packages(image, packages)
-        self.start(job_dir)
         self.changed(job_dir)
         (job_dir / SETTLED).unlink(missing_ok=True)
         (job_dir / LEFT_BEHIND).unlink(missing_ok=True)
@@ -197,6 +202,18 @@ class CommunitySteps:
 
     # -- parts -------------------------------------------------------------------
 
+    def _wanted(self, job_dir: Path, plan: plan_mod.Plan) -> plan_mod.Plan:
+        def ask(sql: str):
+            return json.loads(self.owner_psql(job_dir, "work", sql, reason="docker_failed"))
+
+        if not set(plan.install) & set(plan_mod.WITH):
+            return plan
+        return plan_mod.only(plan, ask(plan_mod.question(plan.install, ask(plan_mod.COLUMNS))))
+
+    def _installed(self, job_dir: Path) -> set[str]:
+        sql = "SELECT json_agg(name) FROM ir_module_module WHERE state = 'installed'"
+        return set(json.loads(self.owner_psql(job_dir, "work", sql, reason="docker_failed")))
+
     def _wrapped(self, job_dir, name, todo) -> HopResult:
         folder = Path(job_dir) / "logs"
         folder.mkdir(parents=True, exist_ok=True)
@@ -246,9 +263,7 @@ class CommunitySteps:
         """Odoo starts without an installed app whose code is missing, and only logs it."""
 
         def run(fh) -> bool:
-            sql = "SELECT json_agg(name) FROM ir_module_module WHERE state = 'installed'"
-            installed = json.loads(self.owner_psql(job_dir, "work", sql, reason="docker_failed"))
-            wrong = sorted({*installed} - {*given, STUDIO} - self.core_modules(image))
+            wrong = sorted(self._installed(job_dir) - {*given, STUDIO} - self.core_modules(image))
             if wrong:
                 fh.write(f"ERROR oom: no code for: {', '.join(wrong)}\n")
             return not wrong

@@ -28,11 +28,19 @@ LOADS = {
     "rental_orders": "pan_rental",
     "rental_stock": "pan_rental_stock",
     "rental_website": "pan_website_rental",
+    "quality": "pan_quality",
+    "quality_checks": "pan_quality",
+    "shop_floor": "pan_shop_floor",
+    "shop_floor_cost": "pan_shop_floor_cost",
+    "plm": "pan_plm",
+    "plm_changes": "pan_plm",
     "documents": "pan_documents",
     "dashboards": "pan_dashboards",
     "marketing": "pan_marketing_automation",
     "marketing_people": "pan_marketing_automation",
 }
+# The load scripts that write into the tables themselves, with what direct.py has for that.
+DIRECT = {"quality", "quality_checks", "shop_floor", "shop_floor_cost", "plm", "plm_changes"}
 
 
 def needs() -> dict[str, dict[str, str]]:
@@ -44,6 +52,8 @@ def load_script(name: str) -> str:
     """A load script as it runs, after kept.py: first whether the open app at the pinned
     commit has what the script uses, before anything is read or written."""
     text = (HERE / "loads" / f"{name}.py").read_text()
+    if name in DIRECT:
+        text = f"{(HERE / 'direct.py').read_text()}\n{text}"
     return f"kept.needs({LOADS[name]!r}, {needs()[name]!r})\n{text}\nkept.done()\n"
 
 
@@ -55,7 +65,8 @@ class Plan:
 
 
 def plan(modules: list[str]) -> Plan:
-    """For the Enterprise `modules` a backup has installed."""
+    """For the Enterprise `modules` a backup has installed. The most it can be: some are left out
+    when the backup turns out to have nothing for them (`WITH`)."""
     apps = coverage.look_up(modules)
     install = list(dict.fromkeys(m for a in apps for m in a.install))
     repos = list(dict.fromkeys(r for a in apps for r in a.repos))
@@ -69,3 +80,59 @@ def as_dicts(modules: list[str]) -> list[dict]:
         {"app": a.app, "verdict": a.verdict, "install": list(a.install), "note": a.note}
         for a in coverage.look_up(modules)
     ]
+
+
+# Which open modules a backup has something for, asked of the database after Enterprise went. That
+# puts the fields of a deferral on every invoice line and installs its bank connections by itself,
+# so that a module is installed says nothing. These are only installed when the kept tables have a
+# row for them: a company without a loan gets no menu for loans.
+SCHEMA = "oom_enterprise"
+# {open module: [(kept table, what a row has to be)]}: one row of one of them is enough. A `where`
+# may only use the columns named after it: older versions have other tables and fewer columns.
+WITH = {
+    "pan_shop_floor_cost": [
+        ("mrp_workcenter", "employee_costs_hour > 0", ("employee_costs_hour",)),
+        ("mrp_workcenter_productivity", "employee_cost > 0", ("employee_cost",)),
+        ("mrp_workorder", "employee_costs_hour > 0", ("employee_costs_hour",)),
+    ],
+}
+# A repository that only such a module needs.
+REPOS: dict[str, list[str]] = {}
+
+COLUMNS = (
+    "SELECT coalesce(json_object_agg(name, columns), '{}') FROM (SELECT t.name, "
+    "json_agg(json_build_array(t.kept, c.column_name)) AS columns "
+    f"FROM {SCHEMA}.tables t JOIN information_schema.columns c "
+    f"ON c.table_schema = '{SCHEMA}' AND c.table_name = t.kept GROUP BY t.name) x"
+)
+
+
+def question(install: list[str], columns: dict[str, list[list[str]]]) -> str:
+    """SQL: a JSON list of the modules of `WITH` in `install` that have a row. `columns` is the
+    answer to COLUMNS."""
+    asked = []
+    for module in install:
+        some = []
+        for table, where, needs in WITH.get(module, []):
+            pairs = columns.get(table, [])
+            if pairs and set(needs) <= {column for _kept, column in pairs}:
+                some.append(f'EXISTS (SELECT 1 FROM {SCHEMA}."{pairs[0][0]}" WHERE {where})')
+        if some:
+            asked.append(f"('{module}', {' OR '.join(some)})")
+    if not asked:
+        return "SELECT '[]'"
+    return (
+        "SELECT coalesce(json_agg(m), '[]') "
+        f"FROM (VALUES {', '.join(asked)}) x(m, wanted) WHERE wanted"
+    )
+
+
+def only(whole: Plan, found: list[str]) -> Plan:
+    """The plan without the modules the backup has nothing for, and without what only they need."""
+    gone = {m for m in whole.install if m in WITH and m not in found}
+    repos = {url for m in gone for url in REPOS.get(m, [])}
+    return Plan(
+        [m for m in whole.install if m not in gone],
+        [r for r in whole.repos if r not in repos],
+        [n for n in whole.loads if LOADS[n] not in gone],
+    )

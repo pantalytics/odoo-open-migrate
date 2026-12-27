@@ -4,7 +4,8 @@
 modules ask for. The runner checks the repositories out (its cache, by commit); `gather`
 copies the modules to install and what they depend on into one folder of the job. Only
 those: an addons path with a whole OCA repository on it installs every module there that
-says `auto_install` as soon as its dependencies are met.
+says `auto_install` as soon as its dependencies are met. Of our own repositories `beside`
+names those: Open Rental's module for Repairs belongs with a customer who has Repairs.
 """
 
 import json
@@ -14,10 +15,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ..runner import RunError
-from ..sources import CodeRefused, read_manifest
+from ..sources import MANIFEST, CodeRefused, read_manifest
 
 PINS = Path(__file__).parent / "repos.json"
 REASON = "open_app_missing"
+OURS = "https://github.com/pantalytics/"
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
@@ -32,6 +34,58 @@ class Module:
 def pins() -> dict:
     """{"repos": {url: commit}, "pip": {package: version}}"""
     return json.loads(PINS.read_text())
+
+
+def beside(
+    install: list[str],
+    repos: dict[str, tuple[str, Path]],
+    installed: set[str],
+    never: set[str] = frozenset(),
+) -> list[str]:
+    """Our modules that install themselves beside what is there: every module such a module
+    waits for is in the backup (`installed`) or comes with `install`. `never` are the ones left
+    out for a reason of their own (`WITH` in plan.py)."""
+    ours = {}
+    for url, (_commit, folder) in repos.items():
+        if url.startswith(OURS):
+            for path in sorted(folder.glob(f"*/{MANIFEST}")):
+                manifest = _manifest(path.parent)
+                if manifest.get("auto_install"):
+                    ours.setdefault(path.parent.name, manifest)
+    there, out = set(installed), []
+
+    def comes(names) -> None:
+        todo = list(names)
+        while todo:
+            if (name := todo.pop()) not in there:
+                there.add(name)
+                found = [
+                    p / name for _commit, p in repos.values() if (p / name / MANIFEST).is_file()
+                ]
+                todo += _manifest(found[0]).get("depends", []) if found else []
+
+    comes(install)
+    while found := [
+        name
+        for name, manifest in ours.items()
+        if name not in there and name not in never and _waits_for(manifest) <= there
+    ]:
+        out += found
+        comes(found)
+    return out
+
+
+def _manifest(folder: Path) -> dict:
+    try:
+        return read_manifest(folder)
+    except CodeRefused as exc:
+        raise RunError(REASON, exc.detail) from None
+
+
+def _waits_for(manifest: dict) -> set[str]:
+    """`auto_install` is True for everything a module depends on, or a list of a part of it."""
+    auto = manifest["auto_install"]
+    return set(manifest.get("depends", []) if auto is True else auto)
 
 
 def gather(
@@ -54,10 +108,7 @@ def gather(
         if not found:
             raise RunError(REASON, f"{name} is in none of the open apps' repositories")
         url, commit, folder = found
-        try:
-            manifest = read_manifest(folder)
-        except CodeRefused as exc:
-            raise RunError(REASON, exc.detail) from None
+        manifest = _manifest(folder)
         todo += manifest.get("depends", [])
         python |= set(manifest.get("external_dependencies", {}).get("python", []))
         shutil.copytree(folder, dest / name, ignore=shutil.ignore_patterns(".git", "tests"))
