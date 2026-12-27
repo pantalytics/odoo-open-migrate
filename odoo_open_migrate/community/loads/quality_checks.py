@@ -204,7 +204,9 @@ def on_open(checks):
     for document in documents:
         all_here = document.pan_check_ids
         needed = env[CHECK]
-        for point, product, line, lot, extra in document._pan_plan():
+        # As the app will ask it: without the control points that are archived.
+        asked = document.with_context(active_test=True)._pan_plan()
+        for point, product, line, lot, extra in asked:
             needed |= document._pan_find_check(all_here, point, product, line, lot, extra)
         other = (all_here - needed).filtered(lambda c: c.state == "none" and not c.is_manual)
         other = other.filtered(lambda c, d=document: not d._pan_keeps(c))
