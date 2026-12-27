@@ -12,6 +12,11 @@ HERE = Path(__file__).parent
 LOADS = {
     "accounting": "pan_accounting",
     "payments": "pan_accounting",
+    "loans": "pan_accounting_loan",
+    "deferrals": "pan_accounting_deferral",
+    "transfers": "pan_accounting_transfer",
+    "fiscal_categories": "pan_accounting_fiscal_category",
+    "bank_sync": "pan_accounting_bank_sync",
     "subscriptions": "product_contract",
     "helpdesk": "pan_helpdesk",
     "field_service": "pan_field_service",
@@ -55,7 +60,8 @@ class Plan:
 
 
 def plan(modules: list[str]) -> Plan:
-    """For the Enterprise `modules` a backup has installed."""
+    """For the Enterprise `modules` a backup has installed. The most it can be: some are left out
+    when the backup turns out to have nothing for them (wanted.py)."""
     apps = coverage.look_up(modules)
     install = list(dict.fromkeys(m for a in apps for m in a.install))
     repos = list(dict.fromkeys(r for a in apps for r in a.repos))

@@ -67,11 +67,17 @@ def test_an_open_app_without_what_the_load_uses_is_a_named_stop():
 
 CORE = re.compile(  # Community's own models, as far as the load scripts use them
     r"(hr|ir|mail|mailing|product|project|purchase|rating|res|resource|sale|stock|uom|utm)\..*"
-    r"|account\.(account|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"
+    r"|account\.(account|bank\.statement\.line|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"
 )
 NOT_OURS = {"pan_changed", "pan_refused", "pan_saved"}  # values of a selection
+NOT_OURS |= {"pan_loan_sync_later", "pan_loan_undo"}  # keys of the context
 MODULES = {f"pan_{n}" for n in ("accounting", "documents", "field_service", "helpdesk", "sign")}
 MODULES |= {
+    "pan_accounting_bank_sync",
+    "pan_accounting_deferral",
+    "pan_accounting_fiscal_category",
+    "pan_accounting_loan",
+    "pan_accounting_transfer",
     "pan_approvals",
     "pan_approvals_purchase",
     "pan_barcode",

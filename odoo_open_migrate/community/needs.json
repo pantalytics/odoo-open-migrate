@@ -22,6 +22,29 @@
     "res.company": "credit_policy_id",
     "res.partner": "manual_followup payment_next_action_date payment_responsible_id"
   },
+  "loans": {
+    "account.move": "_pan_is_reversed _pan_take_back pan_loan_id",
+    "pan.loan": "_pan_entry_vals _pan_first_day _pan_first_open_day _pan_moved _pan_plan _pan_reclassify _pan_valid_moves active amount company_id currency_id date entries_from interest_account_id interest_rate journal_id line_ids long_term_account_id method name partner_id plan short_term_account_id state",
+    "pan.loan.line": "date interest is_booked loan_id move_id payment payment_item_id principal"
+  },
+  "deferrals": {
+    "account.move": "_pan_defer _pan_deferred_costs pan_deferral_cutoff pan_deferral_origin_id",
+    "account.move.line": "end_date start_date",
+    "pan.deferral.line": "amount date deferred_account_id kind move_id origin_line_id origin_move_id",
+    "res.company": "_pan_deferral_setting pan_deferral_generate pan_deferral_journal_id pan_deferral_method pan_deferred_expense_account_id pan_deferred_revenue_account_id"
+  },
+  "transfers": {
+    "account.move": "_pan_take_back pan_transfer_id",
+    "pan.transfer": "_pan_check_others _pan_make_entries _pan_periods account_ids active company_id date_start date_stop frequency journal_id line_ids move_ids name state",
+    "pan.transfer.line": "account_id analytic_account_ids has_filter partner_ids percent sequence"
+  },
+  "fiscal_categories": {
+    "pan.fiscal.category": "account_ids active code company_id name rate_ids",
+    "pan.fiscal.rate": "date_from rate"
+  },
+  "bank_sync": {
+    "account.journal": "_pan_first_day_to_fetch"
+  },
   "subscriptions": {
     "account.move.line": "contract_line_id",
     "contract.contract": "code company_id contract_line_ids contract_type date date_start fiscal_position_id invoice_partner_id is_terminated journal_id last_date_invoiced line_recurrence manual_currency_id name partner_id payment_term_id recurring_interval recurring_rule_type tag_ids terminate_date terminate_reason_id user_id",

@@ -25,6 +25,12 @@ def test_modules_of_one_app_are_one_answer():
     [
         ("account_accountant", "Accounting", REPLACED),
         ("account_asset", "Accounting", REPLACED),
+        ("account_loans", "Loans", REPLACED),
+        ("account_auto_transfer", "Automatic transfers", REPLACED),
+        ("account_fiscal_categories", "Fiscal categories", REPLACED),
+        ("account_disallowed_expenses", "Fiscal categories", REPLACED),
+        ("account_disallowed_expenses_fleet", "Fiscal categories", REPLACED),
+        ("account_online_synchronization", "Bank synchronization", PARTLY),
         ("l10n_nl_reports", "Dutch tax reports", PARTLY),
         ("l10n_de_reports", "Country tax reports and audit files", LOST),
         ("l10n_nl_hr_payroll", "Payroll", LOST),
