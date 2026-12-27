@@ -185,8 +185,10 @@ for field in sorted(todo, key=lambda f: LAST.get(f["ttype"], 0)):
                (field["model"], field["name"]))  # fmt: skip
     label = f"{field['label'] or field['name']} ({field['name']})"
     text = f"Your own field {label} is on {env[now(field['model'])]._description} now"
-    kept.note(f"{text}, with its value on {n} record{'s' * (n != 1)}. Put it on the screen where you want it."
-              if field["ttype"] != "one2many" else f"{text}.")  # fmt: skip
+    if field["ttype"] != "one2many":
+        text += f", with its value on {n} record{'s' * (n != 1)}. Put it on the screen where you"
+        text += " want it"
+    kept.note(f"{text}.")
     if field["own"].get("required"):
         kept.note(f"Your own field {label} was required. It is not now.")
 kept.done()
