@@ -7,9 +7,12 @@ SELECT 9000 + i, 'person' || i, 9000 + i, 1, true, false, 'email' FROM generate_
 INSERT INTO res_company_users_rel (cid, user_id) SELECT 1, 9000 + i FROM generate_series(1, 3) i;
 INSERT INTO res_groups_users_rel (gid, uid)
 SELECT d.res_id, 9000 + i FROM ir_model_data d, generate_series(1, 3) i WHERE d.module = 'base' AND d.name = 'group_user';
+-- The second may not change contacts, and the right on Appointments holds that here.
+INSERT INTO res_groups_users_rel (gid, uid)
+SELECT d.res_id, i FROM ir_model_data d, (VALUES (9001), (9003)) v(i) WHERE d.module = 'base' AND d.name = 'group_partner_manager';
 CREATE TABLE oom_enterprise.e_res_groups_users_rel (uid int, gid int, group_name text);
 INSERT INTO oom_enterprise.e_res_groups_users_rel VALUES (9001, 61, 'appointment.group_appointment_manager'),
-  (9002, 60, 'appointment.group_appointment_user');
+  (9002, 60, 'appointment.group_appointment_user'), (9003, 60, 'appointment.group_appointment_user');
 SELECT oom_enterprise.keep('res_groups_users_rel', 'pairs');
 
 INSERT INTO resource_resource (id, name, resource_type, tz, company_id, calendar_id, active, time_efficiency)

@@ -20,7 +20,7 @@ Files = env["ir.attachment"]
 company = env.company
 
 
-def new(model, **values):
+def new(model, /, **values):
     return env[model].create(values)
 
 

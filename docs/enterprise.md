@@ -238,6 +238,8 @@ serial numbers) is named, and never replaced by a stricter one.
 - **Reminders** to a customer come from Open Appointments, as the type says, and only for a moment that is
   still to come. Those to the staff are the calendar's own, as they were. A booking whose own
   reminders differed from its type is counted.
+- **Rights:** the right on Appointments holds the one to change contacts here. Who had the first and not
+  the second does not get it, and is counted: a move gives nobody more than they had.
 - **No place here:** a meeting without a length or of a type that is gone (it stays in the calendar), a
   link without a type or with a code that cannot be, the maximum number of bookings, the type's own
   mails (standard ones go out), an answer without a booking.

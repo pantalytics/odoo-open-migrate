@@ -167,3 +167,24 @@ def test_who_has_to_approve_keeps_the_activity_with_another_type():
 def test_a_report_that_was_a_version_of_enterprises_stands_alone():
     assert Opened(Cmp(("account_report",)), values()).named["account_report", "root_report_id"]
     assert ("account_report", "root_report_id") not in Opened(Cmp(), values()).named
+
+
+def test_a_file_of_a_worksheet_is_on_the_work_order_of_that_worksheet():
+    said = {"became": {"x_sheet": [[1, "pan.fsm.worksheet", 40, 2]]}}
+
+    class Sheets(Cmp):
+        runner = SimpleNamespace(settled=lambda _dir: said)
+
+        def one_side(self, db):
+            return {"x_sheet"} if db == "ref" else {"pan.fsm.worksheet"}
+
+        def q(self, db, sql):
+            if db == "work":
+                return [{"id": 40, "order_id": 7}, {"id": 41, "order_id": 8}]
+            return [{"id": 5}] if "res_field IS NOT NULL" in sql else []
+
+    opened = Opened(Sheets(("ir_attachment", "pan_fsm_worksheet")), values())
+    assert opened._about("x_sheet,1", "fsm.order,7") and opened._about("x_sheet,2", "fsm.order,8")
+    assert not opened._about("x_sheet,1", "fsm.order,8")  # the order of another worksheet
+    assert not opened._about("x_sheet,1", "project.task,7")
+    assert opened.named["ir_attachment", "name"] == {5}  # and no other file has another name

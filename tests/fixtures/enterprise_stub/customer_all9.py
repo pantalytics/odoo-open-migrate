@@ -7,6 +7,7 @@ quiet = {"no_mail_to_attendees": True, "dont_notify": True, "mail_create_nolog":
 # ---- appointments: advice by a person, a table, one that nobody may book any more
 for who, right in ((sky, "manager"), (rowan, "user")):
     who.write({GROUPS: [(4, env.ref(f"appointment.group_appointment_{right}").id)]})
+sky.write({GROUPS: [(4, env.ref("base.group_partner_manager").id)]})  # may change contacts too
 subject = new("appointment.question", name="About what?", question_type="select", sequence=1)
 subjects = {
     n: new("appointment.answer", name=n, question_id=subject.id) for n in ("Bread", "Ovens")
@@ -138,7 +139,6 @@ def design(name, code, about, link, questions, arch):
 sheet, form = design(
     "Oven sheet", "x_project_task_worksheet_template_7", "project.task", "x_project_task_id",
     [
-        ("x_name", "Name", "char", {}),
         ("x_hot", "Gets hot", "boolean", {}),
         ("x_degrees", "Degrees", "float", {}),
         ("x_state", "Condition", "selection", {"selection_ids": [

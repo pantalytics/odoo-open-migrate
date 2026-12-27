@@ -9,6 +9,7 @@ import os
 import pytest
 
 from odoo_open_migrate.compare import Compare
+from odoo_open_migrate.compare_custom import _of_worksheets
 
 pytestmark = [
     pytest.mark.docker,
@@ -91,17 +92,18 @@ def test_an_app_left_out_is_not(compare):
 
 
 SHEETS = """
-CREATE TABLE worksheet_template (id int, model_id int);
-CREATE TABLE ir_act_window (res_model text);
+CREATE TABLE worksheet_template (id int, model_id int, action_id int);
+CREATE TABLE ir_act_window (res_model text, id int);
 CREATE TABLE ir_model_fields (model text, ttype text, relation text);
 ALTER TABLE ir_model ADD state text;
 INSERT INTO ir_model VALUES (20, 'x_sheet', 'manual'), (21, 'x_sheet_line', 'manual'),
   (22, 'x_boiler', 'manual'), (23, 'x_van', 'manual');
-INSERT INTO worksheet_template VALUES (1, 20), (2, 1);
+INSERT INTO worksheet_template VALUES (1, 20, 5), (2, 1, 6);
 INSERT INTO ir_model_fields VALUES ('x_sheet', 'one2many', 'x_sheet_line'),
   ('x_sheet', 'one2many', 'x_boiler'), ('x_sheet', 'one2many', 'x_van'),
   ('x_sheet_line', 'many2one', 'x_sheet'), ('res.partner', 'many2one', 'x_van');
-INSERT INTO ir_act_window VALUES ('x_boiler');
+INSERT INTO ir_act_window VALUES ('x_boiler', 4), ('x_sheet', 5),
+  ('res.partner', 6), ('x_sheet', 7);
 """
 
 
@@ -114,6 +116,8 @@ def test_a_worksheet_goes_with_its_design_and_the_customers_own_models_are_compa
     )
     cmp = Compare(cmp.runner, cmp.job_dir, ["helpdesk", "worksheet"])
     assert cmp.one_side("ref") == {"helpdesk.ticket", "x_sheet", "x_sheet_line"}
+    # Its own window goes with it. One a person made on it, or on anything else, is named.
+    assert _of_worksheets(cmp) == {5}
     run("SET search_path = work; INSERT INTO ir_model VALUES (21, 'x_sheet_line')")
     cmp = Compare(cmp.runner, cmp.job_dir, ["helpdesk", "worksheet"])
     assert cmp.one_side("ref") == {"helpdesk.ticket", "x_sheet"}

@@ -35,6 +35,8 @@ GONE_WITH = {
         "EXISTS (SELECT 1 FROM ir_model m WHERE m.model IN ({dead}) "
         "AND m.id IN (t.alias_model_id, t.alias_parent_model_id))"
     ),
+    "ir.model": "t.model IN ({dead})",
+    "ir.model.access": _ON_DEAD_MODEL,
     "mail.mail": _ON_DEAD_MESSAGE,
     "mail.notification": _ON_DEAD_MESSAGE,
     "website.menu": (
@@ -49,6 +51,17 @@ CAME_WITH = GONE_WITH | {
         "EXISTS (SELECT 1 FROM project_project p WHERE p.account_id = t.id "
         f"AND EXISTS ({_LEAVES.format(model='project.project', id='p.id')}))"
     ),
+    "resource.resource": (
+        "EXISTS (SELECT 1 FROM pan_appointment_resource p WHERE p.resource_id = t.id "
+        f"AND EXISTS ({_LEAVES.format(model='pan.appointment.resource', id='p.id')}))"
+    ),
+}
+
+
+# Their tables, when the target need not have them.
+NEEDS = {
+    "account.analytic.account": "project_project",
+    "resource.resource": "pan_appointment_resource",
 }
 
 
@@ -64,14 +77,14 @@ def one_sided(cmp, opened: set[str]) -> dict[str, set[str]]:
     ref, work = _owners(cmp, "ref"), _owners(cmp, "work")
     gone, leaning = _of(cmp, "ref", ref, cmp.enterprise)
     new, built = _of(cmp, "work", work, opened)
-    gone |= {m for m in _worksheets(cmp) if m not in work}
+    gone |= {m for m in worksheets(cmp) if m not in work}
     return {
         "ref": gone | (leaning - work.keys()),
         "work": (new | built) - (ref.keys() - gone),
     }
 
 
-def _worksheets(cmp) -> set[str]:
+def worksheets(cmp) -> set[str]:
     """The model of each design of a worksheet, and of a list inside one. A customer's own model
     that is opened by itself is none of them, and has to be there after it."""
     if "worksheet" not in cmp.enterprise or "worksheet_template" not in cmp.tables("ref"):
@@ -149,7 +162,7 @@ def _on(cmp, db: str, model: str, found: set[int]) -> set[int]:
     names = [n for n in modules if _NAME.match(n)]
     if not names or model not in which or not found:
         return set()
-    if "project_project" in which[model] and "project_project" not in cmp.tables(db):
+    if which is CAME_WITH and model in NEEDS and NEEDS[model] not in cmp.tables(db):
         return set()
     where = which[model].format(leaving=_in(names), dead=_in(cmp.one_side(db)))
     ids = ", ".join(str(int(i)) for i in sorted(found))
