@@ -5,13 +5,11 @@ import sqlite3
 
 import pytest
 
-from odoo_open_migrate.community import plan, wanted
+from odoo_open_migrate.community import plan
 from odoo_open_migrate.community.plan import Plan
 
 CLOSING = "https://github.com/OCA/account-closing"
-ALL = Plan(
-    ["pan_accounting", *wanted.WITH], ["https://github.com/some/app", CLOSING], [*plan.LOADS]
-)
+ALL = Plan(["pan_accounting", *plan.WITH], ["https://github.com/some/app", CLOSING], [*plan.LOADS])
 KEPT = {
     "account_loan": ["id"],
     "account_move_line": ["id", "deferred_start_date", "deferred_end_date"],
@@ -23,11 +21,11 @@ KEPT = {
 def ask(question, rows):
     """SQLite in the place of PostgreSQL: the same SQL, but for what each calls JSON."""
     db = sqlite3.connect(":memory:")
-    db.execute(f"ATTACH ':memory:' AS {wanted.SCHEMA}")
+    db.execute(f"ATTACH ':memory:' AS {plan.SCHEMA}")
     for table, names in KEPT.items():
-        db.execute(f"CREATE TABLE {wanted.SCHEMA}.e_{table} ({', '.join(names)})")
+        db.execute(f"CREATE TABLE {plan.SCHEMA}.e_{table} ({', '.join(names)})")
     for sql in rows:
-        db.execute(f"INSERT INTO {wanted.SCHEMA}.{sql}")
+        db.execute(f"INSERT INTO {plan.SCHEMA}.{sql}")
     question = question.replace("json_agg(m)", "json_group_array(column1)")
     question = question.replace(" x(m, wanted)", "").replace("WHERE wanted", "WHERE column2")
     return json.loads(db.execute(question).fetchone()[0])
@@ -50,23 +48,23 @@ def columns(tables=KEPT):
     ],
 )
 def test_a_module_comes_when_there_is_a_row_for_it(rows, found):
-    assert ask(wanted.question(ALL.install, columns()), rows) == found
+    assert ask(plan.question(ALL.install, columns()), rows) == found
 
 
 def test_a_table_or_column_the_backup_lacks_is_not_asked_for():
-    asked = wanted.question(ALL.install, columns({"account_journal": ["id"]}))
+    asked = plan.question(ALL.install, columns({"account_journal": ["id"]}))
     assert "account_journal" not in asked and "account_loan" not in asked
-    assert wanted.question(["pan_accounting"], columns()) == "SELECT '[]'"
+    assert plan.question(["pan_accounting"], columns()) == "SELECT '[]'"
 
 
 def test_what_is_left_out_takes_its_load_and_its_repository_along():
-    left = wanted.only(ALL, ["pan_accounting_loan"])
+    left = plan.only(ALL, ["pan_accounting_loan"])
     assert left.install == ["pan_accounting", "pan_accounting_loan"]
     assert CLOSING not in left.repos and "https://github.com/some/app" in left.repos
     assert "loans" in left.loads and "accounting" in left.loads
     assert not {"deferrals", "transfers", "fiscal_categories", "bank_sync"} & set(left.loads)
-    assert wanted.only(ALL, ["pan_accounting_deferral"]).repos == ALL.repos
+    assert plan.only(ALL, ["pan_accounting_deferral"]).repos == ALL.repos
 
 
 def test_every_module_that_may_be_left_out_has_a_load():
-    assert set(wanted.WITH) <= set(plan.LOADS.values())
+    assert set(plan.WITH) <= set(plan.LOADS.values())

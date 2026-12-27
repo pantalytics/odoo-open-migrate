@@ -195,6 +195,6 @@ if V >= 18:
         for key in book
     }
     env["ir.config_parameter"].sudo().set_param("demo.books", json.dumps(said))
-    company.fiscalyear_lock_date = ends(-3)
+    at(company, fiscalyear_lock_date=ends(-3))  # the demo's own bank lines are still open
 env.cr.commit()
 print("CUSTOMER all ok")

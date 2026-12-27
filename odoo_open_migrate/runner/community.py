@@ -20,7 +20,6 @@ from ..backup import MAX_UNPACKED
 from ..backup_dump import STUDIO
 from ..community import code as code_mod
 from ..community import plan as plan_mod
-from ..community import wanted
 from ..recipe import Fix, module_name
 from . import HopResult, RunError, fixes, logtail, streams
 from .dockerbase import CORE_ADDONS, DATA
@@ -105,7 +104,7 @@ class CommunitySteps:
         update: bool,
     ) -> HopResult:
         """Install the open apps on `work` and put Enterprise's data in them. One the backup has
-        nothing for is left out (community/wanted.py).
+        nothing for is left out (`WITH` in community/plan.py).
 
         `update`: also update every module, for a backup that was on the target already
         (OpenUpgrade's last hop did so for the others). Enterprise's modules changed
@@ -205,9 +204,9 @@ class CommunitySteps:
         def ask(sql: str):
             return json.loads(self.owner_psql(job_dir, "work", sql, reason="docker_failed"))
 
-        if not set(plan.install) & set(wanted.WITH):
+        if not set(plan.install) & set(plan_mod.WITH):
             return plan
-        return wanted.only(plan, ask(wanted.question(plan.install, ask(wanted.COLUMNS))))
+        return plan_mod.only(plan, ask(plan_mod.question(plan.install, ask(plan_mod.COLUMNS))))
 
     def _wrapped(self, job_dir, name, todo) -> HopResult:
         folder = Path(job_dir) / "logs"

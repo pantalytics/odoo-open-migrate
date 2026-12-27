@@ -135,7 +135,7 @@ A word that is not here is named, never guessed at:
 
 - **No posted entry is made, changed or booked again.** Every account has the same balance on every
   day. The new records are linked to the entries that are there, and go on from them.
-- **A module comes only when there is something for it** (`community/wanted.py`). Enterprise has the
+- **A module comes only when there is something for it** (`WITH` in `community/plan.py`). Enterprise has the
   columns of a deferral on every journal item and installs its bank connections by itself, so that a
   module was there says nothing: a row does.
 - **Loans:** Enterprise moves the principal of the next twelve months to the short-term account on
