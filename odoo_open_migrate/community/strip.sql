@@ -4,11 +4,12 @@
 
 CREATE TABLE oom_enterprise.tables (name text PRIMARY KEY, kept text NOT NULL, kind text NOT NULL, model text, module text);
 CREATE TABLE oom_enterprise.fields (model text, name text, ttype text, relation text, label text, state text,
-                                    link text, link_from text, link_to text, PRIMARY KEY (model, name));
+                                    link text, link_from text, link_to text, own jsonb, PRIMARY KEY (model, name));
 CREATE TABLE oom_enterprise.carried (name text, id int, PRIMARY KEY (name, id));
 CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, value text);
 CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
 CREATE TABLE oom_enterprise.notes (what text, n bigint);
+CREATE TABLE oom_enterprise.activity_types (id int PRIMARY KEY);  -- Enterprise's that stay, for what was done with them
 
 CREATE FUNCTION oom_enterprise.kept_name(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN length(t) <= 61 THEN 'e_' || t
@@ -94,7 +95,11 @@ INSERT INTO oom_enterprise.fields
   SELECT f.model, f.name, f.ttype, f.relation,
          CASE jsonb_typeof(to_jsonb(f.field_description)) WHEN 'object'
               THEN to_jsonb(f.field_description) ->> 'en_US' ELSE f.field_description::text END, f.state,
-         f.relation_table, f.column1, f.column2
+         f.relation_table, f.column1, f.column2,
+         -- a field the customer made, whole: own_fields.py makes it again where the record is now
+         CASE WHEN f.state = 'manual' THEN to_jsonb(f) || jsonb_build_object('selection',
+           (SELECT jsonb_agg(jsonb_build_array(s.value, s.name) ORDER BY s.sequence, s.id)
+              FROM ir_model_fields_selection s WHERE s.field_id = f.id)) END
     FROM ir_model_fields f WHERE f.id IN (SELECT id FROM gone_fields);
 
 -- 1. Values of a Community selection that only Enterprise knows. The value is kept; the
@@ -212,11 +217,18 @@ BEGIN
   END IF;
   -- What a load script needs of Community's tables, and goes with the models and groups: the
   -- address of a team, the text and the files of its mails, who had which of Enterprise's rights.
+  -- An automation or a server action somebody made on such a model: its text goes to the export.
   FOR t IN SELECT * FROM (VALUES
+      ('base_automation', 'rows', 'base.automation', 'model_id IN (SELECT id FROM gone_models)
+         AND id NOT IN (SELECT res_id FROM owned WHERE model = ''base.automation'' AND (off OR stays))'),
+      ('ir_act_server', 'rows', 'ir.actions.server', 'model_id IN (SELECT id FROM gone_models)
+         AND id NOT IN (SELECT res_id FROM owned WHERE model IN (''ir.actions.server'', ''ir.cron'') AND (off OR stays))'),
       ('mail_alias', 'rows', 'mail.alias', 'alias_model_id IN (SELECT id FROM gone_models) OR alias_parent_model_id IN (SELECT id FROM gone_models)'),
       ('mail_template', 'rows', 'mail.template', 'model_id IN (SELECT id FROM gone_models)'),
       ('email_template_attachment_rel', 'pairs', 'mail.template',
        'email_template_id IN (SELECT id FROM mail_template WHERE model_id IN (SELECT id FROM gone_models))')) x(name, kind, model, col) LOOP
+    -- 16.0 has an automation's model and text on its server action.
+    CONTINUE WHEN t.name = 'base_automation' AND NOT oom_enterprise.has_column(t.name, 'model_id');
     IF oom_enterprise.is_table(t.name) THEN
       EXECUTE format('CREATE TABLE oom_enterprise.%I AS SELECT * FROM %I WHERE %s',
                      oom_enterprise.kept_name(t.name), t.name, t.col);

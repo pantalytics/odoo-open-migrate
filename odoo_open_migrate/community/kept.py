@@ -15,8 +15,19 @@ to one of them is still right, unless the row is gone: `alive` says which are.
 import json as _json
 
 
+class _Row(dict):
+    """A kept row that remembers which fields were read, so the rest can be named."""
+
+    read = set()  # noqa: RUF012
+
+    def get(self, key, default=None):
+        self.read.add(key)
+        return super().get(key, default)
+
+
 class Kept:
     SCHEMA = "oom_enterprise"
+    Row = _Row
 
     def __init__(self, env):
         self.env, self.cr = env, env.cr
@@ -144,6 +155,12 @@ class Kept:
         """The ids of `model` that exist now, as a set."""
         ids = {i for i in ids if i}
         return set(self.env[model].sudo().browse(ids).exists().ids) if ids else set()
+
+    def activity_types(self, ids):
+        """Those of `ids` that are not Enterprise's: an old one is there for what was done with
+        it (strip_records.py), and what is still to do gets the open app's own."""
+        self.cr.execute(f"SELECT id FROM {self.SCHEMA}.activity_types")
+        return self.alive("mail.activity.type", ids) - {i for (i,) in self.cr.fetchall()}
 
     def moved(self, old_model, new_model, ids):
         """`ids`, {old id: new id}: what records of the backup are now. For `now`, and quality
@@ -330,7 +347,7 @@ class Kept:
             "WHERE table_schema = 'public' AND table_name = 'mail_activity'"
         )
         now = {name for (name,) in self.cr.fetchall()}
-        types = self.alive("mail.activity.type", {r["activity_type_id"] for r in rows})
+        types = self.activity_types({r["activity_type_id"] for r in rows})
         users = self.alive("res.users", {r["user_id"] for r in rows})
         for row in rows:
             if row["res_id"] not in ids:
@@ -431,10 +448,26 @@ class Kept:
         if text not in self.notes:
             self.notes.append(text)
 
+    def own(self):
+        """The names of the fields the customer made that went with Enterprise's models:
+        own_fields.py gives them a place, or the report names them."""
+        self.cr.execute(f"SELECT name FROM {self.SCHEMA}.fields WHERE state <> 'base'")
+        return {name for (name,) in self.cr.fetchall()}
+
+    def leftover(self, rows, computed, label):
+        """Name the fields of `Row`s that had a value, were not read and are not `computed`."""
+        base = "id create_uid write_uid create_date write_date"
+        known, left = _Row.read | self.own() | {*base.split(), *computed.split()}, {}
+        for name in [k for row in rows for k in row if row[k] and k not in known]:
+            left[name] = left.get(name, 0) + 1
+        for name, n in sorted(left.items()):
+            self.note(f"{label}: the field {name} has no place here ({n} filled in).")
+        _Row.read.clear()
+
     def unplaced(self, table, known, what):
         """Name every other column of a kept table that is filled in: `known` are the ones a load
         script gives a place, or that need none."""
-        for name in sorted(self.columns(table) - set(known)):
+        for name in sorted(self.columns(table) - set(known) - self.own()):
             self.cr.execute(
                 f"SELECT count(*) FROM {self._from(table)} t "
                 "WHERE to_jsonb(t) ->> %s NOT IN ('false', '', '{}', '[]')",

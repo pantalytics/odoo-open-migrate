@@ -406,7 +406,7 @@ def keep_activities(ids):
         r for r in kept.rows("mail_activity")
         if r["res_model"] == "approval.request" and r["res_id"] in ids
     ]  # fmt: skip
-    types = kept.alive("mail.activity.type", {r["activity_type_id"] for r in rows})
+    types = kept.activity_types({r["activity_type_id"] for r in rows})
     lost = [r["id"] for r in rows if r["activity_type_id"] and r["activity_type_id"] not in types]
     cr.execute(
         """UPDATE mail_activity SET activity_type_id = %s, automated = true WHERE id IN (

@@ -152,6 +152,29 @@ oven.message_subscribe((kim | rowan.partner_id).ids)
 oven.activity_schedule(todo, summary="Order a fuse", user_id=rowan.id)
 orphan.activity_schedule(todo, summary="Who takes this?", user_id=left.id)
 note = file("fuse.txt", b"a fuse", oven)
+# what the customer made: two fields on a ticket, and what was done about an approval
+for name, kind, more in (
+    ("x_machine_id", "many2one", {"relation": "res.partner"}),
+    ("x_floor", "char", {}),
+):
+    new(
+        "ir.model.fields",
+        name=name,
+        field_description=name[2:].title(),
+        model_id=env["ir.model"]._get_id("helpdesk.ticket"),
+        ttype=kind,
+        state="manual",
+        **more,
+    )
+oven.write({"x_machine_id": kim.id, "x_floor": "Second"})
+new(
+    "mail.message",
+    model="res.partner",
+    res_id=kim.id,
+    message_type="notification",
+    body="Approval done",
+    mail_activity_type_id=env.ref("approvals.mail_activity_data_approval").id,
+)
 new(
     "rating.rating",
     res_model_id=env["ir.model"]._get_id("helpdesk.ticket"),

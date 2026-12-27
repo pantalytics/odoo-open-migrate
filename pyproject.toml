@@ -45,6 +45,7 @@ markers = ["docker: runs Odoo in Docker for real (needs OOM_DOCKER=1 and a Docke
 
 [tool.ruff.lint.per-file-ignores]
 # Run in `odoo shell`, which gives them `env`; kept.py in front of them gives `kept`.
+"odoo_open_migrate/community/own_fields.py" = ["F821"]
 "odoo_open_migrate/community/settle.py" = ["F821"]
 "odoo_open_migrate/community/strip_records.py" = ["F821"]
 "odoo_open_migrate/community/loads/*.py" = ["F821"]

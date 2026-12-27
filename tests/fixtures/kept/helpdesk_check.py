@@ -126,4 +126,24 @@ if "sale_order_ids" in Ticket._fields:
 if "ticket_id" in env["account.analytic.line"]._fields if "account.analytic.line" in env else False:
     assert oven.timesheet_ids.ids == [7001] and oven.total_hours == 1.5
     assert oven.timesheet_ids.ticket_partner_id.id == 9011
+# the fields the customer made are on the ticket, with what they said
+assert oven.x_studio_floor == "Second" and oven.x_kind == "gas" and oven.x_cost == 12.5
+assert oven.x_machine_id.id == 9010 and not invoice.x_machine_id, "that contact is gone"
+assert str(oven.x_next) == "2024-05-01" and oven.x_about == invoice
+assert dict(Ticket._fields["x_kind"].selection) == {"gas": "Gas", "power": "Power"}
+assert oven.with_context(lang="en_US").x_label == "Big"
+env.cr.execute("SELECT x_label ->> 'nl_NL' FROM helpdesk_ticket WHERE id = 101")
+assert env.cr.fetchone() == ("Groot",)
+assert sorted(oven.x_people.ids) == [9010, 9011] and not invoice.x_people
+assert env["res.partner"].browse(9010).x_ticket_id == invoice
+assert oven.x_contact_ids.ids == [9011]
+assert "x_total" not in Ticket._fields, "worked out by a formula: in the export, and named"
+env.cr.execute("SELECT name FROM oom_enterprise.fields WHERE state = 'manual'")
+assert env.cr.fetchall() == [("x_total",)]
+machine = [n for n in said if "x_machine_id" in n]
+assert len(machine) == 1 and "with its value on 1 record." in machine[0], machine
+assert any("Floor (x_studio_floor) was required" in n for n in said), said
+# what is switched off is no loss; what was on is named
+off = ("auto_close_day", "assign_method", "x_studio_floor has no place")
+assert not [n for n in said if any(o in n for o in off)], said
 env.cr.rollback()

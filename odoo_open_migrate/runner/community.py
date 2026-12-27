@@ -155,6 +155,7 @@ class CommunitySteps:
         for name in loads:
             text = plan_mod.load_script(name)
             todo.append((f"load {name}", self._shell(job_dir, image, paths, text=text, m=mounts)))
+        todo.append(("own fields", self._shell(job_dir, image, paths, "own_fields", m=mounts)))
         todo.append(("settle", self._shell(job_dir, image, paths, "settle", m=mounts)))
         todo += self._fixes(job_dir, fixes_post, image, paths, "post")
         result = self._wrapped(job_dir, "open-apps.log", todo)

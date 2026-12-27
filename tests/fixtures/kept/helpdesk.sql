@@ -187,3 +187,33 @@ END $$;
 CREATE TABLE oom_enterprise.e_account_analytic_line (id int, helpdesk_ticket_id int);
 INSERT INTO oom_enterprise.e_account_analytic_line VALUES (7001, 101);
 SELECT oom_enterprise.keep('account_analytic_line', 'columns');
+
+-- Fields the customer made on a ticket, and one on a contact that points to a ticket.
+ALTER TABLE oom_enterprise.e_helpdesk_ticket ADD x_machine_id int, ADD x_kind text, ADD x_next date,
+  ADD x_cost numeric, ADD x_total numeric, ADD x_label jsonb, ADD x_about text;
+UPDATE oom_enterprise.e_helpdesk_ticket SET x_machine_id = 9010, x_kind = 'gas', x_next = '2024-05-01',
+  x_cost = 12.5, x_total = 25, x_label = '{"en_US": "Big", "nl_NL": "Groot"}', x_about = 'helpdesk.ticket,102' WHERE id = 101;
+UPDATE oom_enterprise.e_helpdesk_ticket SET x_machine_id = 7777 WHERE id = 102;  -- that contact is gone
+CREATE TABLE oom_enterprise.e_x_ticket_partner_rel (ticket_id int, partner_id int);
+INSERT INTO oom_enterprise.e_x_ticket_partner_rel VALUES (101, 9010), (101, 9011), (102, 7777);
+SELECT oom_enterprise.keep('x_ticket_partner_rel', 'pairs');
+CREATE TABLE oom_enterprise.e_res_partner (id int, x_ticket_id int);
+INSERT INTO oom_enterprise.e_res_partner VALUES (9010, 102), (9011, 101);
+SELECT oom_enterprise.keep('res_partner', 'columns');
+INSERT INTO oom_enterprise.fields SELECT m, n, t, r, l, 'manual', link, a, b,
+  '{"index": false, "copied": true, "readonly": false}'::jsonb || jsonb_build_object('field_description', l) || own FROM (VALUES
+  ('helpdesk.ticket', 'x_studio_floor', 'char', NULL, 'Floor', NULL, NULL, NULL, '{"required": true}'::jsonb),
+  ('helpdesk.ticket', 'x_machine_id', 'many2one', 'res.partner', 'Machine', NULL, NULL, NULL, '{"on_delete": "set null"}'),
+  ('helpdesk.ticket', 'x_kind', 'selection', NULL, 'Kind', NULL, NULL, NULL,
+   '{"selection": [["gas", {"en_US": "Gas"}], ["power", {"en_US": "Power"}]]}'),
+  ('helpdesk.ticket', 'x_next', 'date', NULL, 'Next Visit', NULL, NULL, NULL, '{"field_description": {"en_US": "Next Visit"}}'),
+  ('helpdesk.ticket', 'x_cost', 'float', NULL, 'Cost', NULL, NULL, NULL, '{}'),
+  ('helpdesk.ticket', 'x_total', 'float', NULL, 'Total', NULL, NULL, NULL,
+   '{"compute": "for r in self: r[''x_total''] = r.x_cost * 2", "depends": "x_cost"}'),
+  ('helpdesk.ticket', 'x_label', 'char', NULL, 'Label', NULL, NULL, NULL, '{"translate": true}'),
+  ('helpdesk.ticket', 'x_about', 'reference', NULL, 'About', NULL, NULL, NULL,
+   '{"selection": [["helpdesk.ticket", {"en_US": "Ticket"}]]}'),
+  ('helpdesk.ticket', 'x_people', 'many2many', 'res.partner', 'People', 'x_ticket_partner_rel', 'ticket_id', 'partner_id', '{}'),
+  ('helpdesk.ticket', 'x_contact_ids', 'one2many', 'res.partner', 'Contacts', NULL, NULL, NULL, '{"relation_field": "x_ticket_id"}'),
+  ('res.partner', 'x_ticket_id', 'many2one', 'helpdesk.ticket', 'Last Ticket', NULL, NULL, NULL, '{}')
+) v(m, n, t, r, l, link, a, b, own);

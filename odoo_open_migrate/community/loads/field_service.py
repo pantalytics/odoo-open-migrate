@@ -403,7 +403,10 @@ def main():
               "messages, files, hours and sales order.")  # fmt: skip
     kept.note("Products that make a task in a field service project when sold still do that.")
     left = Counter(
-        k for i in orders for k, v in extra.get(i, {}).items() if v and k not in NAMED.split()
+        k
+        for i in orders
+        for k, v in extra.get(i, {}).items()
+        if v and k not in {*NAMED.split(), *kept.own()}
     )
     for name, n in sorted(left.items()):
         kept.note(f"Field service task: the field {name} has no place here ({n} filled in).")

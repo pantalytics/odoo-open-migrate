@@ -41,11 +41,13 @@ CREATE TABLE oom_enterprise.tables (name text PRIMARY KEY, kept text, kind text,
                                     module text);
 CREATE TABLE oom_enterprise.carried (name text, id int, PRIMARY KEY (name, id));
 CREATE TABLE oom_enterprise.fields (model text, name text, ttype text, relation text, label text,
-                                    state text, link text, link_from text, link_to text);
+                                    state text, link text, link_from text, link_to text,
+                                    own jsonb);
 CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, value text);
 CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
 CREATE TABLE oom_enterprise.edited (id int, name text, model text, arch jsonb, base text);
 CREATE TABLE oom_enterprise.notes (what text, n bigint);
+CREATE TABLE oom_enterprise.activity_types (id int PRIMARY KEY);
 CREATE FUNCTION oom_enterprise.keep(t text, k text DEFAULT 'table') RETURNS void LANGUAGE sql AS
   $$ INSERT INTO oom_enterprise.tables VALUES (t, 'e_' || t, k, replace(t, '_', '.')) $$;
 """
@@ -182,7 +184,8 @@ def main() -> int:
         psql(KEEP + (rows.read_text() if rows.exists() else ""))
         prelude = (LOADS / "kept.py").read_text()
         check = (FIXTURES / f"{fixture}_check.py").read_text()
-        todo = [prelude + plan.load_script(name) for name in (a.name, *a.then)] * 2
+        loads = [prelude + plan.load_script(name) for name in (a.name, *a.then)]
+        todo = [*loads, prelude + (LOADS / "own_fields.py").read_text()] * 2
         if before:
             todo.insert(0, "\n".join(before) + f"\nprint('OOM before {fixture} ok')\n")
         todo.append(prelude + check + f"\nprint('OOM check {fixture} ok')\n")

@@ -14,7 +14,6 @@ setup is archived when unused. Only in the report: assignment by tag, website fo
 
 import json
 import re
-from collections import Counter
 
 from odoo import fields
 from odoo.tools import mute_logger
@@ -30,6 +29,12 @@ COMPUTED = """sale_order_id assign_hours close_hours open_hours first_response_h
     oldest_unanswered_customer_message_date rating_last_value sla_deadline sla_deadline_hours
     sla_fail sla_success commercial_partner_id total_hours_spent"""
 WEBSITE = "website_menu_id website_form_view_id is_published is_seo_optimized seo_name"
+PLAIN = "name message_main_attachment_id access_token"
+OLD = "use_helpdesk_timesheet project_id"
+SWITCHES = {
+    "auto_assignment": "assign_method", "auto_close_ticket": "auto_close_day to_stage_id",
+    "use_website_helpdesk_form": "website_id",
+}  # fmt: skip
 NOW = fields.Datetime.now()
 NAMED = {"object.ticket_ref": "object.number", ".alias_email_from": ".alias_email"}
 
@@ -45,25 +50,6 @@ def links(table, left, right, mapping):
     if isinstance(mapping, str):
         mapping = {i: i for i in kept.alive(mapping, {i for x in pairs.values() for i in x})}
     return {k: [mapping[i] for i in some if i in mapping] for k, some in pairs.items()}
-
-
-class Row(dict):
-    """A kept row that remembers which fields were read, so the rest can be named."""
-
-    read = set()  # noqa: RUF012
-
-    def get(self, key, default=None):
-        self.read.add(key)
-        return super().get(key, default)
-
-
-def leftover(rows, computed, label):
-    """Name the fields that had a value and have no place here."""
-    same = "id name message_main_attachment_id access_token create_uid write_uid create_date"
-    known = Row.read | set(f"{same} write_date {computed}".split())
-    for name, n in sorted(Counter(k for r in rows for k in r if r[k] and k not in known).items()):
-        kept.note(f"{label}: the field {name} has no place here ({n} filled in).")
-    Row.read.clear()
 
 
 def insert(model, rows):
@@ -459,8 +445,8 @@ def main():
     cr.execute("SELECT 1 FROM oom_enterprise.carried WHERE name = ANY(%s) LIMIT 1", (tables,))
     if cr.fetchone() or not any(kept.rows(t) for t in tables):
         return  # one transaction: all of it is there, or nothing
-    team_rows = [Row(r) for r in kept.rows("helpdesk_team")]
-    ticket_rows = [Row(r) for r in kept.rows("helpdesk_ticket")]
+    team_rows = [kept.Row(r) for r in kept.rows("helpdesk_team")]
+    ticket_rows = [kept.Row(r) for r in kept.rows("helpdesk_ticket")]
     if not env[TICKET].search_count([], limit=1):  # nobody works with the app's own setup yet
         env["helpdesk.sla"].search([]).active = False
         env["helpdesk.ticket.team"].search([]).write({"active": False, "alias_name": False})
@@ -469,7 +455,11 @@ def main():
     stages = load_stages(stage_rows, teams, team_rows, ticket_rows)
     kept.moved("helpdesk.stage", "helpdesk.ticket.stage", stages)
     set_auto_close(team_rows, teams, stages)
-    leftover(team_rows, WEBSITE + " use_helpdesk_timesheet project_id", "Helpdesk team")
+    for row in team_rows:  # filled in, but off: nothing used it
+        for switch, used in SWITCHES.items():
+            if not row.get(switch):
+                row.update(dict.fromkeys(set(used.split()) & row.keys()))
+    kept.leftover(team_rows, f"{PLAIN} {WEBSITE} {OLD}", "Helpdesk team")
     tags = load_simple("helpdesk_tag", "helpdesk.ticket.tag", ["color"])
     types = load_simple("helpdesk_ticket_type", "helpdesk.ticket.category", ["active"])
     slas = kept.moved("helpdesk.sla", "helpdesk.sla", load_slas(teams, stages, tags, types))
@@ -490,7 +480,12 @@ def main():
         [(tickets[r["id"]], r.get("write_date") or NOW, r.get("write_uid")) for r in ticket_rows]
     )  # fmt: skip
     give_access(team_rows)
-    leftover(ticket_rows, COMPUTED + " use_sla", "Helpdesk ticket")
+    if "project_id" in env[TICKET]._fields:  # an account that is the project's own is there
+        accounts = {p.id: p.account_id.id for p in env["project.project"].search([])}
+        for row in ticket_rows:
+            if dict(row).get("analytic_account_id") == accounts.get(row.get("project_id"), 0):
+                row["analytic_account_id"] = None
+    kept.leftover(ticket_rows, f"{PLAIN} {COMPUTED} use_sla", "Helpdesk ticket")
     done = {"team": teams, "stage": stages, "tag": tags, "ticket_type": types, "sla": slas}
     done |= {"ticket": tickets, "sla_status": [r["id"] for r in kept.rows("helpdesk_sla_status")]}
     for table, ids in done.items():

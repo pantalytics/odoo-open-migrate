@@ -25,7 +25,11 @@ an Enterprise module it needs code that does not, or is left out.
 
 1. **Who owns what.** A model or field goes when an Enterprise module has its xml id and no module
    that stays has one. Custom fields (Studio, `x_`) stay, except those that point to something that
-   goes.
+   goes. One on a model that goes, or that points to one, is made again at the end of the open
+   apps step (`community/own_fields.py`): on the record that has the data now, with its type,
+   choices and values. It is on no screen, the report says so. A field with a formula is not made
+   again, its text is in the export. So is that of an automation or server action a person made on a
+   model that goes. An activity type of Enterprise's stays, archived, when a message is about it.
 2. **Selection values** only Enterprise knows, on Community's own records: the value is noted and
    the record gets none, or the first value where one is required.
 3. **Views** of Enterprise, on Enterprise's views, of its models, and of its kinds (gantt, map, ...).
@@ -315,6 +319,15 @@ One of Odoo's that somebody edited in the view editor:
 A Community backup of 16 to 18 loses such an edit on its hops too; it is reported and in the zip the
 same way (`editedviews.py`, [spike](spikes/edited_views.md)). An edit that did not go through Odoo's own `write` (a module or SQL that wrote the text as
 the system user) is not marked in the database and is not found.
+
+## Taxes
+
+Migrate changes no tax. Dutch Bookkeeping, which comes with the accounting apps, corrects the taxes
+of a Dutch chart when it is installed: only those nobody changed, and only which box of the VAT
+return they fill, which tax they replace abroad and the text on the invoice. Percentages, posted
+entries and past returns stay; new entries land in the new box. `compare_taxes.py` names each such
+tax with its box before and after, above the download, for the accountant. Any other difference in a
+tax fails checks 1 and 13.
 
 ## Checked
 

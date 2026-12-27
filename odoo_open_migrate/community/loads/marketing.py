@@ -96,23 +96,6 @@ def fill(table, columns, rows):
     cr.execute(f"ANALYZE {table}")
 
 
-class Row(dict):
-    """A kept row that remembers which fields were read, so the rest can be named."""
-
-    read = set()  # noqa: RUF012
-
-    def get(self, key, default=None):
-        self.read.add(key)
-        return super().get(key, default)
-
-
-def leftover(rows, computed, label):
-    known = Row.read | set(f"id create_uid write_uid create_date write_date {computed}".split())
-    for name, n in sorted(Counter(k for r in rows for k in r if r[k] and k not in known).items()):
-        kept.note(f"{label}: the field {name} has no place here ({n} filled in).")
-    Row.read.clear()
-
-
 def is_plain(text):
     """Whether a filter is values only. Enterprise reads no other: `user.id`, `uid` or
     `context_today()` is an error there, and nobody gets in (docs/enterprise.md)."""
@@ -424,23 +407,23 @@ def say():
 
 unknown, places = set(), {}
 MAILS = {*env[CAMPAIGN]._pan_mailing_step_types(), "sms"}
-campaign_rows = [Row(r) for r in kept.rows("marketing_campaign")]
+campaign_rows = [kept.Row(r) for r in kept.rows("marketing_campaign")]
 if campaign_rows and not fetch(
     f"SELECT 1 FROM {kept.SCHEMA}.moved WHERE model = 'marketing.campaign' LIMIT 1"
 ):  # one transaction: all of it is there, or nothing
-    step_rows = [Row(r) for r in kept.rows("marketing_activity")]
+    step_rows = [kept.Row(r) for r in kept.rows("marketing_activity")]
     mailings = kept.alive("mailing.mailing", {r.get("mass_mailing_id") for r in step_rows})
     mailings_of = {}
     for r in step_rows:
         if r.get("mass_mailing_id") in mailings:
             mailings_of.setdefault(r["campaign_id"], []).append(r["mass_mailing_id"])
     campaigns, same = load_campaigns(campaign_rows, mailings_of)
-    leftover(campaign_rows, "last_sync_date model_id", "Campaign")
+    kept.leftover(campaign_rows, "last_sync_date model_id", "Campaign")
     step_rows = [r for r in step_rows if r["campaign_id"] in campaigns]
     steps = load_steps(step_rows, campaigns, mailings)
     link_mailings(step_rows, steps, mailings)
     computed = "campaign_id interval_standardized mass_mailing_id_mailing_type domain require_sync"
-    leftover([r for r in step_rows if steps[r["id"]]], computed, "Activity of a campaign")
+    kept.leftover([r for r in step_rows if steps[r["id"]]], computed, "Activity of a campaign")
     kept.chatter("marketing.campaign", CAMPAIGN, {old: c.id for old, c in campaigns.items()})
     kept.chatter("marketing.activity", STEP, {old: s.id for old, s in steps.items() if s})
     kept.carried("marketing_campaign", list(campaigns))

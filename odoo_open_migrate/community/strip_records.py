@@ -72,6 +72,21 @@ def edited_exports(records):
     return records.filtered(lambda line: line.export_id.id in theirs)
 
 
+def used_activity_types(types):
+    """The kinds of activity that a message or an activity is of: those say what was asked and
+    done (an approval, a signature), so they stay. Archived: nobody plans a new one with it."""
+    cr.execute(
+        "SELECT mail_activity_type_id FROM mail_message WHERE mail_activity_type_id = ANY(%(ids)s) "
+        "UNION SELECT activity_type_id FROM mail_activity WHERE activity_type_id = ANY(%(ids)s)",
+        {"ids": types.ids},
+    )
+    used = types.browse([i for (i,) in cr.fetchall()])
+    used.write({"active": False})
+    for one in used:
+        cr.execute("INSERT INTO oom_enterprise.activity_types VALUES (%s)", (one.id,))
+    return used
+
+
 def payment_methods_out(methods):
     """A way to pay only Enterprise had (a SEPA file) is no choice for a new payment any more.
     A payment made with it keeps its name: Odoo only takes a line in use off its journal.
@@ -107,6 +122,8 @@ for model, ids in cr.fetchall():
             records -= edited_dashboards(records)
         if model.startswith("ir.exports"):
             records -= edited_exports(records)
+        if model == "mail.activity.type":
+            records -= used_activity_types(records)
         if model == "account.payment.method":
             records -= payment_methods_out(records)
         if records:
