@@ -180,4 +180,4 @@ of_oven, _form = design(
 mixer = new("maintenance.request", name="Mixer squeaks", worksheet_template_id=of_oven.id)
 new(_form.model, x_request_id=mixer.id, x_oil=True)
 env.cr.commit()
-print("CUSTOMER part 9")
+print("CUSTOMER all ok")

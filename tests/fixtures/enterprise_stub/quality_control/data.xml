@@ -1,0 +1,6 @@
+<odoo>
+  <record id="test_type_passfail" model="quality.point.test_type"><field name="name">Pass - Fail</field>
+    <field name="technical_name">passfail</field></record>
+  <record id="test_type_measure" model="quality.point.test_type"><field name="name">Measure</field>
+    <field name="technical_name">measure</field></record>
+</odoo>

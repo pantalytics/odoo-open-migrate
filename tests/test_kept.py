@@ -93,12 +93,13 @@ def test_a_filled_in_column_without_a_place_is_named():
 
 
 CORE = re.compile(  # Community's own models, as far as the load scripts use them
-    r"(hr|ir|mail|mailing|product|project|purchase|rating|res|resource|sale|stock|uom|utm)\..*"
+    r"(hr|ir|mail|mailing|mrp|product|project|purchase|rating|res|resource|sale|stock|uom|utm)\..*"
     r"|account\.(account|bank\.statement\.line|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"
 )
-NOT_OURS = {"pan_changed", "pan_refused", "pan_saved"}  # values of a selection
-NOT_OURS |= {"pan_loan_sync_later", "pan_loan_undo", "pan_worksheet_import"}  # context
-NOT_OURS |= {"pan_appointment_import"}
+# Values of a selection, and what is only there beside another app.
+NOT_OURS = {"pan_changed", "pan_refused", "pan_saved", "pan_point_ids"}
+NOT_OURS |= {"pan_loan_sync_later", "pan_loan_undo"}  # keys of the context
+NOT_OURS |= {"pan_appointment_import", "pan_worksheet_import"}
 MODULES = {f"pan_{n}" for n in ("accounting", "documents", "field_service", "helpdesk", "sign")}
 MODULES |= {
     "pan_accounting_bank_sync",
@@ -116,10 +117,14 @@ MODULES |= {
     "pan_planning",
     "pan_planning_project",
     "pan_planning_sale",
+    "pan_plm",
+    "pan_quality",
     "pan_rental",
     "pan_rental_stock",
     "pan_timesheets",
     "pan_timesheets_sale",
+    "pan_shop_floor",
+    "pan_shop_floor_cost",
     "pan_website_rental",
 }
 

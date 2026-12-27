@@ -41,6 +41,10 @@ GIVEN_OPEN = {
     ),
 }
 
+# A setting an open app turns on for everybody when it is installed: it shows the work orders and
+# the work centers, which who used Shop Floor had, and gives no right on a record.
+TURNED_ON = {"pan_shop_floor": {("base.group_user", "mrp.group_mrp_routings")}}
+
 USERS = (
     "SELECT t.id, t.login, t.active, md5(coalesce(t.password, '')) AS password, "
     "md5(coalesce(to_jsonb(t) ->> 'totp_secret', '')) AS second_step, "
@@ -117,7 +121,11 @@ def _rights(cmp, hops: list[str], both: set[int]) -> tuple[list[str], list[str],
     was = {renamed(r["g"], hops) for r in cmp.q("ref", ALL_GROUPS)}
     now = {r["g"] for r in cmp.q("work", ALL_GROUPS)}
     given = {pair for hop in hops for pair in GIVEN.get(hop, {})}
-    given |= GIVEN_OPEN if cmp.enterprise else set()
+    if cmp.enterprise:
+        given |= GIVEN_OPEN
+        there = "SELECT name FROM ir_module_module WHERE state = 'installed'"
+        apps = {r.get("name") for r in cmp.q("work", there)}
+        given |= {pair for app in apps & TURNED_ON.keys() for pair in TURNED_ON[app]}
     groups_of: dict[int, set[str]] = {}
     for uid, g in had:
         groups_of.setdefault(uid, set()).add(g)

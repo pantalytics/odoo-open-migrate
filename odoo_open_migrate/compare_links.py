@@ -432,6 +432,8 @@ def attention(values) -> list[dict]:
     for f in values.lost_fields:
         if f["own"] or (f["model"], f["field"]) in known.CARRIED:
             continue
+        if values.opened and values.opened.theirs(f):
+            continue
         if f["field"] not in known.CARRIED_NAMES and not f["model"].startswith(known.PROGRAM):
             by_model.setdefault(f["model"], []).append(f)
     if by_model:

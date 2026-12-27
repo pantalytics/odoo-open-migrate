@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from odoo_open_migrate.compare_links import attention
 from odoo_open_migrate.compare_opened import Opened
 
 SAID = {
@@ -188,3 +189,22 @@ def test_a_file_of_a_worksheet_is_on_the_work_order_of_that_worksheet():
     assert not opened._about("x_sheet,1", "fsm.order,8")  # the order of another worksheet
     assert not opened._about("x_sheet,1", "project.task,7")
     assert opened.named["ir_attachment", "name"] == {5}  # and no other file has another name
+
+
+def test_a_field_only_enterprise_had_is_in_the_app_or_the_download_not_nowhere():
+    class Version(Cmp):
+        def q(self, db, sql):
+            if "ir.model.fields" not in sql:
+                return []
+            assert "bool_and(d.module IN ('helpdesk'))" in sql  # one of Community's has it too
+            return [{"model": "mrp.bom", "name": "version"}]
+
+    v = values()
+    v.opened = opened = Opened(Version(), v)
+    v.went, v.renamed, v.links_made, v.work = [], {}, {}, v.ref
+    field = {"label": "Version", "records": 3, "own": False}
+    v.lost_fields = [{"model": "mrp.bom", "field": f, **field} for f in ("version", "old")]
+    theirs, *_ = opened.attention()
+    assert theirs["detail"] == "Version (version of mrp.bom)." and "open app" in theirs["where"]
+    (gone,) = [i for i in attention(v) if "nowhere" in i["where"]]
+    assert "(old, on 3)" in gone["detail"] and "version" not in gone["detail"].split(":")[1]

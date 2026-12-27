@@ -297,37 +297,39 @@ class Kept:
         self.moved(old_model, new_model, ids)
         fields = self.env[new_model]._fields.items()
         binary = [name for name, field in fields if field.type in ("binary", "image")]
-        parked, moved = f"oom:{old_model}", 0
+        parked = f"oom:{old_model}"
         model_id = self.env["ir.model"]._get_id(new_model)
-        for old, new in ids.items():
+        there = "FROM unnest(%s::int[], %s::int[]) AS t(old, new)"
+        both = [list(ids), list(ids.values())]
+        self.cr.execute(
+            f"UPDATE mail_message m SET model = %s, res_id = t.new {there} "
+            "WHERE m.model = %s AND m.res_id = t.old",
+            [new_model, *both, parked],
+        )
+        moved = self.cr.rowcount
+        self.cr.execute(
+            f"DELETE FROM mail_followers f USING {there[5:]}, mail_followers g "
+            "WHERE f.res_model = %s AND f.res_id = t.old AND g.res_model = %s "
+            "AND g.res_id = t.new AND g.partner_id = f.partner_id",
+            [*both, parked, new_model],
+        )
+        self.cr.execute(
+            f"UPDATE mail_followers f SET res_model = %s, res_id = t.new {there} "
+            "WHERE f.res_model = %s AND f.res_id = t.old",
+            [new_model, *both, parked],
+        )
+        self.cr.execute(
+            f"UPDATE ir_attachment a SET res_model = %s, res_id = t.new {there} "
+            "WHERE a.res_model = %s AND a.res_id = t.old "
+            "AND (a.res_field IS NULL OR a.res_field = ANY(%s))",
+            [new_model, *both, parked, binary],
+        )
+        if "rating.rating" in self.env:
             self.cr.execute(
-                "UPDATE mail_message SET model = %s, res_id = %s WHERE model = %s AND res_id = %s",
-                (new_model, new, parked, old),
+                "UPDATE rating_rating r SET res_model = %s, res_model_id = %s, res_id = t.new "
+                f"{there} WHERE r.res_model = %s AND r.res_id = t.old",
+                [new_model, model_id, *both, parked],
             )
-            moved += self.cr.rowcount
-            self.cr.execute(
-                "DELETE FROM mail_followers f WHERE f.res_model = %s AND f.res_id = %s AND EXISTS "
-                "(SELECT 1 FROM mail_followers g WHERE g.res_model = %s AND g.res_id = %s "
-                "AND g.partner_id = f.partner_id)",
-                (parked, old, new_model, new),
-            )
-            self.cr.execute(
-                "UPDATE mail_followers SET res_model = %s, res_id = %s "
-                "WHERE res_model = %s AND res_id = %s",
-                (new_model, new, parked, old),
-            )
-            self.cr.execute(
-                "UPDATE ir_attachment SET res_model = %s, res_id = %s "
-                "WHERE res_model = %s AND res_id = %s "
-                "AND (res_field IS NULL OR res_field = ANY(%s))",
-                (new_model, new, parked, old, binary),
-            )
-            if "rating.rating" in self.env:
-                self.cr.execute(
-                    "UPDATE rating_rating SET res_model = %s, res_model_id = %s, res_id = %s "
-                    "WHERE res_model = %s AND res_id = %s",
-                    (new_model, model_id, new, parked, old),
-                )
         self._activities(old_model, new_model, model_id, ids)
         self.env.invalidate_all()
         return moved

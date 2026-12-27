@@ -38,6 +38,12 @@ kim, gone = one("res.partner", "Kim O'Baker"), one("res.partner", "Closed Shop")
 check("the odd name", bakery.name, "Bäckerei “Zum Ofen” & <Co> 🥖")
 branch = one("res.company", "South Branch")
 
+# ---- our modules that belong beside one of Community's, though no app of Enterprise asks for them
+beside = ("pan_rental_repair", "pan_rental_loyalty", "pan_rental_pos", "pan_quality_mrp",
+          "pan_shop_floor_quality", "pan_plm_quality")  # fmt: skip
+there = env["ir.module.module"].search([("name", "in", beside), ("state", "=", "installed")])
+check("beside", set(beside) - set(there.mapped("name")), set())
+
 # ---- helpdesk
 Ticket = env["helpdesk.ticket"]
 oven = one("helpdesk.ticket", 'Oven "Größe 9" stays cold <b>')

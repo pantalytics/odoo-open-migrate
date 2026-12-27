@@ -1,0 +1,16 @@
+<odoo>
+  <record id="group_quality_user" model="res.groups"><field name="name">Quality User</field>
+    <field name="implied_ids" eval="[(4, ref('stock.group_stock_user'))]"/></record>
+  <record id="group_quality_manager" model="res.groups"><field name="name">Quality Administrator</field>
+    <field name="implied_ids" eval="[(4, ref('quality.group_quality_user'))]"/></record>
+  <record id="test_type_instructions" model="quality.point.test_type"><field name="name">Instructions</field>
+    <field name="technical_name">instructions</field></record>
+  <record id="test_type_picture" model="quality.point.test_type"><field name="name">Take a Picture</field>
+    <field name="technical_name">picture</field></record>
+  <record id="stage_1" model="quality.alert.stage"><field name="name">New</field></record>
+  <record id="stage_3" model="quality.alert.stage"><field name="name">Solved</field>
+    <field name="sequence">3</field><field name="folded">1</field><field name="done">1</field></record>
+  <record id="alert_action" model="ir.actions.act_window"><field name="name">Quality Alerts</field>
+    <field name="res_model">quality.alert</field><field name="view_mode">list,form</field></record>
+  <menuitem id="alert_action_menu" name="Quality Alerts" action="alert_action"/>
+</odoo>

@@ -202,5 +202,51 @@
     "pan.fsm.worksheet.answer": "choice_id choice_ids number_filled photo question_id signature value_check value_date value_number value_text",
     "pan.fsm.worksheet.template": "active company_id name question_ids sequence",
     "pan.fsm.worksheet.question": "help name option_ids question_type required sequence"
+  },
+  "quality": {
+    "pan.quality.team": "active color company_id name sequence",
+    "pan.quality.alert.stage": "done fold name sequence team_ids",
+    "pan.quality.reason": "name sequence",
+    "pan.quality.tag": "color name",
+    "pan.quality.point": "active company_id failure_location_ids failure_message frequency frequency_count frequency_nth frequency_percentage frequency_unit measure_on must_pass name norm norm_unit note picking_type_ids product_category_ids product_ids reason sample_percentage sequence team_id test_type title tolerance_max tolerance_min user_id"
+  },
+  "quality_checks": {
+    "pan.quality.point": "frequency measure_on norm norm_unit test_type title tolerance_max tolerance_min",
+    "pan.quality.check": "_document _lines additional_note company_id control_date failure_location_id good_qty has_measure is_manual lot_name measure move_line_id must_pass name norm norm_unit picking_id point_id product_id state team_id test_type title tolerance_max tolerance_min user_id",
+    "pan.quality.alert": "check_id color company_id corrective_action date_assign date_close description is_closed lot_ids lot_name name partner_id picking_id preventive_action priority product_id reason_id stage_id tag_ids team_id title user_id",
+    "pan.quality.alert.stage": "done",
+    "stock.picking": "_pan_find_check _pan_keeps _pan_plan pan_check_ids"
+  },
+  "shop_floor": {
+    "mrp.workcenter": "pan_employee_ids",
+    "mrp.workorder": "pan_assigned_employee_ids",
+    "mrp.workcenter.productivity": "pan_employee_id",
+    "res.company": "pan_shop_floor_sign_in"
+  },
+  "shop_floor_cost": {
+    "mrp.workcenter": "pan_employee_cost",
+    "mrp.workorder": "pan_employee_costs_hour",
+    "mrp.workcenter.productivity": "_pan_rate pan_hourly_cost"
+  },
+  "plm": {
+    "pan.plm.type": "color name sequence",
+    "pan.plm.tag": "color name",
+    "pan.plm.stage": "allow_apply allow_own_approval description fold is_final name sequence type_ids",
+    "pan.plm.role": "is_required name sequence stage_id user_ids",
+    "mrp.bom": "pan_previous_bom_id pan_version",
+    "product.template": "pan_version"
+  },
+  "plm_changes": {
+    "pan.plm.change": "_approvers _enter_stage _stages active apply_on approval_ids base bom_id color company_id conflict_line_ids done_date effectivity effectivity_date fingerprint has_conflict line_ids name new_bom_id note number priority product_tmpl_id production_id stage_id state tag_ids type_id user_id version",
+    "pan.plm.approval": "answer change_id date fingerprint role_id role_sequence stage_id stage_sequence user_id",
+    "pan.plm.change.line": "action change_id field_name kind name new_value old_value sequence side",
+    "pan.plm.role": "sequence stage_id",
+    "pan.plm.snapshot": "_take",
+    "mrp.bom": "pan_change_id pan_version",
+    "mrp.bom.line": "pan_origin_ref",
+    "mrp.bom.byproduct": "pan_origin_ref",
+    "mrp.routing.workcenter": "pan_origin_ref",
+    "product.template": "pan_version",
+    "pan.plm.type": "stage_ids"
   }
 }

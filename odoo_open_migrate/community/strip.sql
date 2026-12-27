@@ -268,6 +268,23 @@ BEGIN
       JOIN ir_model_data d ON d.model = 'res.groups' AND d.res_id = r.gid
      WHERE d.module IN (SELECT name FROM oom_enterprise.off);
   INSERT INTO oom_enterprise.tables VALUES ('res_groups_users_rel', 'e_res_groups_users_rel', 'pairs', 'res.groups');
+  -- Since 19.0 only the groups somebody was given are here. A right of Community's that came with
+  -- one of Enterprise's (Inventory with Quality) is theirs by itself from now on.
+  IF oom_enterprise.is_table('res_groups_implied_rel') THEN
+    INSERT INTO res_groups_users_rel (uid, gid)
+      WITH RECURSIVE theirs AS (
+        SELECT res_id AS id FROM ir_model_data WHERE model = 'res.groups' GROUP BY res_id
+        HAVING bool_and(module IN (SELECT name FROM oom_enterprise.off))
+      ), had(uid, gid) AS (
+        SELECT uid, gid FROM res_groups_users_rel
+        UNION SELECT h.uid, i.hid FROM had h JOIN res_groups_implied_rel i ON i.gid = h.gid
+      ), has(uid, gid) AS (
+        SELECT uid, gid FROM res_groups_users_rel WHERE gid NOT IN (SELECT id FROM theirs)
+        UNION SELECT h.uid, i.hid FROM has h JOIN res_groups_implied_rel i ON i.gid = h.gid
+         WHERE i.hid NOT IN (SELECT id FROM theirs)
+      )
+      SELECT uid, gid FROM had WHERE gid NOT IN (SELECT id FROM theirs) EXCEPT SELECT uid, gid FROM has;
+  END IF;
   -- Up to 17.0 a value per company is a row here, not a column of its table.
   IF oom_enterprise.is_table('ir_property') THEN
     CREATE TABLE oom_enterprise.e_ir_property AS
