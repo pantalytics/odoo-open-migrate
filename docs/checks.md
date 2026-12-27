@@ -67,6 +67,11 @@ and check 13 compares it with that one; what points to it (a link, the model and
 or a file) has to point there too (`compare_opened.py`). A model of the same name nobody wrote
 that down for is not compared one by one, and the check says which.
 
+A draft entry of a loan or an automatic transfer that the open app planned again is gone, and others
+came (`kept.replaced`, `kept.made`). Check 1 expects that only when the backup says that each one
+that is gone was a draft, and with their items: one posted entry less, or one more than was said,
+still differs (`compare_expected.py`).
+
 Meant, and no difference: what a contract of the open app invoices now is not invoiced from its
 order (`_contracts`); the file of a document hangs on a field of the open app's record; an edited
 dashboard has its edits in the file (check 5); the mail of a campaign's activity is a draft for
