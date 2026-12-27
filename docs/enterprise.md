@@ -238,13 +238,12 @@ serial numbers) is named, and never replaced by a stricter one.
 
 - **The meeting is Community's** and is not touched: a booking is made beside it, with its customer,
   answers, places and how it stands. Nothing is mailed. An archived meeting has a cancelled booking.
-- **Links with a code** (`/book/<code>`) go on working. The page of all types has another address, and the
-  link to change or cancel one booking in a mail from before does not work: both are counted.
-- **Reminders** to a customer come from Open Appointments, as the type says, and only for a moment that is
-  still to come. Those to the staff are the calendar's own, as they were. A booking whose own
-  reminders differed from its type is counted.
-- **Rights:** the right on Appointments holds the one to change contacts here. Who had the first and not
-  the second does not get it, and is counted: a move gives nobody more than they had.
+- **Links with a code** (`/book/<code>`) go on working. So does the link to change or cancel one booking
+  in a mail from before (`/calendar/view/<token>`). The page of all types has another address: counted.
+- **Reminders** to a customer come from Open Appointments, as the type says or, where the meeting has
+  others, as the meeting says, and only for a moment that is still to come. Those to the staff are the
+  calendar's own, as they were.
+- **Rights:** who had User or Administrator has the same here. It gives no right on contacts.
 - **No place here:** a meeting without a length or of a type that is gone (it stays in the calendar), a
   link without a type or with a code that cannot be, the maximum number of bookings, the type's own
   mails (standard ones go out), an answer without a booking.

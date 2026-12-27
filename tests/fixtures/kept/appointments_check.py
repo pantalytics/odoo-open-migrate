@@ -72,8 +72,12 @@ assert not one(f"SELECT count(*) FROM mail_message WHERE id > {same[3]}")[0]
 
 users = env["res.users"].browse([9001, 9002, 9003])
 got = [[u.has_group(f"pan_appointments.group_{g}") for g in ("manager", "user")] for u in users]
-assert got == [[True, True], [False, False], [False, True]]
+assert got == [[True, True], [False, True], [False, True]]
 assert not users[1].has_group("base.group_partner_manager")
+
+by_event = {b.event_id.id: b for b in env["pan.appointment.booking"].search([])}
+assert not by_event[9001].own_reminders, "the same as the type"
+assert by_event[9004].own_reminders and by_event[9004].reminder_ids.ids == [9002]
 
 cr.execute("SELECT name, id FROM oom_enterprise.carried")
 carried = set(cr.fetchall())
@@ -87,8 +91,8 @@ for words in (
     "1 types were for a period without", "1 opening hours have no time",
     "1 opening hours were only for people", "1 links to book have a code",
     "1 links to book were to no type", "1 links to book were for people",
-    "1 questions had to be chosen", "2 bookings are still to come", "1 bookings to come had other",
-    "1 people had a right on Appointments", "1 appointment types were published", "1 types had a maximum number", "1 answers chose",
+    "1 questions had to be chosen",
+    "1 appointment types were published", "1 types had a maximum number", "1 answers chose",
     "1 answers belong to no booking",
 ):  # fmt: skip
     assert words in text, words

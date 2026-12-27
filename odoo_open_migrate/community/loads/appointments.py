@@ -45,7 +45,6 @@ KNOWN = {
     "appointment_invite": """short_code access_token resources_choice identical_config_id
         appointment_type_count""",
 }
-SYSTEM = "base.group_system"
 NOTES = """
 zone|{} types had no time zone that can be. They have that of the company.
 number|{} numbers on types cannot be here (no duration, starts closer than 5 minutes, no places,
@@ -65,8 +64,6 @@ code|{} links to book have a code that cannot be here. They stop working: share 
 empty|{} links to book were to no type in particular. They stop working: share the types again.
 nobody|{} links to book were for people or resources the type does not have (any more), or have the
  code of another link. They stop working: share the type again.
-rights|{} people had a right on Appointments and may not change contacts. The right on Appointments
- includes that here, so they did not get it: give it on the user who should have both.
 most|{} types had a maximum number of bookings (max_bookings). What it limits is not certain, so it
  is not here: look at Open Bookings per Customer and Places per Person on the type.
 page|{} appointment types were published. Their page has another address now: /appointments, and
@@ -336,20 +333,15 @@ def set_reminders():
 
 
 def give_rights():
-    had, refused = {}, env["res.users"]
+    had = {}
     for row in kept.rows("res_groups_users_rel", order="uid"):
         had.setdefault(row["group_name"], set()).add(row["uid"])
     for theirs, ours in RIGHTS.items():
         group = env.ref(ours)
         users = env["res.users"].browse(sorted(kept.alive("res.users", had.get(theirs, ()))))
         users = users.filtered(lambda u, g=group: not u.share and g not in u.all_group_ids)
-        # Ours holds another right, on contacts. A move gives nobody more than they had.
-        more = group.all_implied_ids - group - env.ref("pan_appointments.group_user")
-        may = users.filtered(lambda u, m=more: m <= u.all_group_ids or u.has_group(SYSTEM))
-        refused |= users - may
-        group.write({"user_ids": [(4, u.id) for u in may]})
+        group.write({"user_ids": [(4, u.id) for u in users]})
         env.flush_all()
-    count["rights"] = len(refused)
 
 
 cr.execute(f"SELECT 1 FROM {kept.SCHEMA}.moved WHERE model LIKE 'appointment.%%' LIMIT 1")

@@ -183,7 +183,7 @@
   "appointment_bookings": {
     "pan.appointment.answer": "name question_id",
     "pan.appointment.answer.input": "booking_id question_id value_answer_id value_text",
-    "pan.appointment.booking": "_is_importing answer_ids event_id guest_ids invite_id line_ids partner_id places start state stop token type_id user_id",
+    "pan.appointment.booking": "_is_importing answer_ids event_id guest_ids invite_id line_ids own_reminders partner_id places start state stop token type_id user_id",
     "pan.appointment.booking.line": "capacity_reserved capacity_used resource_id",
     "pan.appointment.type": "based_on"
   },

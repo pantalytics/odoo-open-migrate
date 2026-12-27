@@ -12,7 +12,8 @@ stays as it is, with its people, reminders, messages and link for a video call. 
     appointment_answer_input         what the customer answered
 
 Open Appointments makes them as an import: it checks, makes and sends nothing. A customer is
-reminded by the type from now on, of what is still to come only; the person by the meeting.
+reminded of what is still to come as the meeting says, when that is not what the type says; the
+person by the meeting.
 """
 
 from collections import Counter
@@ -37,11 +38,6 @@ customer|{} bookings do not say who the customer is. They have who the meeting i
 answer|{} answers belong to no booking or question that is here. They are in the export only.
 choice|{} answers chose something of another question. They have it as text.
 twice|{} bookings had the same resource more than once. It is there once, with all its places.
-link|{} bookings are still to come. The link to change or cancel one in a mail that was sent before
- has an address that does not work here. Copy the new one from the booking (Link for the Customer)
- for who asks.
-remind|{} bookings to come had other reminders than their type has now. Their customers are reminded
- as the type says: look at Reminders on the type.
 """
 env = env(
     context={
@@ -211,21 +207,6 @@ def load(rows):
         kept.carried("calendar_event", [event for event, *_rest in some])
         count["done"] += len(some)
         env.invalidate_all()
-    coming()
-
-
-def coming():
-    """What can still be changed, or is still to be told."""
-    cr.execute(
-        "SELECT b.id FROM pan_appointment_booking b WHERE b.start > now() AT TIME ZONE 'UTC' "
-        "AND b.state IN ('request', 'booked')"
-    )
-    bookings = env[BOOKING].browse([i for (i,) in cr.fetchall()])
-    count["link"] = len(bookings)
-    for booking in bookings:
-        own = booking.event_id.alarm_ids.filtered(lambda a: a.alarm_type != "notification")
-        theirs = booking.type_id.reminder_ids.filtered(lambda a: a.alarm_type != "notification")
-        count["remind"] += own != theirs
 
 
 cr.execute("SELECT 1 FROM pan_appointment_booking WHERE event_id IS NOT NULL LIMIT 1")

@@ -46,8 +46,9 @@ check("tasting", (tasting.active, tasting.resource_ids.mapped("name")), (False, 
 link = one("pan.appointment.invite", "oven-advice", "short_code")
 check("the link", (link.type_ids, link.token), (advice, "demo-invite"))
 check(
-    "rights", [who.has_group("pan_appointments.group_user") for who in (sky, rowan)], [True, False]
-)  # rowan may not change contacts, and ours holds that right
+    "rights", [who.has_group("pan_appointments.group_user") for who in (sky, rowan)], [True, True]
+)
+check("no right on contacts", rowan.has_group("base.group_partner_manager"), False)
 states = {
     "Kim about ovens": "booked", "Kim asks": "request", "Kim was there": "attended",
     "Kim stayed away": "no_show", "Kim called off": "cancelled", "Tasting with four": "attended",

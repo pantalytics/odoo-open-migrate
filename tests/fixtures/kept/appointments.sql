@@ -7,7 +7,7 @@ SELECT 9000 + i, 'person' || i, 9000 + i, 1, true, false, 'email' FROM generate_
 INSERT INTO res_company_users_rel (cid, user_id) SELECT 1, 9000 + i FROM generate_series(1, 3) i;
 INSERT INTO res_groups_users_rel (gid, uid)
 SELECT d.res_id, 9000 + i FROM ir_model_data d, generate_series(1, 3) i WHERE d.module = 'base' AND d.name = 'group_user';
--- The second may not change contacts, and the right on Appointments holds that here.
+-- The second may not change contacts, and does not get to with the right on Appointments.
 INSERT INTO res_groups_users_rel (gid, uid)
 SELECT d.res_id, i FROM ir_model_data d, (VALUES (9001), (9003)) v(i) WHERE d.module = 'base' AND d.name = 'group_partner_manager';
 CREATE TABLE oom_enterprise.e_res_groups_users_rel (uid int, gid int, group_name text);
