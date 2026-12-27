@@ -55,7 +55,7 @@ CONNECTION = [
     "write_uid",
 ]
 BANK = ("account_online_link", "account_online_account")
-TEXT = ("text", "character varying")
+TEXT = ("text", "varchar")
 
 
 class Opened:

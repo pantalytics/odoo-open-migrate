@@ -29,13 +29,11 @@ CREATE SCHEMA work; SET search_path = work;
 CREATE TABLE mail_message AS SELECT * FROM ref.mail_message;
 UPDATE mail_message SET body = 'No ***, no ***' WHERE id = 1;
 """
-COLUMNS = {
-    "account_online_link": {
-        "id": "integer", "name": "text", "client_id": "character varying",
-        "access_token": "character varying",
-    },
-    "mail_message": {"id": "integer", "body": "text", "subject": "text"},
-}  # fmt: skip
+# The types by the names the comparer reads (compare_types.py).
+TYPES = """SELECT c.relname AS t, a.attname AS c, y.typname AS y FROM pg_class c
+JOIN pg_namespace s ON s.oid = c.relnamespace AND s.nspname = 'ref'
+JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 JOIN pg_type y ON y.oid = a.atttypid
+WHERE c.relkind = 'r'"""
 
 
 def look(sql, damage=""):
@@ -48,7 +46,10 @@ def look(sql, damage=""):
         assert said.returncode == 0, said.stderr
         return json.loads(said.stdout)
 
-    return keys_taken_out(SimpleNamespace(q=q, both=lambda *_names: True), COLUMNS)
+    columns = {}
+    for r in q("ref", TYPES):
+        columns.setdefault(r["t"], {})[r["c"]] = r["y"]
+    return keys_taken_out(SimpleNamespace(q=q, both=lambda *_names: True), columns)
 
 
 def test_a_message_with_its_keys_taken_out_is_named(sql):

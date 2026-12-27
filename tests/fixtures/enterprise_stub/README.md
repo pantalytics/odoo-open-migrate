@@ -8,3 +8,11 @@ what the tool looks at; the files themselves are AGPL-3 like the rest of this re
 same shell with every app that has a load script, linked to each other
 (`scripts/try_enterprise.py <version> --all --open-apps`); `check_all.py` says what has to be in
 the open apps afterwards (tests/integration/test_docker_enterprise_all.py runs both).
+
+`customer_all7.py` (from 18.0) makes loans, deferrals, automatic transfers, fiscal categories and a
+bank connection, and works out in plain Python what every account has to be at each month end of the
+coming year: from the plan, not from an app. `check_books.py` lets that year pass on the result, with
+the scheduled actions of Odoo and Open Accounting, and compares. It also looks for the stand-in keys
+to the bank (`KEY-`), which may be nowhere.
+
+The names come from 19.0, and up to 18.0 those of `account_disallowed_expenses` are not verified.
