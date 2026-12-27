@@ -421,6 +421,8 @@ def test_rows_that_stood_on_enterprise_went_with_it(tmp_path):
     for model in ("mail.alias", "base.automation", "ir.actions.server.history"):
         assert went_along(c, model, {7, 9}) == {7}
     assert went_along(c, "res.partner", {7, 9}) == set()
+    # So did the model of a worksheet's design, with who may see it.
+    assert went_along(c, "ir.model.access", {7, 9}) == {7}
     assert came_along(c, "mail.alias", {7, 9}) == {7}
     assert went_along(Compare(c.runner, tmp_path), "mail.alias", {7, 9}) == set()
 

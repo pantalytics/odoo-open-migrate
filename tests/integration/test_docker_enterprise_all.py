@@ -30,6 +30,7 @@ SERIES = os.environ.get("OOM_STUB_SERIES", "19.0")
 LOOKS = {
     "check_all.py": "CHECK",
     "check_shop.py": "SHOP",
+    "check_services.py": "SERVICES",
     "check_books.py": "BOOKS",  # the last: it lets a year pass
 }
 CORE = "/usr/lib/python3/dist-packages/odoo/addons"

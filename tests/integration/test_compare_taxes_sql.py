@@ -68,7 +68,7 @@ FIELDS = {
 }  # fmt: skip
 
 
-def look(sql, change="", opened=("pan_l10n_nl_books",)):
+def look(sql, change="", opened=("pan_l10n_nl_books",), fields=FIELDS):
     done = sql(BEFORE + COPY + change)
     assert done.returncode == 0, done.stderr
 
@@ -79,9 +79,9 @@ def look(sql, change="", opened=("pan_l10n_nl_books",)):
 
     everything = SimpleNamespace(
         q=q, opened=lambda: set(opened), both=lambda *names: True,
-        tables=lambda db: {"account_tax_alternatives"},
+        tables=lambda db: {"account_tax_alternatives", "account_fiscal_position_tax"},
     )  # fmt: skip
-    return Taxes(everything, FIELDS)
+    return Taxes(everything, fields, FIELDS)
 
 
 def test_each_corrected_tax_is_named_with_its_boxes(sql):
@@ -115,3 +115,31 @@ def test_a_box_that_18_0_had_twice_is_the_same_box(sql):
 def test_without_dutch_bookkeeping_no_tax_may_differ(sql, opened):
     taxes = look(sql, CORRECTED, opened)
     assert taxes.ids == set() and taxes.attention() == []
+
+
+NEW = """
+INSERT INTO work.account_tax VALUES (9, 1, '{"en_US": "0% EX S"}');
+INSERT INTO work.ir_model_data VALUES ('account', '1_btw_X9', 'account.tax', 9);
+INSERT INTO work.account_tax_alternatives VALUES (9, 1);
+"""
+
+
+def test_a_tax_that_came_is_named_with_what_it_replaces(sql):
+    (came,) = look(sql, NEW).attention()
+    assert came["what"] == "1 tax was added" and came["first"]
+    assert came["list"] == ["0% EX S: no box, for 21% ST O"]
+
+
+OLD = """
+CREATE TABLE ref.account_fiscal_position_tax (tax_dest_id int, tax_src_id int);
+INSERT INTO ref.account_fiscal_position_tax VALUES (2, {}), (NULL, 3);
+"""
+
+
+def test_from_18_0_what_a_tax_replaced_was_on_the_fiscal_position(sql):
+    (item,) = look(sql, OLD.format(3), fields={}).attention()
+    assert item["list"] == ["0% EX: for Ours, now for 21% ST O"]
+
+
+def test_from_18_0_the_same_tax_replaced_is_no_change(sql):
+    assert look(sql, OLD.format(1), fields={}).attention() == []

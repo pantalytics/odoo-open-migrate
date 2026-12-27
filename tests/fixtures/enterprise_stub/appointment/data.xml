@@ -1,0 +1,5 @@
+<odoo>
+  <record id="group_appointment_user" model="res.groups"><field name="name">Appointment User</field></record>
+  <record id="group_appointment_manager" model="res.groups"><field name="name">Appointment Administrator</field>
+    <field name="implied_ids" eval="[(4, ref('group_appointment_user'))]"/></record>
+</odoo>

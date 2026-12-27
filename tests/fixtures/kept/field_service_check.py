@@ -91,8 +91,6 @@ def jobs():
     assert noise.stage_id.name == "In progress"
 
     # what was done
-    assert "<li>Pressure (bar): 1.5</li>" in service.resolution, service.resolution
-    assert "Valve &lt;new&gt;" in service.resolution and "Leak" not in service.resolution
     assert service.signed_by == "Pat Porter" and service.signature
     assert service.signed_on == datetime(2024, 4, 1, 10, 45)
     line = env["account.analytic.line"].browse(9501)

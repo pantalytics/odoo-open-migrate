@@ -57,6 +57,7 @@ CONNECTION = [
 ]
 BANK = ("account_online_link", "account_online_account")
 TEXT = ("text", "varchar")
+SHEET = "pan.fsm.worksheet"
 
 
 class Opened:
@@ -85,8 +86,9 @@ class Opened:
         self._campaigns()
         self._approvals()
         self._activity_types()
-        self.taxes = Taxes(cmp, values.ref.fields)
+        self.taxes = Taxes(cmp, values.ref.fields, values.work.fields)
         self.named["account_tax", "invoice_legal_notes"] = self.taxes.ids
+        self._worksheets()
         self.named |= rentals(cmp, values.ref.columns)
         self.named |= keys_taken_out(cmp, values.ref.columns)
 
@@ -158,6 +160,8 @@ class Opened:
         if model not in self.models:
             return False
         now = self.now(model, int(record)) if record.isdigit() else None
+        if now and now[0] == SHEET and new == f"fsm.order,{self.orders.get(now[1])}":
+            return True
         if not now and self._taken_in(new.rpartition(",")[0]):
             return True
         return new == ("{},{}".format(*now) if now else f"{PARKED}{model},{record}")
@@ -251,6 +255,21 @@ class Opened:
                 f"AND d.module IN ({_in(self.cmp.enterprise)})"
             )
             self.named["mail_activity_type", "active"] = self._ids("ref", sql)
+
+    def _worksheets(self) -> None:
+        """A file on a filled in worksheet is one of the work order that worksheet is on. The file
+        of a question was called after its field, and is called after the question."""
+        self.orders: dict[int, int] = {}
+        old = [m for m, runs in self.became.items() if any(run[1] == SHEET for run in runs)]
+        if not old or "pan_fsm_worksheet" not in self.cmp.tables("work"):
+            return
+        rows = self.cmp.q("work", "SELECT id, order_id FROM pan_fsm_worksheet")
+        self.orders = {r["id"]: r["order_id"] for r in rows}
+        sql = (
+            f"SELECT t.id FROM ir_attachment t WHERE t.res_model IN ({_in(old)}) "
+            "AND t.res_field IS NOT NULL"
+        )
+        self.named["ir_attachment", "name"] = self._ids("ref", sql)
 
     def _payments(self) -> None:
         lines = "account_payment_method_line"

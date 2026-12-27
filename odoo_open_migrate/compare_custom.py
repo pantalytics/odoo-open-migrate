@@ -11,6 +11,7 @@ filters and automations that are gone, and an automation that no longer watches 
 waited for. Odoo's own views that a person had edited are editedviews.py's.
 """
 
+from .compare_enterprise import worksheets
 from .compare_sql import check, few
 
 TECHNICAL = "Settings, Technical (with developer mode on), "
@@ -182,6 +183,8 @@ def _gone(cmp) -> list[dict]:
         left = {r["id"] for r in cmp.q("work", f"SELECT id FROM {table}")}
         if model == "ir.ui.view":  # what stood on Enterprise's screens is named with those
             left |= cmp.views_named()
+        if model == "ir.actions.act_window":  # the list of a worksheet goes with its design
+            left |= _of_worksheets(cmp)
         went = [r for r in rows if r["id"] not in left][:MOST]
         on = _on_enterprise(cmp, table) if went and table in ON_MODEL else {}
         for r in went:
@@ -209,6 +212,18 @@ def _on_enterprise(cmp, table: str) -> dict[int, str]:
     sql = f"SELECT t.id, m.model FROM {table} t JOIN ir_model m ON m.id::text = {of}"
     gone = cmp.one_side("ref")
     return {r["id"]: r["model"] for r in cmp.q("ref", sql) if r["model"] in gone}
+
+
+def _of_worksheets(cmp) -> set[int]:
+    """The windows Enterprise made for the designs of its worksheets."""
+    if not (designs := worksheets(cmp)):
+        return set()
+    names = ", ".join(f"'{m}'" for m in sorted(designs))
+    sql = (
+        "SELECT a.id FROM ir_act_window a JOIN worksheet_template t ON t.action_id = a.id "
+        f"WHERE a.res_model IN ({names})"
+    )
+    return {r["id"] for r in cmp.q("ref", sql)}
 
 
 def _watched(cmp) -> list[dict]:

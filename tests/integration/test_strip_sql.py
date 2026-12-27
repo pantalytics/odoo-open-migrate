@@ -251,3 +251,60 @@ def test_a_field_a_person_made_is_kept_whole_with_its_choices_in_order(psql):
     own = "SELECT name, own ->> 'ttype', own #>> '{selection,0,0}', own #>> '{selection,1,1,en_US}'"
     sql = f"{own} FROM oom_enterprise.fields WHERE own IS NOT NULL"
     assert psql(sql) == ["x_kind|selection|a|Power"]
+
+
+WORKSHEETS = """
+ALTER TABLE ir_ui_view ADD active bool DEFAULT true, ADD priority int DEFAULT 16;
+ALTER TABLE ir_model_fields ADD help jsonb, ADD required bool;
+INSERT INTO ir_module_module VALUES (3, 'worksheet', 'installed');
+INSERT INTO ir_model VALUES (3, 'worksheet.template', false, 'base'),
+  (4, 'x_sheet_1', false, 'manual'), (5, 'x_sheet_1_line', false, 'manual'),
+  (6, 'x_boiler', false, 'manual'), (7, 'x_own', false, 'manual');
+INSERT INTO ir_model_data VALUES (3, 'worksheet', 'model_worksheet_template', 'ir.model', 3),
+  (4, 'studio_customization', 'sheet', 'ir.model', 4);
+CREATE TABLE worksheet_template (id int, name text, model_id int, report_view_id int);
+CREATE TABLE x_sheet_1 (id int, x_task int, x_ok bool, x_kind text);
+CREATE TABLE x_sheet_1_line (id int, x_sheet int, x_name text);
+CREATE TABLE x_boiler (id int, x_name text, x_sheet int);
+CREATE TABLE x_own (id int, x_name text);
+INSERT INTO worksheet_template VALUES (1, 'Boiler', 4, 41);
+INSERT INTO x_sheet_1 VALUES (1, 7, true, 'b');
+INSERT INTO x_boiler VALUES (1, 'mine', 1);
+INSERT INTO ir_model_fields (id, model, name, ttype, relation, relation_field, store, state,
+  field_description, required) VALUES
+  (200, 'x_sheet_1', 'x_ok', 'boolean', NULL, NULL, true, 'manual', '{"en_US": "Fine?"}', true),
+  (201, 'x_sheet_1', 'x_kind', 'selection', NULL, NULL, true, 'manual', '{"en_US": "Kind"}', false),
+  (202, 'x_sheet_1', 'x_lines', 'one2many', 'x_sheet_1_line', 'x_sheet', true, 'manual', '{}',
+    false),
+  (203, 'x_sheet_1_line', 'x_sheet', 'many2one', 'x_sheet_1', NULL, true, 'manual', '{}', false),
+  (204, 'x_sheet_1', 'x_boilers', 'one2many', 'x_boiler', 'x_sheet', true, 'manual', '{}', false),
+  (205, 'x_boiler', 'x_sheet', 'many2one', 'x_sheet_1', NULL, true, 'manual', '{}', false);
+INSERT INTO ir_model_fields_selection VALUES (1, 201, 'b', 1, '{"en_US": "Second"}'),
+  (2, 201, 'a', 0, '{"en_US": "First"}');
+INSERT INTO ir_act_window VALUES (1, 'x_boiler', 'form'), (2, 'x_sheet_1', 'form');
+INSERT INTO ir_ui_view (id, name, model, type, arch_db) VALUES
+  (40, 'form', 'x_sheet_1', 'form', '{"en_US": "<form/>"}');
+INSERT INTO ir_ui_view (id, name, type, arch_db) VALUES (41, 'report', 'qweb', '{"en_US": "<t/>"}');
+INSERT INTO ir_attachment VALUES (6, 'x_sheet_1', 1);
+"""
+
+
+def test_a_worksheet_goes_with_its_design_and_the_customers_own_models_stay(psql):
+    psql(BOOKS + WORKSHEETS + strip_sql(["worksheet"]))
+    left = "SELECT model FROM ir_model WHERE model LIKE 'x%' ORDER BY 1"
+    assert psql(left) == ["x_boiler", "x_own"]  # opened on their own: not a part of a worksheet
+    kept = "SELECT name, kind FROM oom_enterprise.tables WHERE name LIKE 'x%' ORDER BY 1"
+    assert psql(kept) == ["x_boiler|columns", "x_sheet_1|table", "x_sheet_1_line|table"]
+    assert psql("SELECT x_name FROM x_boiler") == ["mine"]
+    assert psql("SELECT res_model FROM ir_attachment WHERE id = 6") == ["oom:x_sheet_1"]
+    asked = "SELECT name, required, options::text FROM oom_enterprise.asked WHERE id IN (200, 201)"
+    ok, kind = " ".join(psql(asked + " ORDER BY id")).split("x_kind")
+    assert ok.strip() == "x_ok|t|" and kind.index("First") < kind.index("Second")
+    assert psql("SELECT id FROM oom_enterprise.shown") == ["40"]
+    assert psql("SELECT id FROM ir_ui_view") == []
+
+
+def test_without_worksheets_nothing_is_asked(psql):
+    psql(BOOKS + WORKSHEETS + strip_sql(["helpdesk"]))
+    assert psql("SELECT count(*) FROM oom_enterprise.asked") == ["0"]
+    assert psql("SELECT count(*) FROM ir_model WHERE model LIKE 'x%'") == ["4"]

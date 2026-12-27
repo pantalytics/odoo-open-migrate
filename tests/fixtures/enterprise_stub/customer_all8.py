@@ -266,4 +266,4 @@ new("mrp.eco.bom.change", eco_id=stronger.id, new_product_qty=4, **more_oak, **u
 oiled.message_post(body="Asked the paint shop")
 file("drawing.pdf", pdf("Desk"), oiled)
 env.cr.commit()
-print("CUSTOMER all ok")
+print("CUSTOMER part 8")

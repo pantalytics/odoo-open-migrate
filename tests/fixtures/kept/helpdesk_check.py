@@ -138,8 +138,9 @@ assert sorted(oven.x_people.ids) == [9010, 9011] and not invoice.x_people
 assert env["res.partner"].browse(9010).x_ticket_id == invoice
 assert oven.x_contact_ids.ids == [9011]
 assert "x_total" not in Ticket._fields, "worked out by a formula: in the export, and named"
-env.cr.execute("SELECT name FROM oom_enterprise.fields WHERE state = 'manual'")
-assert env.cr.fetchall() == [("x_total",)]
+env.cr.execute("SELECT name FROM oom_enterprise.fields WHERE state = 'manual' ORDER BY 1")
+assert env.cr.fetchall() == [("x_ok",), ("x_total",)]
+assert "x_ok" not in Ticket._fields, "the question of a worksheet"
 machine = [n for n in said if "x_machine_id" in n]
 assert len(machine) == 1 and "with its value on 1 record." in machine[0], machine
 assert any("Floor (x_studio_floor) was required" in n for n in said), said

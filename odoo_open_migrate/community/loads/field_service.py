@@ -17,7 +17,7 @@ changed: the past stays on it, and the next visit is a work order.
                                    They get the access right Technician
     Field Service's own rights     Administrator is Manager here, User is User
     signature, name and date       the order's signature, signed by and signed on
-    worksheet                      the filled in fields as a list under Resolution
+    worksheet                      worksheets.py, after this one
     timesheet lines of the task    also linked to the order (`pan_fsm_order_id`)
 
 Install OCA `fieldservice_project` too: the order then has a link to its project and task, and
@@ -28,19 +28,18 @@ An archived task that was never finished is Cancelled: nobody saw it as work any
 Not carried: hours are not put in Time worked, because Create invoice bills that field and the
 sales order of the task may have billed them already; the report says so. Messages and files are
 not copied, they are on the task. Products that make a task when sold still make a task.
-Worksheet designs, routes and the timer that runs at the time of the backup have no place here;
-the report counts those timers.
+Routes have no place here. The timer that runs at the time of the backup goes to Open Timesheets
+(timesheets.py); without it the report counts those timers.
 
 Where the names come from: the planned dates are in every Enterprise database with Project. The
-names of industry_fsm's own fields (is_fsm, fsm_done, worksheet_*) and the worksheet models
-(`x_project_task_worksheet_template_<n>`) were not checked against a live database: each is read
-only when it is there, and a backup without `is_fsm` gets a note, not a guess.
+names of industry_fsm's own fields (is_fsm, fsm_done, worksheet_*) were not checked against a live
+database: each is read only when it is there, and a backup without `is_fsm` gets a note, not a
+guess.
 """
 
 from collections import Counter
 
 from odoo import fields
-from odoo.tools import html_escape
 from psycopg2.extras import execute_values
 
 RIGHTS = {  # Enterprise's group: OCA's. The strongest first, it holds the other.
@@ -197,52 +196,6 @@ def make_tags(tasks):
     return out
 
 
-def worksheets(tasks, extra):
-    """{task: html of what was filled in}. Each worksheet template is a custom model."""
-    out = {}
-    used = {row.get("worksheet_template_id") for row in extra.values()} - {None}
-    if not used:
-        return out
-    ids = [t["id"] for t in tasks]
-    models = env["ir.model"].search([("model", "=like", "x_project_task_worksheet_template%")])
-    for model in models:
-        if model.model not in env:
-            continue
-        Sheet = env[model.model]
-        given = [f for n, f in Sheet._fields.items() if n.startswith("x_") and f.store]
-        to_task = [
-            f.name for f in given if f.type == "many2one" and f.comodel_name == "project.task"
-        ]
-        if not to_task:
-            continue
-        skip = {"binary", "one2many", "many2one_reference", "json", "properties"}
-        shown = [f for f in given if f.name not in {*to_task, "x_name"} and f.type not in skip]
-        for sheet in Sheet.search([(to_task[0], "in", ids)]):
-            items = [(f.string, field_text(sheet, f)) for f in shown]
-            items = "".join(f"<li>{html_escape(k)}: {v}</li>" for k, v in items if v)
-            task = sheet[to_task[0]].id
-            out[task] = out.get(task, "") + (f"<ul>{items}</ul>" if items else "")
-    kept.note(f"Worksheets: {len(out)} of the filled in ones are now a list under Resolution on "
-              "the work order. Pictures stay on the worksheet, and there are no templates for "
-              "new ones here.")  # fmt: skip
-    return out
-
-
-def field_text(record, field):
-    value = record[field.name]
-    if not value:
-        return ""
-    if field.type == "html":
-        return value
-    if field.type == "boolean":
-        return "Yes"
-    if field.relational:
-        return html_escape(", ".join(value.mapped("display_name")))
-    if field.type == "selection":
-        value = dict(field._description_selection(env)).get(value, value)
-    return html_escape(str(value))
-
-
 def signatures(tasks, extra):
     """{task: image}: a file on the task that no field of Community's shows any more."""
     ids = [t["id"] for t in tasks if extra.get(t["id"], {}).get("worksheet_signed_by")]
@@ -285,7 +238,7 @@ def planned_from(tasks, extra):
 
 def make_orders(tasks, extra, teams):
     locations, workers, tags = make_locations(tasks), make_workers(tasks), make_tags(tasks)
-    sheets, signed = worksheets(tasks, extra), signatures(tasks, extra)
+    signed = signatures(tasks, extra)
     link = {"project_id", "project_task_id"} <= set(Order._fields)
     if not link:
         kept.note("Install OCA fieldservice_project to go from a work order to its task.")
@@ -309,7 +262,7 @@ def make_orders(tasks, extra, teams):
             "person_id": people[0] if people else False, "person_ids": [(6, 0, people)],
             "tag_ids": [(6, 0, tags.get(task["id"], []))],
             "priority": task["priority"] if task.get("priority") in ("1", "2", "3") else "0",
-            "stage_id": stage_of(task, more, people), "resolution": sheets.get(task["id"], False),
+            "stage_id": stage_of(task, more, people),
             "request_early": task["create_date"], "scheduled_date_start": start or False,
             "request_late": fields.Datetime.to_datetime(task.get("date_deadline") or end) or False,
         }  # fmt: skip
@@ -380,7 +333,7 @@ def running_timers(orders):
     """The clock that ran while the backup was made: its time is on no timesheet yet."""
     timers = [r for r in kept.rows("timer_timer") if r.get("timer_start")]
     n = sum(r.get("res_model") == "project.task" and r.get("res_id") in orders for r in timers)
-    if n:
+    if n and "pan.timesheet.timer" not in env:  # timesheets.py lets them run
         kept.note(f"{n} timers were running on a job. That time is not carried: ask "
                   "the technicians for it.")  # fmt: skip
 

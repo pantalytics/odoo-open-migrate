@@ -88,19 +88,4 @@ INSERT INTO ir_config_parameter (key, value) VALUES ('ir_attachment.location', '
 INSERT INTO ir_attachment (id, name, res_model, res_id, res_field, type, db_datas, mimetype, company_id)
 VALUES (9900101, 'worksheet_signature', 'project.task', 9402, 'worksheet_signature', 'binary', decode(
  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPUiDrBgA0wYRUdtBIABbMBWhzDM6AAAAAASUVORK5CYII=', 'base64'), 'image/png', 1);
-
--- A worksheet: a custom model with a link to the task.
-INSERT INTO ir_model (id, model, name, state, "order") VALUES
- (90001, 'x_project_task_worksheet_template_2', '{"en_US": "Service sheet"}', 'manual', 'id');
-INSERT INTO ir_model_fields (model_id, model, name, field_description, ttype, relation, state, store, on_delete, copied) VALUES
- (90001, 'x_project_task_worksheet_template_2', 'x_name', '{"en_US": "Name"}', 'char', NULL, 'manual', true, NULL, true),
- (90001, 'x_project_task_worksheet_template_2', 'x_project_task_id', '{"en_US": "Task"}', 'many2one', 'project.task', 'manual', true, 'cascade', true),
- (90001, 'x_project_task_worksheet_template_2', 'x_studio_pressure', '{"en_US": "Pressure (bar)"}', 'float', NULL, 'manual', true, NULL, true),
- (90001, 'x_project_task_worksheet_template_2', 'x_studio_leak', '{"en_US": "Leak found"}', 'boolean', NULL, 'manual', true, NULL, true),
- (90001, 'x_project_task_worksheet_template_2', 'x_studio_remark', '{"en_US": "Remark"}', 'char', NULL, 'manual', true, NULL, true);
-CREATE TABLE x_project_task_worksheet_template_2 (id serial PRIMARY KEY, x_name text, x_project_task_id int,
-  x_studio_pressure float, x_studio_leak bool, x_studio_remark text,
-  create_uid int, create_date timestamp, write_uid int, write_date timestamp);
-INSERT INTO x_project_task_worksheet_template_2 (x_name, x_project_task_id, x_studio_pressure, x_studio_leak, x_studio_remark)
-VALUES ('Sheet', 9402, 1.5, false, 'Valve <new>');
 END $fixture$;

@@ -200,6 +200,7 @@ SELECT oom_enterprise.keep('x_ticket_partner_rel', 'pairs');
 CREATE TABLE oom_enterprise.e_res_partner (id int, x_ticket_id int);
 INSERT INTO oom_enterprise.e_res_partner VALUES (9010, 102), (9011, 101);
 SELECT oom_enterprise.keep('res_partner', 'columns');
+INSERT INTO oom_enterprise.asked (id, model, name) VALUES (1, 'x_sheet', 'x_ok');
 INSERT INTO oom_enterprise.fields SELECT m, n, t, r, l, 'manual', link, a, b,
   '{"index": false, "copied": true, "readonly": false}'::jsonb || jsonb_build_object('field_description', l) || own FROM (VALUES
   ('helpdesk.ticket', 'x_studio_floor', 'char', NULL, 'Floor', NULL, NULL, NULL, '{"required": true}'::jsonb),
@@ -215,5 +216,6 @@ INSERT INTO oom_enterprise.fields SELECT m, n, t, r, l, 'manual', link, a, b,
    '{"selection": [["helpdesk.ticket", {"en_US": "Ticket"}]]}'),
   ('helpdesk.ticket', 'x_people', 'many2many', 'res.partner', 'People', 'x_ticket_partner_rel', 'ticket_id', 'partner_id', '{}'),
   ('helpdesk.ticket', 'x_contact_ids', 'one2many', 'res.partner', 'Contacts', NULL, NULL, NULL, '{"relation_field": "x_ticket_id"}'),
+  ('x_sheet', 'x_ok', 'boolean', NULL, 'Fine?', NULL, NULL, NULL, '{}'),
   ('res.partner', 'x_ticket_id', 'many2one', 'helpdesk.ticket', 'Last Ticket', NULL, NULL, NULL, '{}')
 ) v(m, n, t, r, l, link, a, b, own);

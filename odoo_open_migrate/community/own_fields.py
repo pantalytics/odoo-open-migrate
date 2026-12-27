@@ -27,7 +27,9 @@ LAST = {"monetary": 1, "one2many": 2}  # these need another field to be there
 
 cr.execute(
     "SELECT model, name, ttype, relation, label, link, link_from, link_to, own "
-    "FROM oom_enterprise.fields WHERE state = 'manual' AND own IS NOT NULL ORDER BY model, name"
+    "FROM oom_enterprise.fields WHERE state = 'manual' AND own IS NOT NULL "
+    # the questions of a worksheet: loads/worksheets.py
+    "AND model NOT IN (SELECT model FROM oom_enterprise.asked) ORDER BY model, name"
 )
 todo = [dict(zip([c.name for c in cr.description], row, strict=True)) for row in cr.fetchall()]
 cr.execute("SELECT model, new_model, count(*) FROM oom_enterprise.moved GROUP BY 1, 2 ORDER BY 3")

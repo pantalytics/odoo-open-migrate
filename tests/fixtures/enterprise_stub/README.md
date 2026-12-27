@@ -17,4 +17,8 @@ the scheduled actions of Odoo and Open Accounting, and compares. It also looks f
 to the bank (`KEY-`), which may be nowhere. It runs last. Only the last `customer_all*.py` prints
 `CUSTOMER all ok`.
 
+`customer_all9.py` makes appointments with bookings, approved and invoiced hours, and worksheets whose
+design is a model made in the shell, as Studio would. `check_services.py` looks at them and then moves
+a booking, stops the timer, invoices the rest and fills in a worksheet.
+
 The names come from 19.0, and up to 18.0 those of `account_disallowed_expenses` are not verified.

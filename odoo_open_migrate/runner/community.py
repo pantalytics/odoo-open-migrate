@@ -118,7 +118,7 @@ class CommunitySteps:
         folder = job_dir / "open" / "addons"
         self.start(job_dir)
         plan = self._wanted(job_dir, plan_mod.Plan(install, repos, loads))
-        left_out = {*install} - {*plan.install}
+        left_out = plan_mod.nothing_for(plan)
         install, repos, loads = plan.install, plan.repos, plan.loads
         pinned = code_mod.pins()["repos"]
         found = {}

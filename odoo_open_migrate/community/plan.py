@@ -41,6 +41,11 @@ LOADS = {
     "plm_changes": "pan_plm",
     "documents": "pan_documents",
     "dashboards": "pan_dashboards",
+    "appointments": "pan_appointments",
+    "appointment_bookings": "pan_appointments",
+    "timesheets": "pan_timesheets",
+    "timesheets_sale": "pan_timesheets_sale",
+    "worksheets": "pan_field_service_worksheet",
     "marketing": "pan_marketing_automation",
     "marketing_people": "pan_marketing_automation",
 }
@@ -113,9 +118,43 @@ WITH = {
     "pan_accounting_bank_sync": [
         ("account_journal", "account_online_account_id IS NOT NULL", ("account_online_account_id",))
     ],
+    # A type that only the installation made was never used, and nobody booked it.
+    "pan_appointments": [
+        ("appointment_type", "write_uid > 1 OR create_uid > 1", ("create_uid", "write_uid")),
+        ("calendar_event", "appointment_type_id IS NOT NULL", ("appointment_type_id",)),
+    ],
+    "pan_timesheets": [
+        # Hours in the week grid, approved or not. Every analytic line has the column.
+        (
+            "account_analytic_line",
+            "id IN (SELECT id FROM account_analytic_line WHERE project_id IS NOT NULL)",
+            ("validated",),
+        ),
+        ("hr_employee", "timesheet_manager_id IS NOT NULL", ("timesheet_manager_id",)),
+        (
+            "hr_employee",
+            "last_validated_timesheet_date IS NOT NULL",
+            ("last_validated_timesheet_date",),
+        ),
+        ("timer_timer", "timer_start IS NOT NULL", ("timer_start",)),
+    ],
+    "pan_field_service_worksheet": [
+        (
+            "worksheet_template",
+            f"(write_uid > 1 OR create_uid > 1) AND id IN (SELECT d.id FROM {SCHEMA}.designs d "
+            f"JOIN {SCHEMA}.asked a ON a.model = d.model AND a.relation = 'project.task')",
+            ("create_uid", "write_uid"),
+        ),
+        ("project_task", "worksheet_template_id IS NOT NULL", ("worksheet_template_id",)),
+    ],
 }
+WITH["pan_timesheets_sale"] = WITH["pan_timesheets"]
 # A repository that only such a module needs.
-REPOS = {"pan_accounting_deferral": ["https://github.com/OCA/account-closing"]}
+REPOS = {
+    "pan_accounting_deferral": ["https://github.com/OCA/account-closing"],
+    "pan_appointments": ["https://github.com/pantalytics/odoo-open-appointments"],
+    "pan_timesheets": ["https://github.com/pantalytics/odoo-open-timesheets"],
+}
 
 COLUMNS = (
     "SELECT coalesce(json_object_agg(name, columns), '{}') FROM (SELECT t.name, "
@@ -154,3 +193,10 @@ def only(whole: Plan, found: list[str]) -> Plan:
         [r for r in whole.repos if r not in repos],
         [n for n in whole.loads if LOADS[n] not in gone],
     )
+
+
+def nothing_for(asked: Plan) -> set[str]:
+    """The modules of `WITH` that are not in a plan `only` made: also those of an Enterprise app
+    the backup never had. Most install themselves beside our app (`code.beside`), and none may
+    come back that way."""
+    return WITH.keys() - {*asked.install}
