@@ -100,9 +100,48 @@ def module_state_sql(name: str) -> str:
     return f"SELECT coalesce((SELECT state FROM ir_module_module WHERE name = '{name}'), 'absent')"
 
 
+# What goes with an app that is left out: parts of the program, and set-up. The same lists as in
+# keep/oom_keep. Any other record it brought is the customer's by now and stays; Odoo would delete
+# it, changed and used or not. What is in the app's own tables goes with those.
+PROGRAM = (
+    "ir.",
+    "res.groups",
+    "mail.message.subtype",
+    "digest.tip",
+    "onboarding.",
+    "report.",
+    "theme.",
+    "web_tour.",
+    "website.configurator",
+    "website.snippet",
+    "account.report",
+    "account.account.tag",
+)
+SETUP = (
+    "ir.exports",
+    "ir.exports.line",
+    "ir.filters",
+    "mail.activity.type",
+    "mail.template",
+    "payment.method",
+    "payment.provider",
+    "res.country.state",
+    "sms.template",
+    "spreadsheet.dashboard",
+    "website.menu",
+    "website.page",
+)
+RECORDS = ("ir.attachment", "ir.sequence")
+
+
 def uninstall_script(name: str) -> str:
     name = module_name(name)
     return f"""\
+env.cr.execute(
+    "SELECT id, model FROM ir_model_data WHERE module = %s AND model NOT IN %s", ['{name}', {SETUP}]
+)
+theirs = [i for i, m in env.cr.fetchall() if m in {RECORDS} or not m.startswith({PROGRAM})]
+env.cr.execute("DELETE FROM ir_model_data WHERE id = ANY(%s)", [theirs])
 module = env['ir.module.module'].search([('name', '=', '{name}')])
 module.button_immediate_uninstall()
 env.cr.commit()
