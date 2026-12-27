@@ -139,3 +139,21 @@ def test_the_table_and_columns_of_a_link_are_known(psql):
     psql(strip_sql(["helpdesk"]))
     sql = "SELECT link, link_from, link_to FROM oom_enterprise.fields WHERE name = 'who'"
     assert psql(sql) == ["some_rel|ticket|partner"]
+
+
+GROUPS = """
+CREATE TABLE res_groups_implied_rel (gid int, hid int);
+INSERT INTO ir_model_data VALUES (50, 'base', 'group_user', 'res.groups', 50),
+  (51, 'stock', 'group_stock_user', 'res.groups', 51),
+  (52, 'helpdesk', 'group_user', 'res.groups', 52),
+  (53, 'helpdesk', 'group_manager', 'res.groups', 53);
+INSERT INTO res_groups_implied_rel VALUES (53, 52), (52, 51), (51, 50);
+INSERT INTO res_groups_users_rel (uid, gid) VALUES (7, 53), (8, 53), (8, 51), (9, 50);
+"""
+
+
+def test_a_right_that_came_with_one_of_enterprises_stays(psql):
+    """The manager of the app (7) had Inventory by that alone; 8 was given it, 9 never had it."""
+    psql(BOOKS + GROUPS + strip_sql(["helpdesk"]))
+    theirs = "SELECT uid, gid FROM res_groups_users_rel WHERE gid NOT IN (52, 53) ORDER BY 1, 2"
+    assert psql(theirs) == ["7|50", "7|51", "8|51", "9|50"]
