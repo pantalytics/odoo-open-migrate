@@ -336,7 +336,10 @@ serial numbers) is named, and never replaced by a stricter one.
    modules, because such a module has no rows of its own in Enterprise. Read from the manifests, only
    of our own repositories that are needed anyway.
 
-A module question 2 left out does not come back by question 3.
+A module question 2 left out does not come back by question 3, nor does one of `WITH` whose Enterprise
+module the backup never had (`plan.nothing_for`). Loans, transfers, fiscal categories and worksheets install
+themselves with a new Open Accounting or Open Field Service. After a move a company without them has no
+menu for them, and an administrator can install them. Statements have nothing to load and always come.
 
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such

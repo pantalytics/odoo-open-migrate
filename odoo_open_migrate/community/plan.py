@@ -193,3 +193,10 @@ def only(whole: Plan, found: list[str]) -> Plan:
         [r for r in whole.repos if r not in repos],
         [n for n in whole.loads if LOADS[n] not in gone],
     )
+
+
+def nothing_for(asked: Plan) -> set[str]:
+    """The modules of `WITH` that are not in a plan `only` made: also those of an Enterprise app
+    the backup never had. Most install themselves beside our app (`code.beside`), and none may
+    come back that way."""
+    return WITH.keys() - {*asked.install}

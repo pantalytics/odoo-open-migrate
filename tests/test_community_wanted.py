@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from odoo_open_migrate.community import plan
+from odoo_open_migrate.community import code, plan
 from odoo_open_migrate.community.plan import Plan
 
 CLOSING = "https://github.com/OCA/account-closing"
@@ -112,3 +112,34 @@ def test_what_is_left_out_takes_its_load_and_its_repository_along():
 
 def test_every_module_that_may_be_left_out_has_a_load():
     assert set(plan.WITH) <= set(plan.LOADS.values())
+
+
+@pytest.mark.parametrize(
+    ("modules", "found", "comes"),
+    [
+        (["account_accountant"], [], ["pan_accounting_statements"]),  # it never had loans
+        (["account_accountant", "account_loans"], [], ["pan_accounting_statements"]),  # no row
+        (["account_accountant", "account_loans"], ["pan_accounting_loan"],
+         ["pan_accounting_statements"]),  # by the plan, with its load
+    ],
+)  # fmt: skip
+def test_what_installs_itself_only_comes_when_there_is_something_for_it(
+    tmp_path, modules, found, comes
+):
+    url = f"{code.OURS}open-accounting"
+    for name in ("pan_accounting", "pan_accounting_loan", "pan_accounting_statements"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "__init__.py").write_text("")
+        needs = [] if name == "pan_accounting" else ["pan_accounting"]
+        said = {
+            "name": name,
+            "version": "19.0.1.0.0",
+            "depends": needs,
+            "auto_install": bool(needs),
+        }
+        (folder / "__manifest__.py").write_text(repr(said))
+    asked = plan.only(plan.plan(modules), found)
+    beside = code.beside(asked.install, {url: ("c", tmp_path)}, set(), plan.nothing_for(asked))
+    assert beside == comes
+    assert ("loans" in asked.loads) == ("pan_accounting_loan" in asked.install) == bool(found)
