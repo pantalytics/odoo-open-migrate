@@ -302,6 +302,41 @@ BEGIN
   END LOOP;
 END $$;
 
+-- The keys to somebody's bank are carried nowhere: not in the new database, not in the export.
+-- Of a connection only what a person needs to make it again stays, by the columns named here, so
+-- one this list does not know goes too. Where the chatter quotes a key, the key is taken out.
+CREATE FUNCTION oom_enterprise.of_a_connection(c text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT c IN ('id', 'name', 'state', 'active', 'company_id', 'currency_id', 'account_online_link_id',
+               'account_number', 'balance', 'provider_type', 'last_sync', 'last_refresh', 'auto_sync',
+               'expiring_synchronization_date', 'create_date', 'create_uid', 'write_date', 'write_uid') $$;
+DO $$
+DECLARE r record; k text;
+BEGIN
+  CREATE TEMP TABLE bank_keys (value text) ON COMMIT DROP;
+  FOR r IN SELECT x.kept, c.column_name AS col, c.data_type AS kind FROM oom_enterprise.tables x
+             JOIN information_schema.columns c ON c.table_schema = 'oom_enterprise' AND c.table_name = x.kept
+            WHERE x.name IN ('account_online_link', 'account_online_account')
+              AND NOT oom_enterprise.of_a_connection(c.column_name) LOOP
+    IF r.kind IN ('text', 'character varying') THEN
+      EXECUTE format('INSERT INTO bank_keys SELECT DISTINCT %I FROM oom_enterprise.%I WHERE length(%I) >= 8', r.col, r.kept, r.col);
+    END IF;
+    EXECUTE format('ALTER TABLE oom_enterprise.%I DROP COLUMN %I CASCADE', r.kept, r.col);
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM oom_enterprise.tables WHERE name = 'mail_tracking_value') THEN
+    WITH gone AS (DELETE FROM oom_enterprise.e_mail_tracking_value
+        WHERE record_model IN ('oom:account.online.link', 'oom:account.online.account')
+          AND NOT oom_enterprise.of_a_connection(coalesce(field_name, '')) RETURNING id)
+    DELETE FROM mail_tracking_value v USING gone WHERE v.id = gone.id;
+  END IF;
+  IF oom_enterprise.is_table('mail_message') THEN
+    FOR k IN SELECT value FROM bank_keys LOOP
+      UPDATE mail_message SET body = replace(body, k, '***'), subject = replace(subject, k, '***')
+       WHERE (model LIKE 'oom:account.online.%' OR model = 'account.journal')
+         AND (position(k IN coalesce(body, '')) > 0 OR position(k IN coalesce(subject, '')) > 0);
+    END LOOP;
+  END IF;
+END $$;
+
 -- Which module each came from, for the report.
 UPDATE oom_enterprise.tables t SET module = (
   SELECT d.module FROM ir_model_data d WHERE d.module IN (SELECT name FROM oom_enterprise.off)

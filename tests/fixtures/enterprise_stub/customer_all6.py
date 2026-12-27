@@ -145,5 +145,3 @@ for billed in (running, ended):
                                           for x in billed.order_line]}]
     )  # fmt: skip
     bills.action_post()
-env.cr.commit()
-print("CUSTOMER all ok")

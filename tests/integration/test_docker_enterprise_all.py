@@ -3,13 +3,15 @@
     OOM_DOCKER=1 pytest -m docker tests/integration/test_docker_enterprise_all.py
 
 One database (tests/fixtures/enterprise_stub/customer_all*.py) with links between the apps, the
-whole pipeline, and check_all.py on what came out, record by record. About fifteen minutes on
+whole pipeline, and check_all.py on what came out, record by record. From 18.0 on check_books.py
+goes through the year after it, month by month. About fifteen minutes on
 19.0; OOM_STUB_SERIES takes another version, one more upgrade each.
 """
 
 import os
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -31,6 +33,11 @@ pytestmark = [
 ]
 
 
+def with_keys(path) -> list[str]:
+    with zipfile.ZipFile(path) as zf:
+        return [name for name in zf.namelist() if b"KEY-" in zf.read(name)]
+
+
 def test_every_app_lands_in_its_open_app(tmp_path):
     runner = DockerRunner(cache_dir=tmp_path / "cache")
     zipped = try_enterprise.make(runner, tmp_path / "make", SERIES, everything=True)
@@ -46,31 +53,45 @@ def test_every_app_lands_in_its_open_app(tmp_path):
     job = p.wait(job.id, 3600)
     assert job.state in ("done", "needs_review"), job.error
 
+    if SERIES >= "18.0":  # the stand-in keys to a bank: in the backup, and nowhere after it
+        assert "dump.sql" in with_keys(zipped)
+        for path in (p.left_behind(job.id), p.result(job.id), p.result(job.id, "live")):
+            assert with_keys(path) == [], path.name
+
     addons, look = p.job_dir(job.id) / "open" / "addons", tmp_path / "look"
     look.mkdir()
-    checks = (try_enterprise.STUB / "check_all.py").read_text()
+    looks = ["check_all.py", *(["check_books.py"] if SERIES >= "18.0" else [])]
     try:
         runner.restore(look, p.result(job.id))
         image = runner.image("odoo:19.0")
         with (look / "check.log").open("w") as fh:
-            runner.odoo(
-                look,
-                image,
-                [
-                    "shell",
-                    *runner.db_args(look),
-                    "--no-http",
-                    f"--addons-path={CORE},/mnt/addons/0",
-                ],
-                fh,
-                mounts=runner._packages(image, job.report["community"]["python"]),
-                addons=(addons,),
-                input=script(f"SOURCE = {SERIES!r}\n{checks}"),
-            )
+            for name in looks:  # the last lets a year pass
+                checks = (try_enterprise.STUB / name).read_text()
+                runner.odoo(
+                    look,
+                    image,
+                    [
+                        "shell",
+                        *runner.db_args(look),
+                        "--no-http",
+                        f"--addons-path={CORE},/mnt/addons/0",
+                    ],
+                    fh,
+                    mounts=runner._packages(image, job.report["community"]["python"]),
+                    addons=(addons,),
+                    input=script(f"SOURCE = {SERIES!r}\n{checks}"),
+                )
     finally:
         runner.cleanup(look)
-    said = [ln for ln in (look / "check.log").read_text().splitlines() if ln.startswith("CHECK")]
+    said = [
+        ln
+        for ln in (look / "check.log").read_text().splitlines()
+        if ln.startswith(("CHECK", "BOOKS"))
+    ]
     found = problems(job.report["checks"])
     print("--- to look at", found)
     # Check 1 also counts what the open apps make by themselves, so it may name a difference.
-    assert (said, {c["n"] for c in found} - {1}) == (["CHECK ok"], set())
+    assert (said, {c["n"] for c in found} - {1}) == (
+        [f"{'BOOKS' if name == 'check_books.py' else 'CHECK'} ok" for name in looks],
+        set(),
+    )

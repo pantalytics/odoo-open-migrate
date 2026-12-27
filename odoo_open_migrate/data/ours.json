@@ -1,7 +1,13 @@
 {
   "l10n_nl_xaf_auditfile_export": "https://github.com/pantalytics/odoo-open-accounting",
   "pan_accounting": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_accounting_bank_sync": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_accounting_deferral": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_accounting_fiscal_category": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_accounting_loan": "https://github.com/pantalytics/odoo-open-accounting",
   "pan_accounting_prepare": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_accounting_statements": "https://github.com/pantalytics/odoo-open-accounting",
+  "pan_accounting_transfer": "https://github.com/pantalytics/odoo-open-accounting",
   "pan_l10n_nl_books": "https://github.com/pantalytics/odoo-open-accounting",
   "pan_approvals": "https://github.com/pantalytics/odoo-open-approvals",
   "pan_approvals_purchase": "https://github.com/pantalytics/odoo-open-approvals",

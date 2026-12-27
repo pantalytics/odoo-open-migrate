@@ -1,6 +1,7 @@
 {
   "repos": {
     "https://github.com/OCA/account-budgeting": "1b8dc8ca65eba9a3cc7d0edb2201a9a8cb0e8856",
+    "https://github.com/OCA/account-closing": "bfdc7b0496fc6d07a113fd8788f281d63e4efc8a",
     "https://github.com/OCA/account-financial-reporting": "d3a9a99cb8d481a699ba8c930ffb5f492ab73125",
     "https://github.com/OCA/account-financial-tools": "82487e50882332ce164d6095416c7000066badc9",
     "https://github.com/OCA/account-payment": "12a3d1dbb0ce40951516dd3984d0ee91e893c889",

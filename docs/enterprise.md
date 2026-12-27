@@ -138,6 +138,37 @@ A word that is not here is named, never guessed at:
 - **No place here:** old links to a schedule, a sales order without a line, a shift without a start or
   end, a message on a shift, a template's own name, the link of a role with rental orders.
 
+**Accounting** (`loads/accounting.py` and `payments.py`; `loans.py`, `deferrals.py`, `transfers.py`,
+`fiscal_categories.py` and `bank_sync.py`):
+
+- **No posted entry is made, changed or booked again.** Every account has the same balance on every
+  day. The new records are linked to the entries that are there, and go on from them.
+- **A module comes only when there is something for it** (`WITH` in `community/plan.py`). Enterprise has the
+  columns of a deferral on every journal item and installs its bank connections by itself, so that a
+  module was there says nothing: a row does.
+- **Loans:** Enterprise moves the principal of the next twelve months to the short-term account on
+  every payment day and back the day after. Open Accounting leaves it there and moves what is new.
+  So Enterprise's drafts go, and the app's come for the same payments: on each payment day both have
+  the same on every account. In between, short and long term are apart, where Enterprise had put them
+  back together. A payment in the past that was never posted is not made up: the loan shows it.
+- **Deferrals:** both apps make the same entries, so Enterprise's drafts stay and are linked. A cutoff
+  that was generated for a month is known with its reversal: that month is not generated twice. The
+  settings are one set for expenses and revenue together; the report says when they differed.
+- **Automatic transfers:** drafts of one that runs on go, and the app books that period itself. An
+  amount booked late in a period that was moved is still moved. What Enterprise does with the
+  percentage of a line with a filter is not in its documentation: such a transfer runs on only when
+  its own entries show the same division, else it is a draft to check and start.
+- **Fiscal categories:** the percentage is on the account in 19.0, and here on the category. Accounts
+  of one category with other percentages come into categories of their own. It is taken as the part
+  that is not deductible. The names of the tables up to 18.0 were not verified.
+- **Bank connections do not come along.** The keys are thrown away in the first step
+  (`strip.sql`): every column of a connection that is not on a short list, the field changes, and
+  where a message quotes one. `data/bank_connections.csv` in the export says which journal had which
+  account, bank and last transaction, to connect again. What is there is not booked again then.
+- **No place here:** the asset group and properties of a loan, payments a loan closed early never
+  made, a percentage per vehicle or on an account without a category, a transfer that Open
+  Accounting refuses. They are in the export and counted in the report.
+
 **Barcode** (`loads/barcode.py`): barcodes, packagings, nomenclatures and transfers are Community's own
 and stay. The settings per operation type go into Open Barcode's: which scans are required, extra
 products, validating without scanning. Two settings that asked for the same are one here. A scan of
@@ -240,7 +271,7 @@ along is in `report.community.tables`.
 `python scripts/try_enterprise.py 19.0` runs it on stand-in modules
 (`tests/fixtures/enterprise_stub`): Helpdesk only, or with `--all --open-apps` every app that has a
 load script, in one database with links between them. `check_all.py` there looks at the result record
-by record (`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
+by record, and `check_books.py` lets a year pass and compares every account at each month end (`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
 Enterprise 19.0 demo with 151 of its modules was measured before this was built, with a simpler
 script ([spike](spikes/enterprise_to_community.md)).
 

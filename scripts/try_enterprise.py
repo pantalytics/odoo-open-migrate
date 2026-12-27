@@ -63,6 +63,16 @@ ALL = [
     "stock_barcode",
     "website_sale_renting",
 ]
+# What only came with 18.0; fiscal categories had another name there.
+SINCE_18 = ["account_auto_transfer", "account_loans", "account_online_synchronization"]
+
+
+def apps_of(series: str) -> list[str]:
+    major = int(series.split(".")[0])
+    if major < 18:
+        return ALL
+    fiscal = "account_fiscal_categories" if major >= 19 else "account_disallowed_expenses"
+    return [*ALL, *SINCE_18, fiscal]
 
 
 def stand_ins(folder: Path, series: str) -> Path:
@@ -87,7 +97,7 @@ def customer(addons: Path, everything: bool) -> str:
     """What the customer entered, as one script for `odoo shell`."""
     names = ["customer.py"]
     if everything:
-        names += ["customer_all.py", *(f"customer_all{n}.py" for n in range(2, 7))]
+        names += ["customer_all.py", *(f"customer_all{n}.py" for n in range(2, 8))]
     return "\n".join((addons / name).read_text() for name in names)
 
 
@@ -100,7 +110,7 @@ def make(runner: DockerRunner, folder: Path, series: str, everything: bool = Fal
     addons = stand_ins(folder, series)
     base = [*runner.db_args(folder), "--no-http"]
     base += ["--addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/addons/0"]
-    apps = ",".join(["x_ticket_quote", *(ALL if everything else [])])
+    apps = ",".join(["x_ticket_quote", *(apps_of(series) if everything else [])])
     with (folder / "make.log").open("w") as fh:
         for args, text in (
             ([*base, "--stop-after-init", "-i", apps], ""),

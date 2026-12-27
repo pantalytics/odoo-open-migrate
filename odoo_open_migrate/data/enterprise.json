@@ -5,6 +5,7 @@
     "series": "19.0",
     "commits": {
       "https://github.com/OCA/account-budgeting": "1b8dc8ca65eb",
+      "https://github.com/OCA/account-closing": "bfdc7b0496fc",
       "https://github.com/OCA/account-financial-reporting": "d3a9a99cb8d4",
       "https://github.com/OCA/account-financial-tools": "82487e508823",
       "https://github.com/OCA/account-payment": "12a3d1dbb0ce",
@@ -52,7 +53,32 @@
       "app": "Accounting",
       "verdict": "replaced",
       "install": [
-        "pan_accounting"
+        "pan_accounting",
+        "pan_accounting_deferral"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/account-reconcile",
+        "https://github.com/OCA/bank-statement-import",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/account-financial-tools",
+        "https://github.com/OCA/credit-control",
+        "https://github.com/OCA/bank-payment-alternative",
+        "https://github.com/OCA/account-budgeting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-payment",
+        "https://github.com/OCA/account-closing"
+      ],
+      "note": "Open Accounting takes over the reports, bank reconciliation, assets, budgets, payment files, reminders and deferrals. Odoo's own invoices and entries stay where they are."
+    },
+    "bank_sync": {
+      "app": "Bank synchronization",
+      "verdict": "partly",
+      "install": [
+        "pan_accounting",
+        "pan_accounting_bank_sync"
       ],
       "repos": [
         "https://github.com/pantalytics/odoo-open-accounting",
@@ -68,16 +94,7 @@
         "https://github.com/OCA/reporting-engine",
         "https://github.com/OCA/account-payment"
       ],
-      "note": "Open Accounting takes over the reports, bank reconciliation, assets, budgets, payment files and reminders. Odoo's own invoices and entries stay where they are."
-    },
-    "bank_sync": {
-      "app": "Bank synchronization",
-      "verdict": "partly",
-      "install": [
-        "account_statement_import_online"
-      ],
-      "repos": ["https://github.com/OCA/bank-statement-import", "https://github.com/OCA/account-reconcile"],
-      "note": "Imported bank transactions stay. The connection to your bank has to be made again with an open provider, or you import the bank's files."
+      "note": "Imported bank transactions stay. The connection to your bank has to be made again with an open provider: the download says which bank accounts had one."
     },
     "direct_debit": {
       "app": "SEPA direct debit",
@@ -117,17 +134,72 @@
     },
     "loans": {
       "app": "Loans",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "The entries stay in your books. The loan schedules are in the export only."
+      "verdict": "replaced",
+      "install": [
+        "pan_accounting",
+        "pan_accounting_loan"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/account-reconcile",
+        "https://github.com/OCA/bank-statement-import",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/account-financial-tools",
+        "https://github.com/OCA/credit-control",
+        "https://github.com/OCA/bank-payment-alternative",
+        "https://github.com/OCA/account-budgeting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-payment"
+      ],
+      "note": "The loans come along with their schedule and their entries. Open Accounting plans the entries that are still to come."
     },
-    "analytic_transfer": {
-      "app": "Automatic transfers and fiscal categories",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Entries already made stay. The rules are in the export only."
+    "transfers": {
+      "app": "Automatic transfers",
+      "verdict": "replaced",
+      "install": [
+        "pan_accounting",
+        "pan_accounting_transfer"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/account-reconcile",
+        "https://github.com/OCA/bank-statement-import",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/account-financial-tools",
+        "https://github.com/OCA/credit-control",
+        "https://github.com/OCA/bank-payment-alternative",
+        "https://github.com/OCA/account-budgeting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-payment"
+      ],
+      "note": "The transfers go on in Open Accounting after the last entry they made. What was moved already is not moved again."
+    },
+    "fiscal_categories": {
+      "app": "Fiscal categories",
+      "verdict": "replaced",
+      "install": [
+        "pan_accounting",
+        "pan_accounting_fiscal_category"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/account-reconcile",
+        "https://github.com/OCA/bank-statement-import",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/account-financial-tools",
+        "https://github.com/OCA/credit-control",
+        "https://github.com/OCA/bank-payment-alternative",
+        "https://github.com/OCA/account-budgeting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-payment"
+      ],
+      "note": "The categories, their accounts and their percentages per date come along. Percentages per vehicle are in the export only."
     },
     "tax_service": {
       "app": "Tax calculation services (AvaTax, Cleartax)",
@@ -826,12 +898,14 @@
   },
   "modules": {
     "account_3way_match": "three_way",
-    "account_auto_transfer": "analytic_transfer",
+    "account_auto_transfer": "transfers",
     "account_avatax": "tax_service",
     "account_cleartax": "tax_service",
     "account_external_tax": "tax_service",
-    "account_fiscal_categories": "analytic_transfer",
-    "account_fiscal_categories_fleet": "analytic_transfer",
+    "account_disallowed_expenses": "fiscal_categories",
+    "account_disallowed_expenses_fleet": "fiscal_categories",
+    "account_fiscal_categories": "fiscal_categories",
+    "account_fiscal_categories_fleet": "fiscal_categories",
     "account_inter_company_rules": "inter_company_invoices",
     "account_intrastat": "intrastat",
     "account_loans": "loans",
@@ -839,7 +913,7 @@
     "account_saft": "country_reports",
     "account_saft_import": "country_reports",
     "account_sepa_direct_debit": "direct_debit",
-    "account_transfer": "analytic_transfer",
+    "account_transfer": "transfers",
     "accountant": "accounting",
     "analytic_enterprise": "accounting",
     "base_automation_hr": "not_needed",
