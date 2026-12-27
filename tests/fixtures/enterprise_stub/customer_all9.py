@@ -164,9 +164,10 @@ new("ir.ui.view", name="Studio on the sheet", model=form.model, inherit_id=form.
     mode="extension", arch='<xpath expr="//field[@name=\'x_serial\']" position="before">'
     '<field name="x_state" position="move"/></xpath>')  # fmt: skip
 visits.write({"allow_worksheets": True, "worksheet_template_id": sheet.id})
-(job | finished).write({"worksheet_template_id": sheet.id})
+yearly = env["project.task"].search([("name", "=", "Yearly service")])
+(job | yearly).write({"worksheet_template_id": sheet.id})
 filled = new(
-    form.model, x_project_task_id=finished.id, x_name="Yearly service", x_hot=True, x_degrees=231.5,
+    form.model, x_project_task_id=yearly.id, x_name="Yearly service", x_hot=True, x_degrees=231.5,
     x_state="b", x_until=today + timedelta(days=300), x_when=now, x_serial="OV-12",
     x_notes="<p>Clean the fan</p>", x_helper=kim.id, x_photo=PNG, x_signed=PNG,
     x_paper=base64.b64encode(b"%PDF-1.4 stand-in"),
