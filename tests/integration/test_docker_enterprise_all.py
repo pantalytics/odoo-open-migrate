@@ -11,6 +11,7 @@ goes through the year after it, month by month. About fifteen minutes on
 import os
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,11 @@ pytestmark = [
 ]
 
 
+def with_keys(path) -> list[str]:
+    with zipfile.ZipFile(path) as zf:
+        return [name for name in zf.namelist() if b"KEY-" in zf.read(name)]
+
+
 def test_every_app_lands_in_its_open_app(tmp_path):
     runner = DockerRunner(cache_dir=tmp_path / "cache")
     zipped = try_enterprise.make(runner, tmp_path / "make", SERIES, everything=True)
@@ -46,6 +52,11 @@ def test_every_app_lands_in_its_open_app(tmp_path):
     p.start(job.id)
     job = p.wait(job.id, 3600)
     assert job.state in ("done", "needs_review"), job.error
+
+    if SERIES >= "18.0":  # the stand-in keys to a bank: in the backup, and nowhere after it
+        assert "dump.sql" in with_keys(zipped)
+        for path in (p.left_behind(job.id), p.result(job.id), p.result(job.id, "live")):
+            assert with_keys(path) == [], path.name
 
     addons, look = p.job_dir(job.id) / "open" / "addons", tmp_path / "look"
     look.mkdir()
