@@ -79,6 +79,7 @@ teaching = new(
 lessons = new("sale.order", partner_id=bakery.id, client_order_ref="LESSONS",
               order_line=[(0, 0, {"product_id": teaching.id, "product_uom_qty": 10,
                                   "tax_ids" if V >= 19 else "tax_id": False})])  # fmt: skip
+lessons.order_line.write({"price_unit": 80, "discount": 0})  # whatever price list there is
 lessons.action_confirm()
 lesson = lessons.order_line.task_id
 
