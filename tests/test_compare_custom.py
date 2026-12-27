@@ -112,3 +112,28 @@ def test_check6_the_user_itself(tmp_path, change, words):
     answers = {("work", "FROM res_users t"): [USER | change]} | rights([], [])
     result = check6(tmp_path, answers)
     assert result["ok"] is False and words in result["detail"]
+
+
+@pytest.mark.parametrize(
+    "on, words",
+    [
+        ("helpdesk.ticket", "for helpdesk.ticket, which went with Enterprise"),
+        ("res.partner", "You made this, and it is not in the new version."),
+    ],
+)
+def test_check14_says_where_the_text_of_an_automation_on_enterprise_is(
+    tmp_path, monkeypatch, on, words
+):
+    runner = Runner(
+        {
+            ("ref", "SELECT t.id, m.model FROM base_automation"): [{"id": 4, "model": on}],
+            ("ref", "FROM base_automation t WHERE"): [{"id": 4, "name": "Mine"}],
+        }
+    )
+    cmp = Compare(runner, tmp_path, ["helpdesk"])
+    monkeypatch.setattr(cmp, "both", lambda *names: names == ("base_automation",))
+    monkeypatch.setattr(cmp, "one_side", lambda db: {"helpdesk.ticket"})
+    result = compare_custom.set_up(cmp, look())
+    (item,) = result["attention"]
+    assert words in item["detail"] and item["stops"] and not result["ok"]
+    assert ("data/ir_act_server.csv" in item["detail"]) is (on == "helpdesk.ticket")

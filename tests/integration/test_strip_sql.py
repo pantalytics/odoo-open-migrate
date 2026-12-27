@@ -24,7 +24,8 @@ CREATE TABLE ir_model_data (id int, module text, name text, model text, res_id i
 CREATE TABLE ir_model_fields (id int PRIMARY KEY, model text, name text, ttype text, relation text,
   relation_table text, relation_field text, column1 text, column2 text, store bool, state text,
   related text, depends text, field_description jsonb);
-CREATE TABLE ir_model_fields_selection (id int, field_id int, value text, sequence int);
+CREATE TABLE ir_model_fields_selection (id int, field_id int, value text, sequence int,
+  name jsonb);
 CREATE TABLE ir_model_constraint (name text, module int, model int);
 CREATE TABLE ir_model_relation (name text, module int);
 CREATE TABLE ir_ui_view (id int, name text, model text, type text, key text,
@@ -219,3 +220,34 @@ def test_no_key_to_a_bank_is_left_anywhere(psql):
     quoted = "SELECT body = 'No answer for *** today' FROM mail_message WHERE id = 2"
     assert psql(quoted) == ["t"]
     assert psql("SELECT id FROM oom_enterprise.e_mail_tracking_value") == ["2"]
+
+
+OWN = """
+ALTER TABLE ir_act_server ADD name text, ADD code text;
+CREATE TABLE base_automation (id int, name text, model_id int);
+INSERT INTO ir_act_server VALUES (30, 2, 'Mine', 'record.x_kind=1'), (31, 2, 'The app', 'pass'),
+  (32, 1, 'On a contact', 'pass');
+INSERT INTO base_automation VALUES (40, 'NewTicket', 2), (41, 'On a new contact', 1);
+INSERT INTO ir_model_data VALUES (60, 'helpdesk', 'an_action', 'ir.actions.server', 31),
+  (61, 'studio_customization', 'mine', 'ir.actions.server', 30);
+INSERT INTO ir_model_fields (id, model, name, ttype, store, state, field_description) VALUES
+  (102, 'helpdesk.ticket', 'x_kind', 'selection', true, 'manual', '{"en_US": "Kind"}'),
+  (103, 'helpdesk.ticket', 'kind', 'selection', true, 'base', '{"en_US": "Kind"}');
+INSERT INTO ir_model_fields_selection VALUES (1, 102, 'b', 2, '{"en_US": "Power"}'),
+  (2, 102, 'a', 1, '{"en_US": "Gas"}');
+"""
+
+
+def test_what_a_person_made_on_enterprises_model_is_set_aside_with_its_text(psql):
+    psql(BOOKS + OWN + strip_sql(["helpdesk"]))
+    assert psql(
+        "SELECT id, md5(code) = md5('record.x_kind=1') FROM oom_enterprise.e_ir_act_server"
+    ) == ["30|t"]
+    assert psql("SELECT id, name FROM oom_enterprise.e_base_automation") == ["40|NewTicket"]
+
+
+def test_a_field_a_person_made_is_kept_whole_with_its_choices_in_order(psql):
+    psql(BOOKS + OWN + strip_sql(["helpdesk"]))
+    own = "SELECT name, own ->> 'ttype', own #>> '{selection,0,0}', own #>> '{selection,1,1,en_US}'"
+    sql = f"{own} FROM oom_enterprise.fields WHERE own IS NOT NULL"
+    assert psql(sql) == ["x_kind|selection|a|Power"]

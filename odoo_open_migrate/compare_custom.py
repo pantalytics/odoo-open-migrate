@@ -58,6 +58,7 @@ CONFIG = {
     "ir.rule": ("ir_rule", "rule", "name"),
     "ir.exports": ("ir_exports", "export", "name"),
 }
+ON_MODEL = {"base_automation", "ir_act_server"}
 MOST = 200  # items of one kind that are named; the rest is counted
 
 
@@ -181,10 +182,33 @@ def _gone(cmp) -> list[dict]:
         left = {r["id"] for r in cmp.q("work", f"SELECT id FROM {table}")}
         if model == "ir.ui.view":  # what stood on Enterprise's screens is named with those
             left |= cmp.views_named()
-        went = [r for r in rows if r["id"] not in left]
-        words = "You made this, and it is not in the new version."
-        items += [item(kind, r["name"] or r["id"], words, stops=True) for r in went[:MOST]]
+        went = [r for r in rows if r["id"] not in left][:MOST]
+        on = _on_enterprise(cmp, table) if went and table in ON_MODEL else {}
+        for r in went:
+            words = "You made this, and it is not in the new version."
+            if model_name := on.get(r["id"]):
+                words = (
+                    f"You made this for {model_name}, which went with Enterprise: it does nothing "
+                    "now. What it did is in the download of what did not come along, "
+                    "data/ir_act_server.csv. Make it again in the open app."
+                )
+            items.append(item(kind, r["name"] or r["id"], words, stops=True))
     return items
+
+
+def _on_enterprise(cmp, table: str) -> dict[int, str]:
+    """{id: the model} of what stood on a model of Enterprise; strip.sql saves the text."""
+    if not cmp.enterprise:
+        return {}
+    of = "to_jsonb(t) ->> 'model_id'"
+    if table == "base_automation":  # 16.0 has the model on its server action
+        of = (
+            f"coalesce({of}, (SELECT a.model_id::text FROM ir_act_server a "
+            "WHERE a.id::text = to_jsonb(t) ->> 'action_server_id'))"
+        )
+    sql = f"SELECT t.id, m.model FROM {table} t JOIN ir_model m ON m.id::text = {of}"
+    gone = cmp.one_side("ref")
+    return {r["id"]: r["model"] for r in cmp.q("ref", sql) if r["model"] in gone}
 
 
 def _watched(cmp) -> list[dict]:
