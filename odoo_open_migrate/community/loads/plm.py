@@ -126,8 +126,10 @@ def load_versions():
     if "version" in kept.columns("product_template"):
         cr.execute(
             f"UPDATE product_template p SET pan_version = k.version "
-            f"FROM {kept._from('product_template')} k WHERE k.id = p.id AND k.version IS NOT NULL"
+            f"FROM {kept._from('product_template')} k WHERE k.id = p.id AND k.version IS NOT NULL "
+            "RETURNING p.id"
         )
+        kept.carried("product_template", [i for (i,) in cr.fetchall()])
     env.invalidate_all()
 
 

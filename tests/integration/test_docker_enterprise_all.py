@@ -3,8 +3,8 @@
     OOM_DOCKER=1 pytest -m docker tests/integration/test_docker_enterprise_all.py
 
 One database (tests/fixtures/enterprise_stub/customer_all*.py) with links between the apps, the
-whole pipeline, and check_all.py and check_shop.py on what came out, record by record. About fifteen minutes on
-19.0; OOM_STUB_SERIES takes another version, one more upgrade each.
+whole pipeline, and check_all.py and check_shop.py on what came out, record by record. About
+fifteen minutes on 19.0; OOM_STUB_SERIES takes another version, one more upgrade each.
 """
 
 import os

@@ -228,3 +228,4 @@ for table, i in cr.fetchall():
 assert carried["quality_point"] == [1, 2, 3, 4, 6, 7, 8]  # 5 has words we do not know
 assert carried["quality_check"] == list(range(1, 12))
 assert carried["mrp_eco"] == [1, 2, 3, 4, 5] and carried["mrp_eco_approval"] == [1, 2, 3, 4, 5, 7]
+assert carried["product_template"] == lamp.product_tmpl_id.ids and len(carried["mrp_bom"]) == 6

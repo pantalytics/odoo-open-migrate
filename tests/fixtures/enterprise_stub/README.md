@@ -7,4 +7,4 @@ what the tool looks at; the files themselves are AGPL-3 like the rest of this re
 `customer.py` enters a customer's records in Helpdesk and Studio. `customer_all*.py` go on in the
 same shell with every app that has a load script, linked to each other
 (`scripts/try_enterprise.py <version> --all --open-apps`); `check_all.py` says what has to be in
-the open apps afterwards (tests/integration/test_docker_enterprise_all.py runs both).
+the open apps afterwards, and `check_shop.py` the same for manufacturing (tests/integration/test_docker_enterprise_all.py runs them).

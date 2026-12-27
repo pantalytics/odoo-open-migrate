@@ -39,7 +39,8 @@ an Enterprise module it needs code that does not, or is left out.
 6. **Odoo's own books**: models, fields, constraints, xml ids, the module's state.
 
 Then `community/strip_records.py`, in `odoo shell`: menus, actions, rights, templates and crons of
-those modules, through Odoo's own `unlink`. A record of any other kind stays and is the customer's.
+those modules, through Odoo's own `unlink`. A right of Community's that a user had only through one of
+Enterprise's (Quality gave Inventory) becomes their own before that, in `strip.sql`. A record of any other kind stays and is the customer's.
 
 ## Putting it in the open apps
 
@@ -198,6 +199,52 @@ serial numbers) is named, and never replaced by a stricter one.
 - **No place here:** a payment method, the warehouse of a product, a request without a type, the archive
   (an archived request is in the list), the properties a type gives its requests since 19.0.
 
+**Manufacturing** (`loads/quality.py`, `quality_checks.py`, `shop_floor.py`, `shop_floor_cost.py`,
+`plm.py`, `plm_changes.py`), into Open Manufacturing:
+
+- **An order stays the same record**, with its amounts, work orders, moves and value. These loads
+  never close, book or value anything. What Enterprise knew beside it goes to the app's own fields.
+- **They write with SQL** (`loads/direct.py`): through the app every record would get a new number,
+  and nobody may write a result or an approval there. What the app works out itself it works out.
+- **Control points come without Must Pass.** Enterprise let an order close with a failed check, so
+  nothing is held back that was not. Random at 0% is On Demand, no period is each time, a test of 0%
+  of a lot is all of it. Registering a component or product, printing a label and a worksheet are an
+  instruction with the file: the shop floor registers the goods itself. A point on a step that is
+  gone is archived.
+- **A check keeps** its result, person, date, measure (also a measured 0), note and picture. A step
+  that was deleted on the tablet is passed with the note Deleted. When only a part was sent to a
+  failure location on a transfer that is still open, the place is in the note: the app would send all.
+- **An open check** answers the control point it had. One the points do not ask any more stays, as a
+  check made by hand. Going on with an open transfer or order may ask for more than Enterprise did: a
+  point that was changed later, or one that asks at random, is looked at again.
+- **Time** has the employee, and on closed orders the cost per hour it was booked at. Open orders are
+  valued at closing with the employee's Hourly Cost of that day; where that differs it is counted. An
+  amount for all employees of a work center has no place.
+- **Who was clocked in still is**, since the same moment. Assigned people who may not work at the
+  work center, or are of another company, are left out and counted.
+- **Signing in** on the shop floor is on for a company where somebody worked under another user or a
+  work center names its people. Who has no PIN is counted.
+- **The cost module** (`pan_shop_floor_cost`) comes only when an employee cost was used (`plan.WITH`).
+- **Applied engineering changes are history**: what changed is text, as it was recorded. They are not
+  applied again. A change that only gave the product a version has one too.
+- **Open engineering changes** are compared again with the bill of materials as it is now, line by
+  line. When that was changed after they started, look at What Changed first. One waiting for a date
+  is planned for it when somebody presses Apply. Blocked is a message in the chatter.
+- **Approvals:** the last answer per role counts, the earlier ones are in the chatter. A role with nobody
+  left stays without people. Who was asked keeps the activity; nobody gets a mail.
+- **Rights:** Quality and PLM of the app also give rights on stock and manufacturing. Who did not have
+  those does not get the app's right, and is counted.
+- **No place here:** an engineering change without a product or type, an approval without a role, a
+  stage without a type that nobody used, the email addresses of teams and types, the extra people of
+  an operation, spreadsheets, and changes to a step that somebody suggested on the tablet.
+- **The names of the columns** were read from a 19.0 database only, as for Rental.
+
+**Our modules beside Community's.** Some modules of the open apps belong to no Enterprise module but
+to one of ours and one of Community's together: repairs of rentals, coupons on a rental, checks on
+manufacturing orders. They install themselves (`auto_install`), so they only need to be on the addons
+path. `code.beside` reads the manifests of the repositories that are needed anyway, and adds each
+module of `data/ours.json` whose dependencies are all there.
+
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
 as the place of a menu, and only an update puts those back. Updating only some modules could not be
@@ -240,7 +287,8 @@ along is in `report.community.tables`.
 `python scripts/try_enterprise.py 19.0` runs it on stand-in modules
 (`tests/fixtures/enterprise_stub`): Helpdesk only, or with `--all --open-apps` every app that has a
 load script, in one database with links between them. `check_all.py` there looks at the result record
-by record (`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
+by record, `check_shop.py` at manufacturing, and both go on with the work
+(`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
 Enterprise 19.0 demo with 151 of its modules was measured before this was built, with a simpler
 script ([spike](spikes/enterprise_to_community.md)).
 
@@ -250,7 +298,7 @@ all steps run to the end and the trial balance, open items, stock and files are 
 for a person to read: an automation the customer made on an Enterprise screen has nothing to work
 on, and the report names it. The backups are not in this repository.
 
-The loads of Marketing Automation, Planning, Barcode and Approvals have not run on those databases yet:
+The loads of Marketing Automation, Planning, Barcode, Approvals and Manufacturing have not run on those databases yet:
 only what Enterprise does with the same data was measured there, and the columns and words it stores.
 
 Not measured yet: a real company's own Enterprise database, and 16.0 and 17.0 with real Enterprise.
