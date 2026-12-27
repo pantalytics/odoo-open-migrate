@@ -78,7 +78,10 @@ dashboard has its edits in the file (check 5); the mail of a campaign's activity
 nobody by itself, and what a shared mail sent for the second activity is on that one's copy
 (`_campaigns`); the activity of who still has to approve a request has the open app's type
 (`_approvals`); a transfer of a rental that is cancelled and a move that is split per serial number,
-each only when it adds up (`rentals`); what an open app brings with it, such as an access rule on
+each only when it adds up (`rentals`); a file on a filled in
+worksheet is on the work order that worksheet is on, no other, and the one of a question is called
+after the question (`_worksheets`); the model of a worksheet's design, with its rights and the window
+Enterprise made for it, went with Enterprise (`compare_enterprise.worksheets`); what an open app brings with it, such as an access rule on
 its own model or the analytic account of a project it makes (`CAME_WITH`, check 1); and rights an
 open app gives to who runs Odoo, or that Enterprise's Accounting or Marketing Automation gave the
 same group (`GIVEN_OPEN`, check 6), which are named.
