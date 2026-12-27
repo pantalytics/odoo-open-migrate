@@ -58,6 +58,45 @@ CREATE INDEX ON owned (model, res_id);
 CREATE TEMP TABLE gone_models ON COMMIT DROP AS
   SELECT m.id, m.model, m.transient FROM ir_model m JOIN owned o ON o.model = 'ir.model' AND o.res_id = m.id
    WHERE o.off AND NOT o.stays AND m.state = 'base';
+-- A design of a worksheet is a model of its own, made when somebody made the design: its answers are
+-- of a job or a quality check and go with the designs, and so do the lists inside it that nobody
+-- opens or points to from elsewhere. What the designs asked, and how the screen showed it, is kept.
+CREATE TEMP TABLE gone_reports (id int) ON COMMIT DROP;
+CREATE TABLE oom_enterprise.asked (id int, model text, name text, ttype text, relation text, relation_field text,
+                                   label jsonb, help jsonb, required boolean, stored boolean, options jsonb);
+CREATE TABLE oom_enterprise.shown (id int, model text, inherit_id int, priority int, arch jsonb);
+CREATE TABLE oom_enterprise.designs (id int, model text);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM gone_models WHERE model = 'worksheet.template')
+     OR NOT oom_enterprise.has_column('worksheet_template', 'model_id') THEN RETURN; END IF;
+  INSERT INTO gone_models
+    WITH RECURSIVE sheets AS (
+      SELECT m.id, m.model, m.transient FROM worksheet_template t JOIN ir_model m ON m.id = t.model_id AND m.state = 'manual'
+      UNION
+      SELECT m.id, m.model, m.transient FROM sheets s
+        JOIN ir_model_fields f ON f.model = s.model AND f.ttype = 'one2many'
+        JOIN ir_model m ON m.model = f.relation AND m.state = 'manual'
+       WHERE NOT EXISTS (SELECT 1 FROM ir_model_fields o WHERE o.relation = m.model AND o.model NOT IN (s.model, m.model))
+         AND NOT EXISTS (SELECT 1 FROM ir_act_window a WHERE a.res_model = m.model))
+    SELECT * FROM sheets;
+  INSERT INTO oom_enterprise.designs
+    SELECT t.id, m.model FROM worksheet_template t JOIN ir_model m ON m.id = t.model_id AND m.state = 'manual';
+  INSERT INTO oom_enterprise.asked
+    SELECT f.id, f.model, f.name, f.ttype, f.relation, f.relation_field, to_jsonb(f.field_description),
+           to_jsonb(f.help), coalesce(f.required, false), f.store,
+           (SELECT jsonb_agg(jsonb_build_array(s.value, to_jsonb(s.name)) ORDER BY s.sequence, s.id)
+              FROM ir_model_fields_selection s WHERE s.field_id = f.id)
+      FROM ir_model_fields f JOIN ir_model m ON m.model = f.model AND m.state = 'manual'
+     WHERE f.state = 'manual' AND f.model IN (SELECT model FROM gone_models);
+  INSERT INTO oom_enterprise.shown
+    SELECT v.id, v.model, v.inherit_id, v.priority, to_jsonb(v.arch_db) FROM ir_ui_view v
+     WHERE v.type = 'form' AND v.active AND v.model IN (SELECT model FROM oom_enterprise.asked);
+  IF oom_enterprise.has_column('worksheet_template', 'report_view_id') THEN
+    INSERT INTO gone_reports SELECT report_view_id FROM worksheet_template WHERE report_view_id IS NOT NULL;
+  END IF;
+END $$;
+
 CREATE TEMP TABLE gone_fields ON COMMIT DROP AS
   SELECT f.id, f.model, f.name, f.ttype, f.relation, f.relation_table, f.store, f.state
     FROM ir_model_fields f LEFT JOIN owned o ON o.model = 'ir.model.fields' AND o.res_id = f.id
@@ -135,6 +174,7 @@ CREATE TEMP TABLE gone_views ON COMMIT DROP AS
      WHERE (o.off AND NOT o.stays) OR u.model IN (SELECT model FROM gone_models)
         OR u.type IN (SELECT value FROM gone_kinds)
         OR split_part(u.key, '.', 1) IN (SELECT name FROM oom_enterprise.off)
+        OR u.id IN (SELECT id FROM gone_reports)
     UNION SELECT c.id, v.depth + 1 FROM ir_ui_view c JOIN v ON c.inherit_id = v.id WHERE v.depth < 50)
   SELECT id, max(depth) AS depth FROM v GROUP BY id;
 INSERT INTO oom_enterprise.views

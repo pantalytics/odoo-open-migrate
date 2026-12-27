@@ -55,7 +55,8 @@ CAME_WITH = GONE_WITH | {
 def one_sided(cmp, opened: set[str]) -> dict[str, set[str]]:
     """Per database the models whose messages and files are not compared.
 
-    `ref`: what Enterprise's modules had and no module that stays (strip.sql takes those off).
+    `ref`: what Enterprise's modules had and no module that stays (strip.sql takes those off),
+    and the models that the designs of its worksheets made.
     An app built on Enterprise, or on such an app, may have gone too, or may have come along
     with new code: a model of its own is left out only when `work` does not have it.
     `work`: the same for the open apps in `opened`, against the models `ref` is compared on.
@@ -63,10 +64,30 @@ def one_sided(cmp, opened: set[str]) -> dict[str, set[str]]:
     ref, work = _owners(cmp, "ref"), _owners(cmp, "work")
     gone, leaning = _of(cmp, "ref", ref, cmp.enterprise)
     new, built = _of(cmp, "work", work, opened)
+    gone |= {m for m in _worksheets(cmp) if m not in work}
     return {
         "ref": gone | (leaning - work.keys()),
         "work": (new | built) - (ref.keys() - gone),
     }
+
+
+def _worksheets(cmp) -> set[str]:
+    """The model of each design of a worksheet, and of a list inside one. A customer's own model
+    that is opened by itself is none of them, and has to be there after it."""
+    if "worksheet" not in cmp.enterprise or "worksheet_template" not in cmp.tables("ref"):
+        return set()
+    rows = cmp.q(
+        "ref",
+        "WITH RECURSIVE s AS (SELECT m.model FROM worksheet_template t JOIN ir_model m "
+        "ON m.id = t.model_id AND m.state = 'manual' UNION SELECT m.model FROM s "
+        "JOIN ir_model_fields f ON f.model = s.model AND f.ttype = 'one2many' "
+        "JOIN ir_model m ON m.model = f.relation AND m.state = 'manual' "
+        "WHERE NOT EXISTS (SELECT 1 FROM ir_act_window a WHERE a.res_model = m.model) "
+        "AND NOT EXISTS (SELECT 1 FROM ir_model_fields o WHERE o.relation = m.model "
+        "AND o.model NOT IN (s.model, m.model))) "
+        "SELECT model FROM s",
+    )
+    return {r["model"] for r in rows if _MODEL.match(r["model"])}
 
 
 def _owners(cmp, db: str) -> dict[str, set[str]]:

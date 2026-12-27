@@ -44,12 +44,17 @@ CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, valu
 CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
 CREATE TABLE oom_enterprise.edited (id int, name text, model text, arch jsonb, base text);
 CREATE TABLE oom_enterprise.notes (what text, n bigint);
+CREATE TABLE oom_enterprise.asked (id int, model text, name text, ttype text, relation text,
+  relation_field text, label jsonb, help jsonb, required boolean, stored boolean, options jsonb);
+CREATE TABLE oom_enterprise.shown (id int, model text, inherit_id int, priority int, arch jsonb);
+CREATE TABLE oom_enterprise.designs (id int, model text);
 CREATE FUNCTION oom_enterprise.keep(t text, k text DEFAULT 'table') RETURNS void LANGUAGE sql AS
   $$ INSERT INTO oom_enterprise.tables VALUES (t, 'e_' || t, k, replace(t, '_', '.')) $$;
 """
 # For the books: the last day of the month n months from now, an account, and an entry with its
 # items as [[account, balance, {other column: value}], ...], numbered <entry>01, <entry>02, ...
 KEEP += """
+SET check_function_bodies = off;  -- without the Invoicing app there are no such tables
 CREATE FUNCTION oom_enterprise.month(n int) RETURNS date LANGUAGE sql AS
   $$ SELECT (date_trunc('month', CURRENT_DATE) + (n + 1) * interval '1 month'
              - interval '1 day')::date $$;
