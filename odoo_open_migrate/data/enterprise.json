@@ -428,12 +428,26 @@
       ],
       "note": "A work order stays on the ticket it was made from."
     },
+    "field_service_worksheets": {
+      "app": "Field Service worksheets",
+      "verdict": "replaced",
+      "install": [
+        "pan_field_service",
+        "pan_field_service_worksheet",
+        "fieldservice_project"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-field-service",
+        "https://github.com/OCA/field-service"
+      ],
+      "note": "Worksheet templates and every filled in worksheet come along, on the work order of the job."
+    },
     "worksheets": {
-      "app": "Worksheets",
+      "app": "Worksheets of quality and maintenance",
       "verdict": "lost",
       "install": [],
       "repos": [],
-      "note": "Filled in worksheets are in the export only."
+      "note": "The worksheets of quality checks and maintenance requests are in the export only."
     },
     "sign": {
       "app": "Sign",
@@ -649,14 +663,26 @@
     },
     "timesheets": {
       "app": "Timesheets grid and timer",
-      "verdict": "partly",
+      "verdict": "replaced",
       "install": [
-        "hr_timesheet_time_control"
+        "pan_timesheets"
       ],
       "repos": [
-        "https://github.com/OCA/timesheet"
+        "https://github.com/pantalytics/odoo-open-timesheets"
       ],
-      "note": "All hours stay, and start and stop buttons are there. The weekly grid and approval of hours are not."
+      "note": "The week grid, approved hours and running timers come along. An approved hour stays closed."
+    },
+    "timesheets_sale": {
+      "app": "Invoicing of approved hours",
+      "verdict": "replaced",
+      "install": [
+        "pan_timesheets",
+        "pan_timesheets_sale"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-timesheets"
+      ],
+      "note": "What was invoiced stays invoiced. The choice to invoice approved hours only comes along."
     },
     "quality": {
       "app": "Quality",
@@ -771,12 +797,14 @@
     },
     "appointments": {
       "app": "Appointments",
-      "verdict": "partly",
+      "verdict": "replaced",
       "install": [
-        "resource_booking"
+        "pan_appointments"
       ],
-      "repos": ["https://github.com/OCA/calendar", "https://github.com/OCA/web"],
-      "note": "Meetings stay in the calendar. OCA's Resource Booking lets customers book again; set up your appointment types again."
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-appointments"
+      ],
+      "note": "Appointment types, opening hours, questions and booked meetings come along. Links to book that you sent go on working. The page with all of them has a new address."
     },
     "rooms": {
       "app": "Meeting rooms",
@@ -956,6 +984,7 @@
     "hr_work_entry_holidays_enterprise": "not_needed",
     "hr_work_entry_planning": "payroll",
     "hr_work_entry_planning_attendance": "payroll",
+    "industry_fsm_report": "field_service_worksheets",
     "industry_fsm_sale_subscription": "subscriptions",
     "iot": "iot",
     "l10n_ae_cleartax": "tax_service",
@@ -1069,8 +1098,8 @@
     "sale_purchase_inter_company_rules": "inter_company_orders",
     "sale_purchase_stock_inter_company_rules": "inter_company_orders",
     "sale_stock_renting": "rental_stock",
-    "sale_timesheet_enterprise": "timesheets",
-    "sale_timesheet_enterprise_holidays": "timesheets",
+    "sale_timesheet_enterprise": "timesheets_sale",
+    "sale_timesheet_enterprise_holidays": "timesheets_sale",
     "sign_ai": "ai",
     "sign_emsigner": "sign_services",
     "sign_itsme": "sign_services",
@@ -1109,7 +1138,7 @@
     "website_sale_subscription": "subscriptions",
     "website_sale_ups": "carriers",
     "website_studio": "studio",
-    "worksheet": "worksheets"
+    "worksheet": "not_needed"
   },
   "patterns": [
     ["test_*", "not_needed"],

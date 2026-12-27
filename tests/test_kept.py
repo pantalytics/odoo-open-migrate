@@ -97,7 +97,8 @@ CORE = re.compile(  # Community's own models, as far as the load scripts use the
     r"|account\.(account|bank\.statement\.line|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"
 )
 NOT_OURS = {"pan_changed", "pan_refused", "pan_saved"}  # values of a selection
-NOT_OURS |= {"pan_loan_sync_later", "pan_loan_undo"}  # keys of the context
+NOT_OURS |= {"pan_loan_sync_later", "pan_loan_undo", "pan_worksheet_import"}  # context
+NOT_OURS |= {"pan_appointment_import"}
 MODULES = {f"pan_{n}" for n in ("accounting", "documents", "field_service", "helpdesk", "sign")}
 MODULES |= {
     "pan_accounting_bank_sync",
@@ -107,14 +108,18 @@ MODULES |= {
     "pan_accounting_transfer",
     "pan_approvals",
     "pan_approvals_purchase",
+    "pan_appointments",
     "pan_barcode",
     "pan_dashboards",
+    "pan_field_service_worksheet",
     "pan_marketing_automation",
     "pan_planning",
     "pan_planning_project",
     "pan_planning_sale",
     "pan_rental",
     "pan_rental_stock",
+    "pan_timesheets",
+    "pan_timesheets_sale",
     "pan_website_rental",
 }
 

@@ -167,5 +167,40 @@
     "automation.record": "configuration_id is_orphan_record is_test model pan_end_reason res_id state",
     "automation.record.step": "configuration_id configuration_step_id do_not_wait error_trace expiry_date is_test mail_clicked_on mail_opened_on mail_replied_on mail_status name pan_not_sent pan_reason pan_run parent_id parent_position processed_on record_id scheduled_date state step_type trigger_type",
     "mailing.trace": "mass_mailing_id pan_record_step_id"
+  },
+  "appointments": {
+    "calendar.alarm": "pan_default_reminder",
+    "pan.appointment.answer": "name question_id sequence",
+    "pan.appointment.invite": "choice resource_ids short_code token type_ids user_ids",
+    "pan.appointment.question": "active answer_ids extra_comment is_default is_reusable name placeholder question_required question_type sequence",
+    "pan.appointment.resource": "active capacity company_id description linked_resource_ids name resource_calendar_id resource_id sequence shareable",
+    "pan.appointment.slot": "allday end_datetime end_hour resource_ids slot_type start_datetime start_hour type_id user_ids weekday",
+    "pan.appointment.type": "active allow_guests assign auto_confirm based_on category company_id country_ids duration end_datetime hide_duration hide_timezone interval is_published location_id manage_capacity manual_above max_schedule_days message_confirmation message_intro min_cancellation_hours min_schedule_hours name question_ids reminder_ids resource_ids sequence show_avatars start_datetime tz user_capacity user_id user_ids videocall"
+  },
+  "appointment_bookings": {
+    "pan.appointment.answer": "name question_id",
+    "pan.appointment.answer.input": "booking_id question_id value_answer_id value_text",
+    "pan.appointment.booking": "_is_importing answer_ids event_id guest_ids invite_id line_ids partner_id places start state stop token type_id user_id",
+    "pan.appointment.booking.line": "capacity_reserved capacity_used resource_id",
+    "pan.appointment.type": "based_on"
+  },
+  "timesheets": {
+    "account.analytic.line": "pan_approval_state",
+    "hr.employee": "pan_timesheet_approver_id",
+    "pan.timesheet.approval": "date_from date_to employee_id",
+    "pan.timesheet.timer": "employee_id name project_id started_on task_id user_id",
+    "res.company": "pan_remind_approver pan_remind_approver_delay pan_remind_approver_interval pan_remind_employee pan_remind_employee_delay pan_remind_employee_interval pan_timer_minimum pan_timer_rounding"
+  },
+  "timesheets_sale": {
+    "res.company": "pan_invoice_approved",
+    "sale.order.line": "_prepare_qty_delivered"
+  },
+  "worksheets": {
+    "fsm.order": "is_closed pan_source_id pan_source_model pan_worksheet_ids signed_on",
+    "fsm.order.type": "pan_worksheet_template_ids",
+    "pan.fsm.worksheet": "answer_ids name order_id template_id",
+    "pan.fsm.worksheet.answer": "choice_id choice_ids number_filled photo question_id signature value_check value_date value_number value_text",
+    "pan.fsm.worksheet.template": "active company_id name question_ids sequence",
+    "pan.fsm.worksheet.question": "help name option_ids question_type required sequence"
   }
 }
