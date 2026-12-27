@@ -27,8 +27,6 @@ OTHER_IDS = {
     "sale.order.template.option": "openupgrade_legacy_19_0_option_id",
     "sale.order.option": "",  # nothing keeps it: check 1 counts them
 }
-# Shipped records that go with another one or that no customer knows by name.
-QUIET = ("account.report", "mail.", "onboarding.", "survey.question", "survey.user", "website.")
 PROGRAM = ("ir.", "res.groups", "mail.message.subtype")  # parts of Odoo itself, not named when gone
 
 # Set-up a module ships and that is no business record. On a row nobody changed (its last

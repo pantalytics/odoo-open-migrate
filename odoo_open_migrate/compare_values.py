@@ -46,6 +46,7 @@ from .compare_sql import few
 from .compare_types import Side, text_sql
 from .runner import RunError
 
+LABELS = ("complete_name", "name", "title", "login")  # what a record is called, the first it has
 RENAMES = json.loads((Path(__file__).parent / "data" / "renames.json").read_text())
 NAMED = 25  # records that went with an app, shown by name
 MAX_ANSWER = 8_000_000  # bytes that one statement is expected to answer
@@ -396,10 +397,11 @@ class Values(Look):
                 self.went_wrong.append(
                     f"{len(changed)} {t.model} you had changed are gone: ids {few(changed)}"
                 )
-            if t.model in known.SETUP or t.model.startswith(known.QUIET):
+            went = went - changed
+            if not went:
                 continue
             columns = self.ref.columns[t.name]
-            label = next((c for c in ("complete_name", "name", "title") if c in columns), None)
+            label = next((c for c in LABELS if c in columns), None)
             if label is None:
                 self.went.append((t.model, "", len(went)))
                 continue
