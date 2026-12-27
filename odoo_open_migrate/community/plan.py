@@ -12,6 +12,11 @@ HERE = Path(__file__).parent
 LOADS = {
     "accounting": "pan_accounting",
     "payments": "pan_accounting",
+    "loans": "pan_accounting_loan",
+    "deferrals": "pan_accounting_deferral",
+    "transfers": "pan_accounting_transfer",
+    "fiscal_categories": "pan_accounting_fiscal_category",
+    "bank_sync": "pan_accounting_bank_sync",
     "subscriptions": "product_contract",
     "helpdesk": "pan_helpdesk",
     "field_service": "pan_field_service",
@@ -95,9 +100,22 @@ WITH = {
         ("mrp_workcenter_productivity", "employee_cost > 0", ("employee_cost",)),
         ("mrp_workorder", "employee_costs_hour > 0", ("employee_costs_hour",)),
     ],
+    "pan_accounting_loan": [("account_loan", "TRUE", ())],
+    "pan_accounting_deferral": [
+        ("account_move_deferred_rel", "TRUE", ()),
+        ("account_move_line", "deferred_end_date IS NOT NULL", ("deferred_end_date",)),
+    ],
+    "pan_accounting_transfer": [("account_transfer_model", "TRUE", ())],
+    "pan_accounting_fiscal_category": [
+        ("account_fiscal_category", "TRUE", ()),
+        ("account_disallowed_expenses_category", "TRUE", ()),
+    ],
+    "pan_accounting_bank_sync": [
+        ("account_journal", "account_online_account_id IS NOT NULL", ("account_online_account_id",))
+    ],
 }
 # A repository that only such a module needs.
-REPOS: dict[str, list[str]] = {}
+REPOS = {"pan_accounting_deferral": ["https://github.com/OCA/account-closing"]}
 
 COLUMNS = (
     "SELECT coalesce(json_object_agg(name, columns), '{}') FROM (SELECT t.name, "

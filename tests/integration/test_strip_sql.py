@@ -157,3 +157,65 @@ def test_a_right_that_came_with_one_of_enterprises_stays(psql):
     psql(BOOKS + GROUPS + strip_sql(["helpdesk"]))
     theirs = "SELECT uid, gid FROM res_groups_users_rel WHERE gid NOT IN (52, 53) ORDER BY 1, 2"
     assert psql(theirs) == ["7|50", "7|51", "8|51", "9|50"]
+
+
+BANK = """
+INSERT INTO ir_module_module VALUES (3, 'account_online_synchronization', 'installed');
+INSERT INTO ir_model VALUES (3, 'account.online.link', false, 'base'),
+  (4, 'account.online.account', false, 'base'), (5, 'account.journal', false, 'base');
+INSERT INTO ir_model_data VALUES
+  (3, 'account_online_synchronization', 'model_account_online_link', 'ir.model', 3),
+  (4, 'account_online_synchronization', 'model_account_online_account', 'ir.model', 4),
+  (5, 'base', 'model_account_journal', 'ir.model', 5);
+CREATE TABLE account_online_link (id int PRIMARY KEY, name text, state text, client_id varchar,
+  refresh_token varchar, access_token varchar, provider_data text, a_new_secret text, last int);
+CREATE TABLE account_online_account (id int PRIMARY KEY, account_online_link_id int, name text,
+  account_number text, online_identifier varchar, account_data text);
+CREATE TABLE account_journal (id int PRIMARY KEY, name text);
+CREATE TABLE mail_message (id int PRIMARY KEY, model text, res_id int, date timestamp, body text,
+  subject text);
+CREATE TABLE mail_tracking_value (id int, mail_message_id int REFERENCES mail_message, field_id int,
+  old_value_char text, new_value_char text);
+INSERT INTO account_online_link VALUES (1, 'Demo Bank', 'connected', 'SECRET-client-1',
+  'SECRET-refresh-1', 'SECRET-access-1', '{"k": "SECRET-data"}', 'SECRET-new-1', 5);
+INSERT INTO account_online_account VALUES (1, 1, 'Current', 'NL91ABNA0417164300', 'SECRET-ident',
+  'SECRET-account');
+INSERT INTO account_journal VALUES (7, 'Bank');
+INSERT INTO ir_model_fields (id, model, name, ttype, store, state, field_description) VALUES
+  (300, 'account.online.link', 'client_id', 'char', true, 'base', '{"en_US": "Client"}'),
+  (301, 'account.online.link', 'state', 'char', true, 'base', '{"en_US": "State"}');
+INSERT INTO mail_message VALUES
+  (1, 'account.online.link', 1, now(), 'Client SECRET-client-1 failed', 'SECRET-access-1'),
+  (2, 'account.journal', 7, now(), 'No answer for SECRET-client-1 today', NULL),
+  (3, 'res.partner', 8, now(), 'Nothing to do with it', NULL);
+INSERT INTO mail_tracking_value VALUES (1, 1, 300, 'SECRET-client-0', 'SECRET-client-1'),
+  (2, 1, 301, 'draft', 'connected');
+"""
+EVERY_TABLE = """
+CREATE TEMP TABLE seen (t text);
+DO $$ DECLARE r record; n int; BEGIN
+  FOR r IN SELECT table_schema s, table_name t FROM information_schema.tables
+            WHERE table_schema IN ('public', 'oom_enterprise') AND table_type = 'BASE TABLE' LOOP
+    EXECUTE format('SELECT count(*) FROM %I.%I x WHERE position($1 IN x::text) > 0', r.s, r.t)
+      INTO n USING 'SECRET';
+    IF n > 0 THEN INSERT INTO seen VALUES (r.s || '.' || r.t); END IF;
+  END LOOP;
+END $$;
+SELECT 'found:' || t FROM seen;
+"""
+
+
+def test_no_key_to_a_bank_is_left_anywhere(psql):
+    """Looked for in every column of every table, the chatter's too."""
+    before = [x for x in psql(BOOKS + BANK + EVERY_TABLE) if x.startswith("found:")]
+    assert len(before) == 4, before
+    psql(strip_sql(["helpdesk", "account_online_synchronization"]))
+    assert not [x for x in psql(EVERY_TABLE) if x.startswith("found:")]
+    kept = "SELECT id, state FROM oom_enterprise.e_account_online_link"
+    assert psql(kept) == ["1|connected"]
+    assert psql("SELECT account_number FROM oom_enterprise.e_account_online_account") == [
+        "NL91ABNA0417164300"
+    ]
+    quoted = "SELECT body = 'No answer for *** today' FROM mail_message WHERE id = 2"
+    assert psql(quoted) == ["t"]
+    assert psql("SELECT id FROM oom_enterprise.e_mail_tracking_value") == ["2"]

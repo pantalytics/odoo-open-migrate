@@ -8,8 +8,14 @@ import pytest
 from odoo_open_migrate.community import plan
 from odoo_open_migrate.community.plan import Plan
 
-ALL = Plan(["pan_shop_floor", *plan.WITH], ["https://github.com/some/app"], [*plan.LOADS])
+CLOSING = "https://github.com/OCA/account-closing"
+SOME = "https://github.com/some/app"
+ALL = Plan(["pan_accounting", "pan_shop_floor", *plan.WITH], [SOME, CLOSING], [*plan.LOADS])
 KEPT = {
+    "account_loan": ["id"],
+    "account_move_line": ["id", "deferred_start_date", "deferred_end_date"],
+    "account_journal": ["id", "account_online_account_id"],
+    "account_transfer_model": ["id"],
     "mrp_workcenter": ["id", "employee_costs_hour"],
     "mrp_workcenter_productivity": ["id", "employee_cost"],
 }
@@ -40,6 +46,12 @@ def columns(tables=KEPT):
         (["e_mrp_workcenter VALUES (1, 42.5)"], ["pan_shop_floor_cost"]),
         (["e_mrp_workcenter_productivity VALUES (1, NULL)"], []),
         (["e_mrp_workcenter_productivity VALUES (1, 30)"], ["pan_shop_floor_cost"]),
+        (["e_account_loan VALUES (1)"], ["pan_accounting_loan"]),
+        (["e_account_move_line VALUES (1, NULL, NULL)"], []),
+        (["e_account_move_line VALUES (1, 'x', 'y')"], ["pan_accounting_deferral"]),
+        (["e_account_journal VALUES (1, NULL)"], []),
+        (["e_account_journal VALUES (1, 4)"], ["pan_accounting_bank_sync"]),
+        (["e_account_transfer_model VALUES (1)"], ["pan_accounting_transfer"]),
     ],
 )
 def test_a_module_comes_when_there_is_a_row_for_it(rows, found):
@@ -47,16 +59,23 @@ def test_a_module_comes_when_there_is_a_row_for_it(rows, found):
 
 
 def test_a_table_or_column_the_backup_lacks_is_not_asked_for():
+    asked = plan.question(ALL.install, columns({"account_journal": ["id"]}))
+    assert "account_journal" not in asked and "account_loan" not in asked
     asked = plan.question(ALL.install, columns({"mrp_workcenter": ["id"]}))
     assert "mrp_workcenter" not in asked and "mrp_workorder" not in asked
-    assert plan.question(["pan_shop_floor"], columns()) == "SELECT '[]'"
+    assert plan.question(["pan_accounting", "pan_shop_floor"], columns()) == "SELECT '[]'"
 
 
-def test_what_is_left_out_takes_its_load_along():
-    left = plan.only(ALL, [])
-    assert left.install == ["pan_shop_floor"]
-    assert "shop_floor" in left.loads and "shop_floor_cost" not in left.loads
-    assert plan.only(ALL, ["pan_shop_floor_cost"]) == ALL
+def test_what_is_left_out_takes_its_load_and_its_repository_along():
+    left = plan.only(ALL, ["pan_accounting_loan"])
+    assert left.install == ["pan_accounting", "pan_shop_floor", "pan_accounting_loan"]
+    assert CLOSING not in left.repos and SOME in left.repos
+    assert "loans" in left.loads and "accounting" in left.loads and "shop_floor" in left.loads
+    others = {"deferrals", "transfers", "fiscal_categories", "bank_sync", "shop_floor_cost"}
+    assert not others & set(left.loads)
+    assert "shop_floor_cost" in plan.only(ALL, ["pan_shop_floor_cost"]).loads
+    assert plan.only(ALL, ["pan_accounting_deferral"]).repos == ALL.repos
+    assert plan.only(ALL, [*plan.WITH]) == ALL
 
 
 def test_every_module_that_may_be_left_out_has_a_load():

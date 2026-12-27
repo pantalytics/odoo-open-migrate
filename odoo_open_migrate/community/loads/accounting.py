@@ -2,7 +2,8 @@
 
 Entries, payments, bank statements and reconciliations are Community's own and stay as they
 are. This script gives the assets around them a place; `payments.py` does follow-up, batch
-payments and budgets. What goes where:
+payments and budgets; `loans.py`, `deferrals.py`, `transfers.py`, `fiscal_categories.py` and
+`bank_sync.py` the rest, each only when the backup has some. What goes where:
 
     account_asset, state model   account.asset.profile
     account_asset                account.asset, with one line per depreciation entry. The posted
@@ -13,10 +14,9 @@ payments and budgets. What goes where:
                                  become such lines, with the same date and amount, and go
     account_fiscal_year          account.fiscal.year
 
-No posted entry is written, except the link from its items to the asset. Not carried, each
-said in the report when the backup had it: loans, automatic transfers, the link of a deferral
-to its bill (the entries of all three stay), pausing an asset (it waits without a plan), and
-the parent of a value increase (it is named in the notes of the asset).
+No posted entry is written, except the link from its items to the asset. Not carried: pausing
+an asset, which the report says (it waits without a plan), and the parent of a value increase (it
+is named in the notes of the asset).
 """
 
 from collections import defaultdict
@@ -30,22 +30,6 @@ quiet += " mail_auto_subscribe_no_notify"
 env = env(context={**env.context, "active_test": False, **dict.fromkeys(quiet.split(), True)})
 cr = env.cr
 TODAY = fields.Date.context_today(env.user)
-
-
-def select(table, where="TRUE", order="id"):
-    """Kept rows of a table as large as Community's journal items: only the ones needed."""
-    if not kept.has(table):
-        return []
-    cr.execute(f"SELECT * FROM {kept._from(table)} WHERE {where} ORDER BY {order}")
-    names = [c.name for c in cr.description]
-    return [dict(zip(names, row, strict=True)) for row in cr.fetchall()]
-
-
-def todo(table, rows=None):
-    """The rows an earlier run did not carry."""
-    cr.execute("SELECT id FROM oom_enterprise.carried WHERE name = %s", (table,))
-    done = {i for (i,) in cr.fetchall()}
-    return [r for r in (kept.rows(table) if rows is None else rows) if r["id"] not in done]
 
 
 def linked(table, first):
@@ -153,7 +137,7 @@ class Profiles:
 def load_models(rows, profiles):
     """Asset models. Creating one makes it the default of its account, which would turn the
     next bill into an asset: only an account that did that before keeps it."""
-    options = {r["id"]: r for r in select("account_account")}
+    options = {r["id"]: r for r in kept.select("account_account")}
     chosen = linked("account_account_account_asset_rel", "account_account")
     models, done = {}, []
     for row in rows:
@@ -188,21 +172,21 @@ def set_defaults(automatic, profiles):
 
 
 def load_assets():
-    rows = todo("account_asset")
+    rows = kept.todo("account_asset")
     if not rows:
         return
     profiles = Profiles(rows)
     models, automatic = load_models([r for r in rows if r["state"] == "model"], profiles)
     rows = [r for r in rows if r["state"] != "model"]
     groups = {}
-    for row in todo("account_asset_group"):
+    for row in kept.todo("account_asset_group"):
         vals = {"name": kept.text(row["name"])[:64], "company_id": company_of(row)}
         groups[row["id"]] = env["account.asset.group"].create(vals).id
     kept.moved("account.asset.group", "account.asset.group", groups)
     kept.carried("account_asset_group", list(groups))
 
     moves = defaultdict(list)
-    kept_moves = select("account_move", "asset_id IS NOT NULL")
+    kept_moves = kept.select("account_move", "asset_id IS NOT NULL")
     ids = tuple(m["id"] for m in kept_moves) or (0,)
     cr.execute("SELECT id, state, date FROM account_move WHERE id IN %s", (ids,))
     now = {i: (state, date) for i, state, date in cr.fetchall()}
@@ -418,7 +402,7 @@ def compare(rows, new):
 
 
 def load_fiscal_years():
-    rows = todo("account_fiscal_year")
+    rows = kept.todo("account_fiscal_year")
     for row in rows:
         vals = {n: row[n] for n in ("name", "date_from", "date_to")}
         year = env["account.fiscal.year"].create({**vals, "company_id": company_of(row)})
@@ -426,24 +410,5 @@ def load_fiscal_years():
     kept.carried("account_fiscal_year", [r["id"] for r in rows])
 
 
-STAYS = {
-    "account_loan": "Loans: {} not carried. The entries they made are there, and a draft entry "
-    "still posts itself on its date.",
-    "account_transfer_model": "Automatic transfers: {} not carried. Their entries are there.",
-    "account_move_deferred_rel": "Deferred entries: {} are there, and post on their date, but the "
-    "bill or invoice no longer lists them.",
-}
-
-
-def say_what_stays():
-    for table, text in STAYS.items():
-        if kept.has(table):
-            cr.execute(f"SELECT count(*) FROM {kept._from(table)}")
-            count = cr.fetchone()[0]
-            if count:
-                kept.note(text.format(count))
-
-
 load_assets()
 load_fiscal_years()
-say_what_stays()

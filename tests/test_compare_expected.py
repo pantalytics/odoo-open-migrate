@@ -158,3 +158,49 @@ def test_records_that_only_got_other_ids_are_the_same_when_every_one_is_there(ru
     assert "with ids of the open app's own" in records(runner, tmp_path)["detail"]
     runner.dbs["work"].execute("DELETE FROM account_asset WHERE id = 12")
     assert "account.asset 3 to 2" in records(runner, tmp_path)["detail"].split("; expected")[0]
+
+
+PLANNED = "entries of a loan that the open app planned again"
+
+
+@pytest.fixture
+def planned(runner):
+    """Entry 13 was a draft with two items. Now 20 and 21 do the same, with items of their own."""
+    for db in runner.dbs.values():
+        db.execute("ALTER TABLE account_move ADD COLUMN state text DEFAULT 'posted'")
+    runner.dbs["ref"].executescript(
+        "INSERT INTO account_move VALUES (13, 'draft');"
+        "INSERT INTO account_move_line VALUES (130, 13), (131, 13);"
+    )
+    runner.dbs["work"].executescript(
+        "INSERT INTO account_move VALUES (20, 'draft'), (21, 'draft');"
+        "INSERT INTO account_move_line VALUES (200, 20), (201, 20), (210, 21), (211, 21);"
+    )
+    runner.said["replaced"] = {"account.move": [[PLANNED, [13]]]}
+    runner.said["made"]["account.move"] = [["the entries of a loan still to come", [20, 21]]]
+    return runner
+
+
+def test_a_draft_that_was_planned_again_is_expected_with_its_items(planned, tmp_path):
+    result = records(planned, tmp_path)
+    assert result["ok"] is True, result["detail"]
+    assert f"1 {PLANNED}" in result["detail"]
+    assert "2 made for the entries of a loan still to come" in result["detail"]
+
+
+@pytest.mark.parametrize(
+    ("db", "sql"),
+    [
+        ("ref", "UPDATE account_move SET state = 'posted' WHERE id = 13"),
+        ("ref", "INSERT INTO account_move VALUES (14, 'draft')"),
+        ("ref", "INSERT INTO account_move_line VALUES (102, 10)"),
+        ("work", "INSERT INTO account_move VALUES (22, 'draft')"),
+        ("work", "INSERT INTO account_move_line VALUES (102, 10)"),
+    ],
+    ids=["it was posted", "another draft went", "a posted item went", "one more", "an item more"],
+)
+def test_nothing_else_goes_or_comes_with_them(planned, tmp_path, db, sql):
+    planned.dbs[db].execute(sql)
+    result = records(planned, tmp_path)
+    assert result["ok"] is False, result["detail"]
+    assert "account.move" in result["detail"].split("differ: ")[1].split("; expected")[0]

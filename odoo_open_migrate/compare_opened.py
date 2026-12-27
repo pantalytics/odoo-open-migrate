@@ -33,6 +33,30 @@ PAYMENTS = ("payment_method_line_id", "payment_method_id", "outstanding_account_
 SAME = ["product_id", "sale_line_id", "picking_id", "state", "location_id", "location_dest_id"]
 PARTS = ["quantity", "product_qty", "product_uom_qty", "packaging_uom_qty", "weight", "value"]
 
+# What stays of a connection; the same list as `oom_enterprise.of_a_connection` in strip.sql.
+CONNECTION = [
+    "id",
+    "name",
+    "state",
+    "active",
+    "company_id",
+    "currency_id",
+    "account_online_link_id",
+    "account_number",
+    "balance",
+    "provider_type",
+    "last_sync",
+    "last_refresh",
+    "auto_sync",
+    "expiring_synchronization_date",
+    "create_date",
+    "create_uid",
+    "write_date",
+    "write_uid",
+]
+BANK = ("account_online_link", "account_online_account")
+TEXT = ("text", "varchar")
+
 
 class Opened:
     def __init__(self, cmp, values):
@@ -60,6 +84,7 @@ class Opened:
         self._campaigns()
         self._approvals()
         self.named |= rentals(cmp, values.ref.columns)
+        self.named |= keys_taken_out(cmp, values.ref.columns)
 
     def now(self, model: str, old: int) -> tuple[str, int] | None:
         for first, there, new, n in self.became.get(model, ()):
@@ -382,3 +407,39 @@ def _split(cmp, columns, out) -> None:
             out["stock_move_line", "move_id"] |= lines
             for c in parts:
                 out["stock_move", c].add(move)
+
+
+def keys_taken_out(cmp, columns: dict[str, dict]) -> dict[tuple[str, str], set[int]]:
+    """{("mail_message", column): ids}: a message about a bank account that quoted a key to the
+    bank. strip.sql wrote *** over it. Only when the text is what it was with exactly the keys
+    taken out: one that lost anything else still differs. No key is read out of the database."""
+    keys = [
+        f'SELECT t."{name}" AS value FROM {table} t WHERE length(t."{name}") >= 8'
+        for table in BANK
+        for name, kind in sorted(columns.get(table, {}).items())
+        if name not in CONNECTION and kind in TEXT
+    ]
+    if not keys or not cmp.both("mail_message"):
+        return {}
+    out = {}
+    for column in ("body", "subject"):
+        if column not in columns.get("mail_message", {}):
+            continue
+        found = cmp.q(
+            "ref",
+            "WITH RECURSIVE keys AS (SELECT row_number() OVER () AS n, value FROM "
+            f"({' UNION '.join(keys)}) k), texts AS (SELECT m.id, 0::bigint AS n, "
+            f"m.{column}::text AS value FROM mail_message m WHERE m.model = 'account.journal' "
+            f"AND EXISTS (SELECT 1 FROM keys k WHERE position(k.value IN m.{column}) > 0) "
+            "UNION ALL SELECT t.id, k.n, replace(t.value, k.value, '***') "
+            "FROM texts t JOIN keys k ON k.n = t.n + 1) "
+            "SELECT t.id, md5(t.value) AS now FROM texts t "
+            "WHERE t.n = (SELECT count(*) FROM keys)",
+        )
+        if not found:
+            continue
+        ids = ", ".join(str(int(r["id"])) for r in found)
+        sql = f"SELECT m.id, md5(m.{column}) AS now FROM mail_message m WHERE m.id IN ({ids})"
+        now = {r["id"]: r["now"] for r in cmp.q("work", sql)}
+        out["mail_message", column] = {r["id"] for r in found if now.get(r["id"]) == r["now"]}
+    return out

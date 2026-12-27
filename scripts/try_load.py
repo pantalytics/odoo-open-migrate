@@ -49,6 +49,44 @@ CREATE TABLE oom_enterprise.notes (what text, n bigint);
 CREATE FUNCTION oom_enterprise.keep(t text, k text DEFAULT 'table') RETURNS void LANGUAGE sql AS
   $$ INSERT INTO oom_enterprise.tables VALUES (t, 'e_' || t, k, replace(t, '_', '.')) $$;
 """
+# For the books: the last day of the month n months from now, an account, and an entry with its
+# items as [[account, balance, {other column: value}], ...], numbered <entry>01, <entry>02, ...
+KEEP += """
+CREATE FUNCTION oom_enterprise.month(n int) RETURNS date LANGUAGE sql AS
+  $$ SELECT (date_trunc('month', CURRENT_DATE) + (n + 1) * interval '1 month'
+             - interval '1 day')::date $$;
+CREATE FUNCTION oom_enterprise.account(i int, n text, t text) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO account_account (id, name, account_type, code_store, active, reconcile) VALUES
+    (i, jsonb_build_object('en_US', n), t, jsonb_build_object('1', (i * 100)::text), true, false);
+  INSERT INTO account_account_res_company_rel (account_account_id, res_company_id) VALUES (i, 1) $$;
+CREATE FUNCTION oom_enterprise.entry(i int, day date, st text, items jsonb, back int DEFAULT NULL,
+                                     kind text DEFAULT 'entry', partner int DEFAULT NULL)
+  RETURNS int LANGUAGE sql AS $$
+  INSERT INTO account_move (id, name, journal_id, company_id, currency_id, state, move_type,
+      auto_post, date, invoice_date, partner_id, commercial_partner_id, reversed_entry_id,
+      sequence_prefix, sequence_number, invoice_currency_rate)
+    SELECT i, CASE WHEN st <> 'draft' THEN j.code || '/' || i END, j.id, 1, c.currency_id, st, kind,
+      CASE WHEN st = 'draft' THEN 'at_date' ELSE 'no' END, day,
+      CASE WHEN kind <> 'entry' THEN day END, partner, partner, back, j.code || '/', i, 1
+    FROM res_company c JOIN account_journal j ON j.company_id = c.id WHERE c.id = 1 AND j.code =
+      CASE WHEN kind = 'entry' THEN 'MISC' WHEN kind LIKE 'in%' THEN 'BILL' ELSE 'INV' END;
+  INSERT INTO account_move_line (id, move_id, company_id, journal_id, currency_id,
+      company_currency_id, display_type, parent_state, date, move_name, name, account_id,
+      partner_id, analytic_distribution, debit, credit, balance, amount_currency, quantity,
+      price_unit, price_subtotal, deductible_amount)
+    SELECT i * 100 + n, i, 1, m.journal_id, m.currency_id, m.currency_id,
+      coalesce(x -> 2 ->> 'type', 'product'), st, day, m.name, 'Item ' || n, (x ->> 0)::int,
+      coalesce((x -> 2 ->> 'partner')::int, partner), x -> 2 -> 'analytic', greatest(b, 0),
+      greatest(-b, 0), b, b, 1, abs(b), abs(b), 100
+    FROM account_move m, jsonb_array_elements(items) WITH ORDINALITY y(x, n),
+      LATERAL (SELECT (x ->> 1)::numeric AS b) z WHERE m.id = i;
+  SELECT i $$;
+CREATE FUNCTION oom_enterprise.books() RETURNS void LANGUAGE sql AS $$
+  CREATE TABLE oom_enterprise.test_books AS SELECT id, move_id, date, account_id, balance,
+    parent_state FROM account_move_line;
+  SELECT setval(pg_get_serial_sequence(t, 'id'), n) FROM (VALUES ('account_account', 1000000),
+    ('account_move', 1000000), ('account_move_line', 100000000)) v(t, n) $$;
+"""
 
 
 def main() -> int:

@@ -31,6 +31,10 @@ class Kept:
             f"CREATE TABLE IF NOT EXISTS {self.SCHEMA}.made "
             "(model text, id int, why text, PRIMARY KEY (model, id))"
         )
+        self.cr.execute(
+            f"CREATE TABLE IF NOT EXISTS {self.SCHEMA}.replaced "
+            "(model text, id int, why text, PRIMARY KEY (model, id))"
+        )
 
     def has(self, table):
         """Whether the backup had this Enterprise table, or Enterprise columns on this one."""
@@ -60,6 +64,20 @@ class Kept:
         self.cr.execute(f"SELECT * FROM {self._from(table)} ORDER BY {by}")
         names = [c.name for c in self.cr.description]
         return [dict(zip(names, row, strict=True)) for row in self.cr.fetchall()]
+
+    def select(self, table, where="TRUE", order="id"):
+        """Kept rows of a table as large as Community's journal items: only the ones needed."""
+        if not self.has(table):
+            return []
+        self.cr.execute(f"SELECT * FROM {self._from(table)} WHERE {where} ORDER BY {order}")
+        names = [c.name for c in self.cr.description]
+        return [dict(zip(names, row, strict=True)) for row in self.cr.fetchall()]
+
+    def todo(self, table, rows=None):
+        """The rows an earlier run did not carry."""
+        self.cr.execute(f"SELECT id FROM {self.SCHEMA}.carried WHERE name = %s", (table,))
+        done = {i for (i,) in self.cr.fetchall()}
+        return [r for r in (self.rows(table) if rows is None else rows) if r["id"] not in done]
 
     def properties(self, model, names):
         """{record id: {field: {company id as text: value}}}, the way a column holds a value
@@ -101,6 +119,16 @@ class Kept:
             return {}
         return self.pairs(*found)
 
+    def many(self, model, relation):
+        """`linked` for the one many2many of `model` to `relation`, whatever its name was."""
+        self.cr.execute(
+            f"SELECT name FROM {self.SCHEMA}.fields "
+            "WHERE model = %s AND relation = %s AND ttype = 'many2many'",
+            (model, relation),
+        )
+        names = [n for (n,) in self.cr.fetchall()]
+        return self.linked(model, names[0]) if len(names) == 1 else {}
+
     def pointing(self, table, relation, name):
         """The column of a kept `table` that pointed to a `relation`, by what the backup says of
         its own fields: `name` when there is one, or the only one there is, else None."""
@@ -138,11 +166,21 @@ class Kept:
             (model, list(ids), why),
         )
 
-    def expected(self, most=5000):
+    def replaced(self, model, ids, why):
+        """Drafts of the backup that are gone because the open app planned the same again, more
+        or fewer of them: for quality check 1, which looks up that each was a draft."""
+        self.cr.execute(
+            f"INSERT INTO {self.SCHEMA}.replaced SELECT %s, unnest(%s::int[]), %s "
+            "ON CONFLICT DO NOTHING",
+            (model, list(ids), why),
+        )
+
+    def expected(self, most=5000, most_named=100_000):
         """For quality check 1, by id: {"moved": {model: [[old, new model, new]]}, "made":
-        {model: [[why, ids]]}}. Moved: records of a model Community has too that are something
-        else now, like a draft entry that is an asset's line. A model with more than `most` is
-        left out, and the check then only says that it differs."""
+        {model: [[why, ids]]}, "replaced": the same}. Moved: records of a model Community has too
+        that are something else now, like a draft entry that is an asset's line. A model with more
+        than `most` (`most_named` for the other two) is left out, and the check then only says that
+        it differs."""
         self.cr.execute(
             "SELECT model, json_agg(json_build_array(old, new_model, new) ORDER BY old) "
             f"FROM {self.SCHEMA}.moved GROUP BY model "
@@ -150,15 +188,17 @@ class Kept:
             (most,),
         )
         moved = {model: rows for model, rows in self.cr.fetchall() if model in self.env}
-        self.cr.execute(
-            f"SELECT model, why, array_agg(id ORDER BY id) FROM {self.SCHEMA}.made "
-            "GROUP BY model, why HAVING count(*) <= %s ORDER BY model, why",
-            (most,),
-        )
-        made = {}
-        for model, why, ids in self.cr.fetchall():
-            made.setdefault(model, []).append([why, ids])
-        return {"moved": moved, "made": made}
+        out = {"moved": moved}
+        for name in ("made", "replaced"):
+            self.cr.execute(
+                f"SELECT model, why, array_agg(id ORDER BY id) FROM {self.SCHEMA}.{name} "
+                "GROUP BY model, why HAVING count(*) <= %s ORDER BY model, why",
+                (most_named,),
+            )
+            out[name] = {}
+            for model, why, ids in self.cr.fetchall():
+                out[name].setdefault(model, []).append([why, ids])
+        return out
 
     def became(self):
         """For quality check 13, which compares each record with what it is now: {model: [[old,

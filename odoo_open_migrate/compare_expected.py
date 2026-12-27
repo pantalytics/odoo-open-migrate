@@ -2,7 +2,7 @@
 
 A draft depreciation entry of Enterprise becomes a line of the open app's asset, an asset model a
 profile, and a script now and then adds a record of its own. The load scripts write down which
-record became which (`kept.moved`, `kept.made`), settle.py passes that on by id
+record became which (`kept.moved`, `kept.made`, `kept.replaced`), settle.py passes that on by id
 (`expected` in settled.json), and it is taken for an answer only when it adds up: every record the
 check misses is named, each has a record of its own on the target, and that record is there.
 """
@@ -64,28 +64,47 @@ def rewritten(cmp, model: str, ref: set[int], work: set[int], present) -> str | 
     return ", ".join(others) or "the same records, with ids of the open app's own"
 
 
+def _planned_again(cmp, model: str, gone: set[int]) -> tuple[set[int], list[str]]:
+    """Of `gone`, the drafts an open app threw away and planned anew. The backup has to say that
+    each was a draft: something posted never goes this way."""
+    said = _said(cmp).get("replaced", {}).get(model, [])
+    ids = gone & {i for _why, some in said for i in some}
+    if model != "account.move" or not ids:
+        return set(), []
+    some = ", ".join(map(str, sorted(ids)))
+    sql = f"SELECT id FROM account_move WHERE state = 'draft' AND id IN ({some})"
+    if {r["id"] for r in cmp.q("ref", sql)} != ids:
+        return set(), []
+    return ids, [f"{len(ids & set(some))} {why}" for why, some in said if ids & set(some)]
+
+
+def _parents(cmp, db: str, model: str, ids: set[int]) -> dict[int, int]:
+    """{line: the record it is a line of}"""
+    _parent, column = LINES[model]
+    table, some = model.replace(".", "_"), ", ".join(map(str, sorted(ids))) or "0"
+    sql = f'SELECT t.id, t."{column}" AS parent FROM "{table}" t WHERE t.id IN ({some})'
+    return {r["id"]: r["parent"] for r in cmp.q(db, sql)}
+
+
 def turned(cmp, model: str, gone: set[int], present) -> tuple[set[int], list[str]]:
     """Of `gone`, the records that are another record on the target, or a line of one, and why."""
     now = {old: there for old, there in _moved(cmp, model).items() if old in gone}
     if model in LINES and not now:
-        parent, column = LINES[model]
-        moved = _moved(cmp, parent)
-        if not moved or not gone:
+        parent = LINES[model][0]
+        if not gone or not (_moved(cmp, parent) or _said(cmp).get("replaced", {}).get(parent)):
             return set(), []
-        rows = cmp.q(
-            "ref",
-            f'SELECT t.id, t."{column}" AS parent FROM "{model.replace(".", "_")}" t '
-            f"WHERE t.id IN ({', '.join(str(int(i)) for i in sorted(gone))})",
-        )
-        of = {r["id"]: r["parent"] for r in rows if r["parent"] in moved}
+        of = _parents(cmp, "ref", model, gone)
         parents = set(of.values())
-        if present(cmp, "work", parent, parents) or not _there(
-            cmp, present, {i: moved[i] for i in parents}
-        ):
-            return set(), []
-        return set(of), [f"{len(of)} of {len(parents)} {parent} that became something else"]
-    words = _there(cmp, present, now)
-    return (set(now), words) if words else (set(), [])
+        parents -= present(cmp, "work", parent, parents)
+        parents, _words = turned(cmp, parent, parents, present)
+        of = {line for line, record in of.items() if record in parents}
+        words = f"{len(of)} of {len(parents)} {parent} that became something else"
+        return (of, [words]) if of else (set(), [])
+    again, why = _planned_again(cmp, model, gone)
+    words = _there(cmp, present, now) if now else []
+    if words is None:
+        return again, why
+    return again | set(now), words + why
 
 
 def added(cmp, model: str, made: set[int]) -> tuple[set[int], list[str]]:
@@ -95,4 +114,11 @@ def added(cmp, model: str, made: set[int]) -> tuple[set[int], list[str]]:
         if here := made & set(ids):
             found |= here
             words.append(f"{len(here)} made for {why}")
+    if model in LINES and (rest := made - found):
+        parent = LINES[model][0]
+        of = _parents(cmp, "work", model, rest)
+        parents, _words = added(cmp, parent, set(of.values()))
+        if lines := {line for line, record in of.items() if record in parents}:
+            found |= lines
+            words.append(f"{len(lines)} of {len(parents)} {parent} made by an open app")
     return found, words
