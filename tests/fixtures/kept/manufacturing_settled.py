@@ -59,8 +59,9 @@ assert running.state == "done"
 old = steps.time_ids.filtered(lambda t: t.pan_employee_id.name == "Bram")
 assert old.pan_hourly_cost == 20  # what Bram costs now
 # The parts 96, the bench 120 and Bram 30 (half of one hour was on another order), Cato's ten
-# minutes 4.17, and the seconds Anna was clocked in here.
-assert abs(running.move_finished_ids.value - 250.17) < 0.5
+# minutes 4.17, and what Anna was clocked in here: the bench 60 and Anna 30 an hour.
+worth = 250.17 + clock.duration * (60 + 30) / 60
+assert abs(running.move_finished_ids.value - worth) < 0.06, (running.move_finished_ids.value, worth)
 # One that was planned: from the start.
 planned.button_plan()
 planned.workorder_ids[0].with_user(ann).button_start()

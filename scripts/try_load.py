@@ -85,7 +85,8 @@ def main() -> int:
             stdout=subprocess.DEVNULL,
         )
 
-    mounts, paths = [], [CORE]
+    # One data folder for every step: a file that one writes, the next has to find.
+    mounts, paths = ["-v", f"{net}-data:/var/lib/odoo"], [CORE]
     for i, folder in enumerate(a.addons):
         mounts += ["-v", f"{Path(folder).resolve()}:/mnt/addons/{i}:ro"]
         paths.append(f"/mnt/addons/{i}")
@@ -176,7 +177,8 @@ def main() -> int:
     finally:
         if not a.keep_db:
             subprocess.run(["docker", "rm", "-fv", db], check=False, stdout=subprocess.DEVNULL)
-            subprocess.run(["docker", "network", "rm", net], check=False, stdout=subprocess.DEVNULL)
+            for kind, name in (("network", net), ("volume", f"{net}-data")):
+                subprocess.run(["docker", kind, "rm", name], check=False, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":
