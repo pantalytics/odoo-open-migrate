@@ -112,6 +112,10 @@ INSERT INTO mail_followers (res_model, res_id, partner_id) VALUES ('oom:approval
 INSERT INTO ir_attachment (id, name, res_model, res_id, res_field, type, db_datas, company_id) VALUES
  (90001, 'quote.txt', 'oom:approval.request', 101, NULL, 'binary', 'a quote', 1), (90002, 'image', 'oom:approval.category', 1, 'image', 'binary', 'x', NULL),
  (90003, 'draft.txt', 'oom:approval.request', 103, NULL, 'binary', 'later', 1);
+-- Enterprise's own type of activity: a message is of it, so strip_records.py kept it, archived.
+INSERT INTO mail_activity_type (id, name, delay_count, delay_unit, delay_from, chaining_type, category, active)
+VALUES (77777, '{"en_US": "Approval"}', 0, 'days', 'previous_activity', 'suggest', 'default', false);
+INSERT INTO oom_enterprise.activity_types VALUES (77777);
 CREATE TABLE oom_enterprise.e_mail_activity AS SELECT * FROM mail_activity WHERE false;
 INSERT INTO oom_enterprise.e_mail_activity (id, res_model, res_id, activity_type_id, user_id, date_deadline, summary, active, automated) VALUES
  (90001, 'approval.request', 101, 77777, 9004, '2025-03-01', NULL, true, false), (90003, 'approval.request', 115, 77777, 9004, '2025-03-04', NULL, true, false),

@@ -160,7 +160,8 @@ class Kept:
         """Those of `ids` that are not Enterprise's: an old one is there for what was done with
         it (strip_records.py), and what is still to do gets the open app's own."""
         self.cr.execute(f"SELECT id FROM {self.SCHEMA}.activity_types")
-        return self.alive("mail.activity.type", ids) - {i for (i,) in self.cr.fetchall()}
+        theirs = {i for (i,) in self.cr.fetchall()}
+        return self.alive("mail.activity.type", ids) - theirs
 
     def moved(self, old_model, new_model, ids):
         """`ids`, {old id: new id}: what records of the backup are now. For `now`, and quality
