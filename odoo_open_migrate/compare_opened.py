@@ -47,6 +47,7 @@ class Opened:
         # The customer's fields that stood on Enterprise's; they went to the download.
         self.fields = {(f["model"], f["field"]) for f in said.get("custom_fields", [])}
         self.not_compared: list[str] = []
+        self._theirs: set[tuple[str, str]] | None = None
         self.payments = 0  # drafts that got another way to pay
         # What is named elsewhere, by id: a customer's view that was cut to what is left.
         views = {v["id"] for v in said.get("views", [])}
@@ -238,8 +239,26 @@ class Opened:
             column = ("res_partner", f"property_{way}_payment_method_line_id")
             self._add(column, lambda old, new: not new and _all_in(old, gone))
 
+    def theirs(self, field: dict) -> bool:
+        """A field only Enterprise had: set aside, so in an open app or in the download."""
+        if self._theirs is None:
+            sql = (
+                "SELECT f.model, f.name FROM ir_model_fields f JOIN ir_model_data d "
+                "ON d.model = 'ir.model.fields' AND d.res_id = f.id GROUP BY f.model, f.name "
+                f"HAVING bool_and(d.module IN ({_in(self.cmp.enterprise)}))"
+            )
+            self._theirs = {(r["model"], r["name"]) for r in self.cmp.q("ref", sql)}
+        return (field["model"], field["field"]) in self._theirs
+
     def attention(self) -> list[dict]:
         items, had = [], self.values.lost_fields
+        if went := [f for f in had if not f["own"] and self.theirs(f)]:
+            names = sorted(f"{f['label']} ({f['field']} of {f['model']})" for f in went)
+            items.append(
+                {"what": f"{len(went)} fields that only Enterprise has",
+                 "where": "the open app, or the download of what did not come along",
+                 "stops": False, "detail": f"{few(names, 8)}."}
+            )  # fmt: skip
         if own := [f for f in had if f["own"] and (f["model"], f["field"]) in self.fields]:
             names = [f"{f['label']} ({f['field']} of {f['model']})" for f in own]
             items.append(

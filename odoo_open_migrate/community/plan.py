@@ -53,7 +53,7 @@ def load_script(name: str) -> str:
     commit has what the script uses, before anything is read or written."""
     text = (HERE / "loads" / f"{name}.py").read_text()
     if name in DIRECT:
-        text = f"{(HERE / 'direct.py').read_text()}\n{text}"
+        text = f"{(HERE / 'loads' / 'direct.py').read_text()}\n{text}"
     return f"kept.needs({LOADS[name]!r}, {needs()[name]!r})\n{text}\nkept.done()\n"
 
 

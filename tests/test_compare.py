@@ -228,6 +228,27 @@ def test_check6_lost_group(tmp_path):
     assert "1 groups not in the target version: base.gone" in result["detail"]
 
 
+def test_check6_work_orders_on_for_everybody_only_with_shop_floor(tmp_path):
+    users = [{"id": 2, "login": "ann", "active": True, "owned": False, **SECRETS}]
+    both = ["base.group_user", "mrp.group_mrp_routings"]
+
+    def result(apps, *now):
+        extra = {
+            ("*", ("FROM res_users",)): users,
+            ("ref", ("WITH RECURSIVE",)): [{"uid": 2, "g": both[0]}],
+            ("work", ("WITH RECURSIVE",)): [{"uid": 2, "g": g} for g in now],
+            ("*", ("model = 'res.groups'",)): [{"g": g} for g in (*both, "mrp.group_mrp_user")],
+            ("work", ("SELECT name FROM ir_module_module",)): [{"name": a} for a in apps],
+        }
+        compare = Compare(FakeRunner(extra), tmp_path)
+        compare.enterprise = {"mrp_workorder"}
+        return compare.users()
+
+    assert result(["pan_shop_floor"], *both)["ok"]
+    assert "rights added" in result(["pan_quality"], *both)["detail"]
+    assert "rights added" in result(["pan_shop_floor"], *both, "mrp.group_mrp_user")["detail"]
+
+
 def test_check7_reads_the_logs(tmp_path):
     good = tmp_path / "18.0-19.0.log"
     good.write_text("2026-12-21 10:00:00,000 1 INFO work odoo: ok\n2026-12-21 1 WARNING work x\n")
