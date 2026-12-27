@@ -22,7 +22,8 @@ def load_connections():
     had = {i: r for i, r in had.items() if r.get("account_online_account_id") in accounts}
     cr.execute(
         f"CREATE TABLE {kept.SCHEMA}.e_bank_connections (id int, journal text, code text, "
-        "company text, bank_account text, bank text, currency text, last_transaction date, "
+        "company text, bank_account text, connected_account text, bank text, "
+        "currency text, last_transaction date, "
         "last_fetched date, consent_until date, state text)"
     )
     cr.execute(
@@ -39,13 +40,14 @@ def load_connections():
         )
         cr.execute(
             f"INSERT INTO {kept.SCHEMA}.e_bank_connections VALUES "
-            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 journal.id,
                 journal.name,
                 journal.code,
                 journal.company_id.name,
-                journal.bank_acc_number or account.get("account_number"),
+                journal.bank_acc_number or None,
+                account.get("account_number"),
                 journal.bank_id.name or kept.text(link.get("name")) or None,
                 (journal.currency_id or journal.company_id.currency_id).name,
                 line.date or None,

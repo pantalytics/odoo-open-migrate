@@ -7,7 +7,7 @@ from unittest.mock import patch
 import requests
 
 env.cr.execute(
-    "SELECT code, bank_account, bank, last_transaction, state, consent_until "
+    "SELECT code, connected_account, bank, last_transaction, state, consent_until "
     "FROM oom_enterprise.e_bank_connections ORDER BY code"
 )
 found = env.cr.fetchall()
