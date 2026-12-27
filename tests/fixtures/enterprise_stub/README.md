@@ -15,4 +15,8 @@ coming year: from the plan, not from an app. `check_books.py` lets that year pas
 the scheduled actions of Odoo and Open Accounting, and compares. It also looks for the stand-in keys
 to the bank (`KEY-`), which may be nowhere.
 
+`customer_all9.py` makes appointments with bookings, approved and invoiced hours, and worksheets whose
+design is a model made in the shell, as Studio would. `check_services.py` looks at them and then moves
+a booking, stops the timer, invoices the rest and fills in a worksheet.
+
 The names come from 19.0, and up to 18.0 those of `account_disallowed_expenses` are not verified.

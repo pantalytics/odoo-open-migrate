@@ -60,7 +60,7 @@ def test_every_app_lands_in_its_open_app(tmp_path):
 
     addons, look = p.job_dir(job.id) / "open" / "addons", tmp_path / "look"
     look.mkdir()
-    looks = ["check_all.py", *(["check_books.py"] if SERIES >= "18.0" else [])]
+    looks = ["check_all.py", "check_services.py", *(["check_books.py"] if SERIES >= "18.0" else [])]
     try:
         runner.restore(look, p.result(job.id))
         image = runner.image("odoo:19.0")

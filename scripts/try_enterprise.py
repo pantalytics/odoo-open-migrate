@@ -39,6 +39,7 @@ CORE_ALL = [*CORE, "sale_management", "hr_timesheet", "spreadsheet_dashboard", "
 CORE_ALL += ["sale_stock", "website_sale"]
 ALL = [
     "account_accountant",
+    "appointment",
     "approvals",
     "approvals_purchase",
     "documents",
@@ -49,7 +50,9 @@ ALL = [
     "helpdesk_timesheet",
     "hr_payroll",
     "industry_fsm",
+    "industry_fsm_report",
     "knowledge",
+    "maintenance_worksheet",
     "marketing_automation",
     "marketing_automation_sms",
     "planning",
@@ -58,9 +61,11 @@ ALL = [
     "sale_renting",
     "sale_stock_renting",
     "sale_subscription",
+    "sale_timesheet_enterprise",
     "sign",
     "spreadsheet_dashboard_edition",
     "stock_barcode",
+    "timesheet_grid",
     "website_sale_renting",
 ]
 # What only came with 18.0; fiscal categories had another name there.
@@ -97,7 +102,7 @@ def customer(addons: Path, everything: bool) -> str:
     """What the customer entered, as one script for `odoo shell`."""
     names = ["customer.py"]
     if everything:
-        names += ["customer_all.py", *(f"customer_all{n}.py" for n in range(2, 8))]
+        names += ["customer_all.py", *(f"customer_all{n}.py" for n in (*range(2, 8), 9))]
     return "\n".join((addons / name).read_text() for name in names)
 
 
@@ -118,7 +123,7 @@ def make(runner: DockerRunner, folder: Path, series: str, everything: bool = Fal
         ):
             if runner.odoo(folder, image, args, fh, addons=(addons,), input=text) != 0:
                 raise SystemExit(f"making the backup failed, see {folder}/make.log")
-    if ("CUSTOMER all ok" if everything else "CUSTOMER ok") not in (
+    if ("CUSTOMER part 9" if everything else "CUSTOMER ok") not in (
         folder / "make.log"
     ).read_text():
         raise SystemExit(f"the customer's records failed, see {folder}/make.log")

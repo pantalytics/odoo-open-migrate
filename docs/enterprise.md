@@ -25,7 +25,7 @@ an Enterprise module it needs code that does not, or is left out.
 
 1. **Who owns what.** A model or field goes when an Enterprise module has its xml id and no module
    that stays has one. Custom fields (Studio, `x_`) stay, except those that point to something that
-   goes.
+   goes. So does a custom model, unless it is the design of a worksheet.
 2. **Selection values** only Enterprise knows, on Community's own records: the value is noted and
    the record gets none, or the first value where one is required.
 3. **Views** of Enterprise, on Enterprise's views, of its models, and of its kinds (gantt, map, ...).
@@ -229,6 +229,59 @@ serial numbers) is named, and never replaced by a stricter one.
 - **No place here:** a payment method, the warehouse of a product, a request without a type, the archive
   (an archived request is in the list), the properties a type gives its requests since 19.0.
 
+**Appointments** (`loads/appointments.py`, then `loads/appointment_bookings.py`):
+
+- **The meeting is Community's** and is not touched: a booking is made beside it, with its customer,
+  answers, places and how it stands. Nothing is mailed. An archived meeting has a cancelled booking.
+- **Links with a code** (`/book/<code>`) go on working. The page of all types has another address, and the
+  link to change or cancel one booking in a mail from before does not work: both are counted.
+- **Reminders** to a customer come from Open Appointments, as the type says, and only for a moment that is
+  still to come. Those to the staff are the calendar's own, as they were. A booking whose own
+  reminders differed from its type is counted.
+- **No place here:** a meeting without a length or of a type that is gone (it stays in the calendar), a
+  link without a type or with a code that cannot be, the maximum number of bookings, the type's own
+  mails (standard ones go out), an answer without a booking.
+
+**Timesheets** (`loads/timesheets.py`, then `loads/timesheets_sale.py`):
+
+- **Hours are Community's own:** no line, amount, order item or invoice changes. A validated line is
+  approved with SQL, and each employee has one closed period up to the last validated date. Who
+  approved, and when, was never kept: it is empty. A line in a closed week that nobody validated is
+  open, and counted.
+- **Invoicing approved hours only** was a setting of the database and is one of each company. What an
+  order item says is delivered is not worked out again; items where that would give another number
+  are counted.
+- **A running timer goes on** from when it was started. One per person: of more, the last. A paused one,
+  a second one, and one on something without a project are in the export with their times.
+- **Reminders** to write or approve hours start with the week or month that runs now.
+- **No place here:** an approver without the right to approve, or without access to the company.
+
+**Worksheets** (`loads/worksheets.py`, after `field_service.py`):
+
+- **A design is a model of its own there**, which somebody drew in Studio. `strip.sql` takes that model
+  off with Enterprise and keeps its list of fields (`asked`) and its forms with every change on them
+  (`shown`). A model of the customer's own that a design only points to stays. The questions, their
+  order, headings and what is a picture or a signature are read from that.
+
+  | Field | Question |
+  |---|---|
+  | `char`; `text`, `html` | Text; long text |
+  | `boolean`, `date`, `selection` | Yes or no, date, choice |
+  | `integer`, `float`, `monetary` | Number. 0 stays 0: the backup does not say that it was filled in |
+  | `binary` shown as an image or a signature | Photo, signature |
+  | `datetime`, a link to a record | Text: the moment in the time zone of the company, the name |
+  | A list | Long text, a line per line |
+  | Any other `binary`, or a picture that cannot be read | A file of the work order, its name as the answer |
+  | On no form, but filled in | On that worksheet, after the rest |
+
+- **A filled in worksheet** is on the work order of its job, with its files and messages, and in the
+  report of that order. One nobody opened yet is there empty when the job is still to do.
+- **What a new job of a project got** is what a work order of a type gets: a type with the name of the
+  project.
+- **No place here:** worksheets of quality checks and of maintenance requests, worksheets of a task that is
+  no job, and who signed when only the picture was kept. A field that only showed a value of another
+  record had nothing of its own.
+
 **Every module is updated**, also for a backup that is on 19 already, where a Community backup is
 not ([spike](spikes/same_version.md)). Enterprise's modules change records of Community's own, such
 as the place of a menu, and only an update puts those back. Updating only some modules could not be
@@ -271,7 +324,8 @@ along is in `report.community.tables`.
 `python scripts/try_enterprise.py 19.0` runs it on stand-in modules
 (`tests/fixtures/enterprise_stub`): Helpdesk only, or with `--all --open-apps` every app that has a
 load script, in one database with links between them. `check_all.py` there looks at the result record
-by record, and `check_books.py` lets a year pass and compares every account at each month end (`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
+by record, `check_services.py` does the same for appointments, hours and worksheets and then works on
+with them, and `check_books.py` lets a year pass and compares every account at each month end (`tests/integration/test_docker_enterprise_all.py`). That taking Enterprise off without its code works on a filled
 Enterprise 19.0 demo with 151 of its modules was measured before this was built, with a simpler
 script ([spike](spikes/enterprise_to_community.md)).
 
@@ -281,8 +335,9 @@ all steps run to the end and the trial balance, open items, stock and files are 
 for a person to read: an automation the customer made on an Enterprise screen has nothing to work
 on, and the report names it. The backups are not in this repository.
 
-The loads of Marketing Automation, Planning, Barcode and Approvals have not run on those databases yet:
-only what Enterprise does with the same data was measured there, and the columns and words it stores.
+The loads of Marketing Automation, Planning, Barcode and Approvals have not run on those databases yet, nor
+those of Appointments, Timesheets and Worksheets: of the first four what Enterprise does with the same data
+was measured there, and the columns and words it stores; of the last three the names of the columns, on 19.0.
 
 Not measured yet: a real company's own Enterprise database, and 16.0 and 17.0 with real Enterprise.
 
