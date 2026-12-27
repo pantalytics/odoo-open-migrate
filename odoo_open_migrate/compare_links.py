@@ -451,7 +451,8 @@ def attention(values) -> list[dict]:
         ]
         items.append(
             {"what": f"{sum(n for *_, n in values.went)} demo and standard records",
-             "where": "nowhere: the apps they came with no longer have them", "stops": False,
-             "detail": f"Nobody had changed or used them: {'; '.join(said)}."}
+             "where": "nowhere: their app does not ship them any more, or is gone itself",
+             "stops": False,
+             "detail": f"Odoo itself was the last to write on them: {'; '.join(said)}."}
         )  # fmt: skip
     return items
