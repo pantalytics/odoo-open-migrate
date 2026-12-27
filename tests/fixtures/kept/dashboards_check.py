@@ -83,3 +83,9 @@ assert not budget.with_user(901).has_access("write") and not prices.with_user(90
     "write"
 )
 assert not Revision.search_count([])
+
+# with --then dashboards_gone, crm here and helpdesk not
+(line,) = {n for n in said if n.startswith("Dashboards of Enterprise that are gone")}
+assert line.split("its place: ")[1] == (
+    "Books: Cash and receivables; Desk: none; Leads: Pipeline; Orders: none."
+), line

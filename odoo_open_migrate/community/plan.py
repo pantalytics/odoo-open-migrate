@@ -41,6 +41,7 @@ LOADS = {
     "plm_changes": "pan_plm",
     "documents": "pan_documents",
     "dashboards": "pan_dashboards",
+    "dashboards_gone": "pan_dashboards",
     "appointments": "pan_appointments",
     "appointment_bookings": "pan_appointments",
     "timesheets": "pan_timesheets",

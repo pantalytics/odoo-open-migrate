@@ -9,6 +9,7 @@ CREATE TABLE oom_enterprise.carried (name text, id int, PRIMARY KEY (name, id));
 CREATE TABLE oom_enterprise.selections (model text, field text, res_id int, value text);
 CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, arch text, why text);
 CREATE TABLE oom_enterprise.notes (what text, n bigint);
+CREATE TABLE oom_enterprise.boards (name text, module text);  -- Enterprise's dashboards that go
 CREATE TABLE oom_enterprise.activity_types (id int PRIMARY KEY);  -- Enterprise's that stay, for what was done with them
 
 CREATE FUNCTION oom_enterprise.kept_name(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $$

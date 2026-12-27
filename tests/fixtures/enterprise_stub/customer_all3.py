@@ -166,6 +166,11 @@ board = new(
 )
 column = "spreadsheet_binary_data" if "spreadsheet_binary_data" in board else "data"
 board[column] = base64.b64encode(book)
+for name, module in (("Desk numbers", "helpdesk"), ("Signed", "sign")):  # as Enterprise ships one
+    shipped = board.copy({"name": name})
+    env["ir.model.data"].create(
+        {"module": module, "name": "a_board", "model": shipped._name, "res_id": shipped.id}
+    )
 sheet = document(
     file("Budget 2025", book, mimetype="application/o-spreadsheet"),
     finance,

@@ -58,6 +58,22 @@ def edited_dashboards(records):
     return records.browse(set(records.ids) & {i for (i,) in cr.fetchall()})
 
 
+def name_dashboards(records):
+    """What those that go were called, of the ones people saw: loads/dashboards_gone.py says
+    which of ours takes their place."""
+    cr.execute(
+        "SELECT res_id, min(module) FROM ir_model_data WHERE model = 'spreadsheet.dashboard' "
+        "AND res_id = ANY(%s) AND module IN (SELECT name FROM oom_enterprise.off) GROUP BY 1",
+        (records.ids,),
+    )
+    module = dict(cr.fetchall())
+    for one in records.with_context(lang="en_US"):
+        # not every version can hide one
+        if all(one[f] for f in ("active", "is_published") if f in one._fields):
+            row = (one.name, module[one.id])
+            cr.execute("INSERT INTO oom_enterprise.boards VALUES (%s, %s)", row)
+
+
 def edited_exports(records):
     """Enterprise's own export templates that somebody changed, or the lines of those."""
     cr.execute(
@@ -120,6 +136,7 @@ for model, ids in cr.fetchall():
         records = env[model].browse(ids).exists()
         if model == "spreadsheet.dashboard":
             records -= edited_dashboards(records)
+            name_dashboards(records)
         if model.startswith("ir.exports"):
             records -= edited_exports(records)
         if model == "mail.activity.type":

@@ -74,6 +74,9 @@ SELECT oom_enterprise.keep('documents_access');
 CREATE TABLE oom_enterprise.e_spreadsheet_template AS SELECT 1 AS id, '{"en_US": "Quote sheet"}'::jsonb AS name, 10 AS sequence UNION ALL SELECT 2, '{"en_US": "Shipped"}', 20;
 SELECT oom_enterprise.keep('spreadsheet_template');
 CREATE TABLE IF NOT EXISTS oom_enterprise.off (name text PRIMARY KEY);
+INSERT INTO oom_enterprise.boards VALUES ('Leads', 'spreadsheet_dashboard_crm'),
+  ('Orders', 'spreadsheet_dashboard_purchase_stock'), ('Desk', 'spreadsheet_dashboard_helpdesk'),
+  ('Books', 'spreadsheet_dashboard_account_reports');
 INSERT INTO oom_enterprise.off (name) VALUES ('documents_spreadsheet'), ('spreadsheet_dashboard_planning');
 INSERT INTO ir_model_data (module, name, model, res_id) VALUES ('documents_spreadsheet', 'template_shipped', 'spreadsheet.template', 2);
 INSERT INTO mail_message (id, model, res_id, message_type, body, date) VALUES

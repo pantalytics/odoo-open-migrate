@@ -499,7 +499,7 @@
         "https://github.com/OCA/reporting-engine",
         "https://github.com/OCA/server-ux"
       ],
-      "note": "Open Dashboards brings editable dashboards and spreadsheets. Dashboards that read a dropped app have to be made again."
+      "note": "Open Dashboards brings editable dashboards and spreadsheets. The report says which of its dashboards takes the place of each that is gone."
     },
     "ai": {
       "app": "AI",

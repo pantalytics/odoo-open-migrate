@@ -17,6 +17,7 @@
   "pan_barcode_batch": "https://github.com/pantalytics/odoo-open-barcode",
   "pan_barcode_mrp": "https://github.com/pantalytics/odoo-open-barcode",
   "pan_dashboards": "https://github.com/pantalytics/odoo-open-dashboards",
+  "pan_dashboards_contract": "https://github.com/pantalytics/odoo-open-dashboards",
   "pan_documents": "https://github.com/pantalytics/odoo-open-documents",
   "pan_field_service": "https://github.com/pantalytics/odoo-open-field-service",
   "pan_field_service_worksheet": "https://github.com/pantalytics/odoo-open-field-service",

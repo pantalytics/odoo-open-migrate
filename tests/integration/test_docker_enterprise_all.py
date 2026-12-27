@@ -8,6 +8,7 @@ goes through the year after it, month by month. About fifteen minutes on
 19.0; OOM_STUB_SERIES takes another version, one more upgrade each.
 """
 
+import json
 import os
 import sys
 import time
@@ -19,7 +20,7 @@ import pytest
 from odoo_open_migrate.job import JobStore
 from odoo_open_migrate.pipeline import Pipeline
 from odoo_open_migrate.resultsteps import problems
-from odoo_open_migrate.runner.community import script
+from odoo_open_migrate.runner.community import SETTLED, script
 from odoo_open_migrate.runner.docker import DockerRunner
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "scripts"))
@@ -94,5 +95,7 @@ def test_every_app_lands_in_its_open_app(tmp_path):
     said = [ln for ln in log if ln.startswith(tuple(LOOKS.values()))]
     found = problems(job.report["checks"])
     print("--- to look at", found)
+    remarks = " ".join(json.loads((p.job_dir(job.id) / SETTLED).read_text())["remarks"])
+    assert "Desk numbers: Helpdesk; Signed: none." in remarks
     # Check 1 also counts what the open apps make by themselves, so it may name a difference.
     assert (said, {c["n"] for c in found} - {1}) == ([f"{w} ok" for w in looks.values()], set())

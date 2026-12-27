@@ -378,6 +378,12 @@ A Community backup of 16 to 18 loses such an edit on its hops too; it is reporte
 same way (`editedviews.py`, [spike](spikes/edited_views.md)). An edit that did not go through Odoo's own `write` (a module or SQL that wrote the text as
 the system user) is not marked in the database and is not found.
 
+## Dashboards
+
+A dashboard somebody changed comes along. One as Enterprise shipped it goes, and the report names it
+with what takes its place (`loads/dashboards_gone.py`): the one of Open Dashboards for that app,
+Community's Warehouse Metrics for stock, or none.
+
 ## Taxes
 
 Migrate changes no tax. Dutch Bookkeeping, which comes with the accounting apps, corrects the taxes
