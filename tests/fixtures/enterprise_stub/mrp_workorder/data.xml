@@ -1,0 +1,7 @@
+<odoo>
+  <record id="group_mrp_wo_shop_floor" model="res.groups"><field name="name">Shop Floor</field>
+    <field name="implied_ids" eval="[(4, ref('mrp.group_mrp_user'))]"/></record>
+  <record id="check_action" model="ir.actions.act_window"><field name="name">Steps</field>
+    <field name="res_model">quality.check</field><field name="view_mode">list,form</field></record>
+  <menuitem id="check_action_menu" name="Steps" action="check_action"/>
+</odoo>

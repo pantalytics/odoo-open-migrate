@@ -1,0 +1,17 @@
+<odoo>
+  <record id="group_plm_user" model="res.groups"><field name="name">PLM User</field>
+    <field name="implied_ids" eval="[(4, ref('mrp.group_mrp_user'))]"/></record>
+  <record id="group_plm_manager" model="res.groups"><field name="name">PLM Administrator</field>
+    <field name="implied_ids" eval="[(4, ref('mrp_plm.group_plm_user'))]"/></record>
+  <record id="ecotype_new_product" model="mrp.eco.type"><field name="name">New Product</field></record>
+  <record id="ecostage_new" model="mrp.eco.stage"><field name="name">New</field>
+    <field name="sequence">1</field>
+    <field name="type_ids" eval="[(4, ref('ecotype_new_product'))]"/></record>
+  <record id="ecostage_effective" model="mrp.eco.stage"><field name="name">Effective</field>
+    <field name="sequence">9</field>
+    <field name="folded">1</field><field name="final_stage">1</field>
+    <field name="type_ids" eval="[(4, ref('ecotype_new_product'))]"/></record>
+  <record id="eco_action" model="ir.actions.act_window"><field name="name">Engineering Changes</field>
+    <field name="res_model">mrp.eco</field><field name="view_mode">list,form</field></record>
+  <menuitem id="eco_action_menu" name="Engineering Changes" action="eco_action"/>
+</odoo>

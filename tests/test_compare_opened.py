@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from odoo_open_migrate.compare_links import attention
 from odoo_open_migrate.compare_opened import Opened
 
 SAID = {
@@ -167,3 +168,22 @@ def test_who_has_to_approve_keeps_the_activity_with_another_type():
 def test_a_report_that_was_a_version_of_enterprises_stands_alone():
     assert Opened(Cmp(("account_report",)), values()).named["account_report", "root_report_id"]
     assert ("account_report", "root_report_id") not in Opened(Cmp(), values()).named
+
+
+def test_a_field_only_enterprise_had_is_in_the_app_or_the_download_not_nowhere():
+    class Version(Cmp):
+        def q(self, db, sql):
+            if "ir.model.fields" not in sql:
+                return []
+            assert "bool_and(d.module IN ('helpdesk'))" in sql  # one of Community's has it too
+            return [{"model": "mrp.bom", "name": "version"}]
+
+    v = values()
+    v.opened = opened = Opened(Version(), v)
+    v.went, v.renamed, v.links_made, v.work = [], {}, {}, v.ref
+    field = {"label": "Version", "records": 3, "own": False}
+    v.lost_fields = [{"model": "mrp.bom", "field": f, **field} for f in ("version", "old")]
+    theirs, *_ = opened.attention()
+    assert theirs["detail"] == "Version (version of mrp.bom)." and "open app" in theirs["where"]
+    (gone,) = [i for i in attention(v) if "nowhere" in i["where"]]
+    assert "(old, on 3)" in gone["detail"] and "version" not in gone["detail"].split(":")[1]

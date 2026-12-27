@@ -660,19 +660,17 @@
     },
     "quality": {
       "app": "Quality",
-      "verdict": "partly",
-      "install": ["quality_control_oca", "quality_control_stock_oca"],
-      "repos": [
-        "https://github.com/OCA/manufacture"
-      ],
-      "note": "OCA's Quality Control covers inspections on products and transfers. Set up the control points again; old checks and alerts are in the export only."
+      "verdict": "replaced",
+      "install": ["pan_quality"],
+      "repos": ["https://github.com/pantalytics/odoo-open-manufacturing"],
+      "note": "Control points, checks and alerts move, with their results and pictures. A failed check holds nothing back, as it was. Spreadsheets and email addresses of teams are in the export only."
     },
     "shop_floor": {
       "app": "Shop Floor",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Manufacturing and work orders stay. The tablet screen and step by step instructions are in the export only."
+      "verdict": "replaced",
+      "install": ["pan_shop_floor", "pan_shop_floor_cost"],
+      "repos": ["https://github.com/pantalytics/odoo-open-manufacturing"],
+      "note": "Work orders and time stay, with who worked and what it cost. Steps are quality checks here. Suggested changes that were not sent and automatic closing are not here."
     },
     "mps": {
       "app": "Master production schedule",
@@ -685,10 +683,10 @@
     },
     "plm": {
       "app": "Product lifecycle management",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Bills of materials stay. Engineering change orders are in the export only."
+      "verdict": "replaced",
+      "install": ["pan_plm"],
+      "repos": ["https://github.com/pantalytics/odoo-open-manufacturing"],
+      "note": "Engineering changes move with their approvals and versions. Applied ones are history. Documents of a product have no versions here."
     },
     "barcode": {
       "app": "Barcode",

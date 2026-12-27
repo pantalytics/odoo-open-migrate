@@ -33,11 +33,19 @@ LOADS = {
     "rental_orders": "pan_rental",
     "rental_stock": "pan_rental_stock",
     "rental_website": "pan_website_rental",
+    "quality": "pan_quality",
+    "quality_checks": "pan_quality",
+    "shop_floor": "pan_shop_floor",
+    "shop_floor_cost": "pan_shop_floor_cost",
+    "plm": "pan_plm",
+    "plm_changes": "pan_plm",
     "documents": "pan_documents",
     "dashboards": "pan_dashboards",
     "marketing": "pan_marketing_automation",
     "marketing_people": "pan_marketing_automation",
 }
+# The load scripts that write into the tables themselves, with what direct.py has for that.
+DIRECT = {"quality", "quality_checks", "shop_floor", "shop_floor_cost", "plm", "plm_changes"}
 
 
 def needs() -> dict[str, dict[str, str]]:
@@ -49,6 +57,8 @@ def load_script(name: str) -> str:
     """A load script as it runs, after kept.py: first whether the open app at the pinned
     commit has what the script uses, before anything is read or written."""
     text = (HERE / "loads" / f"{name}.py").read_text()
+    if name in DIRECT:
+        text = f"{(HERE / 'loads' / 'direct.py').read_text()}\n{text}"
     return f"kept.needs({LOADS[name]!r}, {needs()[name]!r})\n{text}\nkept.done()\n"
 
 
@@ -61,7 +71,7 @@ class Plan:
 
 def plan(modules: list[str]) -> Plan:
     """For the Enterprise `modules` a backup has installed. The most it can be: some are left out
-    when the backup turns out to have nothing for them (wanted.py)."""
+    when the backup turns out to have nothing for them (`WITH`)."""
     apps = coverage.look_up(modules)
     install = list(dict.fromkeys(m for a in apps for m in a.install))
     repos = list(dict.fromkeys(r for a in apps for r in a.repos))
@@ -85,6 +95,11 @@ SCHEMA = "oom_enterprise"
 # {open module: [(kept table, what a row has to be)]}: one row of one of them is enough. A `where`
 # may only use the columns named after it: older versions have other tables and fewer columns.
 WITH = {
+    "pan_shop_floor_cost": [
+        ("mrp_workcenter", "employee_costs_hour > 0", ("employee_costs_hour",)),
+        ("mrp_workcenter_productivity", "employee_cost > 0", ("employee_cost",)),
+        ("mrp_workorder", "employee_costs_hour > 0", ("employee_costs_hour",)),
+    ],
     "pan_accounting_loan": [("account_loan", "TRUE", ())],
     "pan_accounting_deferral": [
         ("account_move_deferred_rel", "TRUE", ()),

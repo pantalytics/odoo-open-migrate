@@ -5,8 +5,10 @@
 Makes a fresh database, installs the modules, runs `tests/fixtures/kept/<name>.sql`
 (it fills `oom_enterprise`, see `KEEP` below), then the load script twice (the second run
 must change nothing), then `tests/fixtures/kept/<name>_check.py` in the same shell: plain
-asserts on `env`, and on `said`, the notes for the report. With a `<name>_settled.py` settle.py
-runs too, and then that. Everything it starts has its own name and is removed. Needs Docker.
+asserts on `env`, and on `said`, the notes for the report. Beside or
+instead of the rows `<name>_before*.py`, put together, runs in the shell first: for records Odoo
+has to make itself, such as an order that ran. With a `<name>_settled.py` settle.py runs too, and
+then that. Everything it starts has its own name and is removed. Needs Docker.
 --then runs another load script after it, one that needs what the first brought.
 --fixture takes other rows for the same script, such as the tables of an older version.
 --keep-db leaves the database for a look in the browser and prints how to start Odoo on it.
@@ -121,7 +123,8 @@ def main() -> int:
             stdout=subprocess.DEVNULL,
         )
 
-    mounts, paths = [], [CORE]
+    # One data folder for every step: a file that one writes, the next has to find.
+    mounts, paths = ["-v", f"{net}-data:/var/lib/odoo"], [CORE]
     for i, folder in enumerate(a.addons):
         mounts += ["-v", f"{Path(folder).resolve()}:/mnt/addons/{i}:ro"]
         paths.append(f"/mnt/addons/{i}")
@@ -174,10 +177,14 @@ def main() -> int:
             time.sleep(1)
         time.sleep(2)  # the image restarts PostgreSQL once after its first start
         run(*odoo, f"{pip}odoo {base} --stop-after-init --log-level=warn -i {a.install}")
-        psql(KEEP + (FIXTURES / f"{fixture}.sql").read_text())
+        rows = FIXTURES / f"{fixture}.sql"
+        before = [f.read_text() for f in sorted(FIXTURES.glob(f"{fixture}_before*.py"))]
+        psql(KEEP + (rows.read_text() if rows.exists() else ""))
         prelude = (LOADS / "kept.py").read_text()
         check = (FIXTURES / f"{fixture}_check.py").read_text()
         todo = [prelude + plan.load_script(name) for name in (a.name, *a.then)] * 2
+        if before:
+            todo.insert(0, "\n".join(before) + f"\nprint('OOM before {fixture} ok')\n")
         todo.append(prelude + check + f"\nprint('OOM check {fixture} ok')\n")
         settled = FIXTURES / f"{fixture}_settled.py"
         if settled.exists():  # what has to be true after settle.py too
@@ -208,7 +215,8 @@ def main() -> int:
     finally:
         if not a.keep_db:
             subprocess.run(["docker", "rm", "-fv", db], check=False, stdout=subprocess.DEVNULL)
-            subprocess.run(["docker", "network", "rm", net], check=False, stdout=subprocess.DEVNULL)
+            for kind, name in (("network", net), ("volume", f"{net}-data")):
+                subprocess.run(["docker", kind, "rm", name], check=False, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":
