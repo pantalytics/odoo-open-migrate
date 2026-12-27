@@ -145,6 +145,18 @@ class Kept:
         ids = {i for i in ids if i}
         return set(self.env[model].sudo().browse(ids).exists().ids) if ids else set()
 
+    def called(self, relation, ids):
+        """What records are called, here or in the backup: a list as long as `ids`."""
+        ids, table, out = [i for i in ids if i], (relation or "").replace(".", "_"), {}
+        if self._tables.get(table, ("", ""))[1] == "table":
+            names = [c for c in ("name", "x_name") if c in self.columns(table)]
+            rows = self.select(table, f"id = ANY(ARRAY{ids}::int[])") if names else []
+            out = {r["id"]: self.text(r[names[0]]) for r in rows}
+        elif relation in self.env:
+            alive = sorted(self.alive(relation, ids))
+            out = {r.id: r.display_name for r in self.env[relation].sudo().browse(alive)}
+        return [out.get(i) or f"{relation} {i}" for i in ids]
+
     def moved(self, old_model, new_model, ids):
         """`ids`, {old id: new id}: what records of the backup are now. For `now`, and quality
         check 1 takes a record it misses for this one (compare_records.py)."""
