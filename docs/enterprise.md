@@ -444,9 +444,11 @@ for a person to read: an automation the customer made on an Enterprise screen ha
 on, and the report names it. The backups are not in this repository.
 
 The loads of Marketing Automation, Planning, Barcode, Approvals and Manufacturing have not run on those
-databases yet, nor those of Appointments, Timesheets and Worksheets. Of the first five, what Enterprise does
-with the same data was measured there, and the columns and words it stores; of the last three only the names
-of the columns, on 19.0.
+databases yet, nor those of Appointments, Timesheets and Worksheets. Nor what came with the versions of the
+open apps of December 2026, such as budgets, mandates and the worksheets of quality: that ran on hand-written
+rows and on the stand-ins only. Of the first five named, what Enterprise
+does with the same data was measured there, and the columns and words it stores; of the next three only the
+names of the columns, on 19.0.
 
 Not measured yet: a real company's own Enterprise database, and 16.0 and 17.0 with real Enterprise.
 

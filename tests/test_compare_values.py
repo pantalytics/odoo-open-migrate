@@ -51,6 +51,12 @@ def test_the_rules_of_every_hop_on_the_way_count():
         assert compare_known.for_hops([hop]).allow.keys() <= both.allow.keys()
 
 
+def test_only_the_top_of_a_menu_may_lose_its_address():
+    rule = compare_known.for_hops(["18.0 to 19.0"]).allow["website_menu", "url"]
+    assert rule("/default-main-menu", "#") and rule("", "/contactus") and rule("/shop", "/shop")
+    assert not rule("/shop", "#") and not rule("/default-main-menu", "/shop")
+
+
 class Runner:
     def __init__(self):
         self.oid, self.looked = "7", 0

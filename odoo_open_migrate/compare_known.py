@@ -95,6 +95,12 @@ def was_empty(old: str, new: str) -> bool:
     return old == ""
 
 
+def menu_link(old: str, new: str) -> bool:
+    """Filled where it was empty. The top of a website's menu is no link: 19.0 says `#` there from
+    the moment an item is put under it, as the open apps do with theirs."""
+    return old == new or old == "" or (old, new) == ("/default-main-menu", "#")
+
+
 def ends_with(old: str, new: str) -> bool:
     """A path that lost its first part, because the record at the top went."""
     return old.endswith(new)
@@ -304,7 +310,7 @@ HOPS: dict[str, Known] = {
             ("stock_location", "complete_name"): ends_with,
             ("stock_location", "parent_path"): ends_with,
             ("website_event_menu", "menu_type"): one_of({"location": "other"}),
-            ("website_menu", "url"): was_empty,
+            ("website_menu", "url"): menu_link,
             # The rule went: 19.0 supplies the subcontractor through the route it has already.
             ("stock_warehouse", "subcontracting_dropshipping_pull_id"): one_of({}, gone=True),
         },
