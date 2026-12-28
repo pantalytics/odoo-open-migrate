@@ -62,12 +62,21 @@ LOADS = {
     "worksheets": "pan_field_service_worksheet",
     "marketing": "pan_marketing_automation",
     "marketing_people": "pan_marketing_automation",
+    # Of the apps in data/enterprise_next.json: they run once the code is there.
+    "appraisals": "pan_appraisals",
+    "referrals": "pan_referrals",
+    "calls": "pan_phone",
+    "social_posts": "pan_social",
+    "sendcloud": "pan_shipping",
+    "whatsapp": "pan_whatsapp",
+    "cleaning": "pan_data_cleaning",
 }
 # The load scripts that write into the tables themselves, with what direct.py has for that.
 DIRECT = {"quality", "quality_checks", "shop_floor", "shop_floor_cost", "plm", "plm_changes",
-          "maintenance"}  # fmt: skip
+          "maintenance", "appraisals", "referrals", "calls", "social_posts"}  # fmt: skip
 # The ones for an app whose columns only the backup itself can tell: read by what they look like.
-SHAPE = {"direct_debit", "helpdesk_more", "intrastat"}
+SHAPE = {"direct_debit", "helpdesk_more", "intrastat", "appraisals", "calls", "social_posts",
+         "sendcloud", "whatsapp", "cleaning"}  # fmt: skip
 # The ones that read what somebody drew in Studio, with what designs.py has for that.
 DESIGNS = {"worksheets", "quality_sheets", "quality_answers"}
 

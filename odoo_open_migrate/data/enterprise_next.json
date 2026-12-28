@@ -1,0 +1,86 @@
+{
+  "about": "Apps of ours whose code is not public yet. An entry takes the place of the one with the same key in enterprise.json from the moment data/ours.json knows every pan_ module it installs and community/repos.json has a pin for their repository and for the ones named here (community/coverage.py). Until then nothing of it is used.",
+  "apps": {
+    "appraisals": {
+      "app": "Appraisals",
+      "verdict": "replaced",
+      "install": [
+        "pan_appraisals"
+      ],
+      "repos": [],
+      "note": "Appraisals come along with their texts, ratings and goals. Private notes stay private. Messages on an appraisal are in the export only."
+    },
+    "referrals": {
+      "app": "Employee referrals",
+      "verdict": "partly",
+      "install": [
+        "pan_referrals"
+      ],
+      "repos": [],
+      "note": "Who referred whom comes along. Points and rewards are in the export only."
+    },
+    "voip": {
+      "app": "Phone (VoIP)",
+      "verdict": "replaced",
+      "install": [
+        "pan_phone"
+      ],
+      "repos": [
+        "https://github.com/OCA/connector-telephony"
+      ],
+      "note": "Calls and phone servers come along. Everybody types their phone password again."
+    },
+    "social": {
+      "app": "Social Marketing",
+      "verdict": "partly",
+      "install": [
+        "pan_social"
+      ],
+      "repos": [
+        "https://github.com/OCA/social"
+      ],
+      "note": "Posts come along with their last figures, planned ones as drafts. Connect your accounts again."
+    },
+    "whatsapp": {
+      "app": "WhatsApp",
+      "verdict": "partly",
+      "install": [
+        "pan_whatsapp"
+      ],
+      "repos": [
+        "https://github.com/OCA/mail"
+      ],
+      "note": "Accounts and templates come along. Connect them again at Meta before you send."
+    },
+    "studio": {
+      "app": "Studio",
+      "verdict": "partly",
+      "install": [
+        "pan_studio"
+      ],
+      "repos": [],
+      "note": "Your fields and changed screens keep working, and you change them in Open Studio. Make approval rules again."
+    },
+    "data_cleaning": {
+      "app": "Data cleaning",
+      "verdict": "partly",
+      "install": [
+        "pan_data_cleaning"
+      ],
+      "repos": [],
+      "note": "Rules for duplicates and formats come along for contacts and products. A person decides on each: nothing is merged by itself."
+    },
+    "sendcloud": {
+      "app": "Sendcloud",
+      "verdict": "partly",
+      "install": [
+        "pan_shipping"
+      ],
+      "repos": [],
+      "note": "Your keys come along. Choose your shipping methods again. Old labels stay with the delivery."
+    }
+  },
+  "modules": {
+    "delivery_sendcloud": "sendcloud"
+  }
+}

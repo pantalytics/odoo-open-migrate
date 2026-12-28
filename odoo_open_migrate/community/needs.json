@@ -310,5 +310,36 @@
   "intrastat": {
     "hs.code": "company_id local_code",
     "product.template": "hs_code_id"
+  },
+  "appraisals": {
+    "hr.appraisal": "_pan_take_over date_close employee_feedback employee_feedback_published employee_id manager_feedback manager_feedback_published manager_ids note state visibility",
+    "pan.appraisal.goal": "deadline description employee_id name progress",
+    "pan.appraisal.rating": "active name sequence",
+    "pan.appraisal.text": "appraisal_id kind rating_id version"
+  },
+  "referrals": {
+    "pan.referral": "active amount applicant_id company_id currency_id date department_id employee_id job_id name state told user_id"
+  },
+  "calls": {
+    "res.users": "voip_pbx_id voip_username",
+    "voip.call": "activity_name end_date pan_company_id pan_duration partner_id pbx_id phone_number start_date state type_call user_id",
+    "voip.pbx": "domain mode name ws_server"
+  },
+  "social_posts": {
+    "social.post": "_pan_history_loaded campaign_id company_id image_ids message pan_history pan_version published_date send_post send_post_date state user_id",
+    "social.post.account": "click_count comment_count impression_count like_count message pan_account_name pan_history pan_platform post_account_url post_id published_date share_count state"
+  },
+  "sendcloud": {
+    "pan.sendcloud.account": "company_id public_key secret_key"
+  },
+  "whatsapp": {
+    "mail.gateway": "company_id gateway_type member_ids name pan_app_id token webhook_key whatsapp_account_id whatsapp_from_phone",
+    "mail.whatsapp.template": "body category footer gateway_id header language model_id name pan_header_type state template_name variable_ids",
+    "mail.whatsapp.template.variable": "field_name line_type name pan_source sample_value"
+  },
+  "cleaning": {
+    "pan.duplicate.rule": "active domain line_ids name res_model",
+    "pan.duplicate.rule.line": "field_id match",
+    "pan.format.rule": "action field_id res_model"
   }
 }

@@ -3,7 +3,8 @@
     python scripts/pin_open_apps.py [<repository name> ...]
 
 Writes `odoo_open_migrate/community/repos.json` for the repositories in
-`data/enterprise.json`: all of them, or only the ones named. Refuses when one of ours has a
+`data/enterprise.json` and the apps of `data/enterprise_next.json` whose modules
+`data/ours.json` knows: all of them, or only the ones named. Refuses when one of ours has a
 module that `data/ours.json` does not know. Run by hand, try the result
 with `scripts/try_enterprise.py 19.0 --open-apps`, commit it; nothing moves at run time.
 """
@@ -45,7 +46,13 @@ def fetched(url: str) -> set[str]:
 def main() -> int:
     table = json.loads((DATA / "data" / "enterprise.json").read_text())
     pins = json.loads(PINS.read_text())
-    urls = sorted({url for app in table["apps"].values() for url in app["repos"]})
+    urls = {url for app in table["apps"].values() for url in app["repos"]}
+    # An app that is to come counts from the moment ours.json knows its modules.
+    ours = json.loads((DATA / "data" / "ours.json").read_text())
+    for app in json.loads((DATA / "data" / "enterprise_next.json").read_text())["apps"].values():
+        homes = [ours.get(m) for m in app["install"] if m.startswith("pan_")]
+        urls |= {*homes, *app["repos"]} if all(homes) else set()
+    urls = sorted(urls)
     only, repos = set(sys.argv[1:]), {}
     for url in urls:
         if only and url.split("/")[-1] not in only and url in pins["repos"]:

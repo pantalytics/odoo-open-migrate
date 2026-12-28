@@ -4,7 +4,7 @@
 `modules` and then `patterns` (first match wins) say which app a module belongs to, or
 "not_needed" for a screen or glue nothing is lost with. `looked_at` has the commits the
 modules under `install` were found on. A module the file does not know is "lost" under
-its own name: never a guess.
+its own name: never a guess. `data/enterprise_next.json` has the apps of ours that are to come.
 """
 
 import json
@@ -29,10 +29,31 @@ class App:
     modules: tuple[str, ...]  # the installed Enterprise modules it answers for
 
 
+def _read(*path: str) -> dict:
+    shipped = resources.files("odoo_open_migrate").joinpath(*path)
+    return json.loads(shipped.read_text(encoding="utf-8"))
+
+
+def arrived(upcoming: dict, ours: dict[str, str], pinned: Iterable[str]) -> dict[str, dict]:
+    """The apps of `enterprise_next.json` whose code is there: `ours` knows the repository of every
+    module of ours they install, and that and what else they need is `pinned`."""
+    found = {}
+    for key, entry in upcoming["apps"].items():
+        homes = [ours.get(m) for m in entry["install"] if m.startswith("pan_")]
+        repos = list(dict.fromkeys([*homes, *entry["repos"]]))
+        if set(repos) <= set(pinned):
+            found[key] = entry | {"repos": repos}
+    return found
+
+
 @cache
 def table() -> dict:
-    shipped = resources.files("odoo_open_migrate") / "data" / "enterprise.json"
-    return json.loads(shipped.read_text(encoding="utf-8"))
+    """`enterprise.json`, with what `enterprise_next.json` says of the apps that arrived."""
+    whole, upcoming = _read("data", "enterprise.json"), _read("data", "enterprise_next.json")
+    pins = _read("community", "repos.json")["repos"]
+    apps = arrived(upcoming, _read("data", "ours.json"), pins)
+    modules = {m: key for m, key in upcoming["modules"].items() if key in apps}
+    return whole | {"apps": whole["apps"] | apps, "modules": whole["modules"] | modules}
 
 
 def app_key(module: str) -> str | None:
