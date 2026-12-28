@@ -62,6 +62,10 @@ VALUES (9401, 'Boiler makes noise', '<p>In the cellar.</p>', 9201, 9111, 1, true
        (9407, 'Forgotten', NULL, 9201, 9110, 1, false, '01_in_progress', '0', 0, NULL, NULL, 2, 2, '2019-06-01 08:00:00', '2019-06-01 08:00:00'),
        (9408, 'Old and done', NULL, 9201, 9110, 1, false, '1_done', '0', 0, NULL, '2019-07-01 08:00:00', 0, 2, '2019-06-02 08:00:00', '2019-07-01 08:00:00'),
        (9405, 'Write the newsletter', NULL, 9202, NULL, 1, true, '01_in_progress', '0', 0, NULL, NULL, 0, 2, '2024-06-01 08:00:00', '2024-06-01 08:00:00');
+-- 9401 and 9402 are one series, every two weeks until 2031; the office's own repeats too
+INSERT INTO project_task_recurrence (id, repeat_interval, repeat_unit, repeat_type, repeat_until) VALUES (91, 2, 'week', 'until', '2031-12-31'), (92, 1, 'week', 'forever', NULL);
+UPDATE project_task SET recurring_task = true, recurrence_id = 91 WHERE id IN (9402, 9401);
+UPDATE project_task SET recurring_task = true, recurrence_id = 92 WHERE id = 9405;
 INSERT INTO project_task_user_rel (task_id, user_id) VALUES (9401, 9101), (9401, 9102), (9402, 9102);
 INSERT INTO project_tags_project_task_rel (project_task_id, project_tags_id) VALUES (9401, 9301);
 INSERT INTO account_analytic_line (id, name, date, unit_amount, amount, company_id, project_id, task_id)

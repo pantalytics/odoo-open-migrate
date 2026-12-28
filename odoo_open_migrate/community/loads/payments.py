@@ -4,19 +4,15 @@
     level an invoice reached     credit.control.line, as sent, so the next one is the next level
     a customer's follow-up       res.partner: responsible, next action date, manual follow-up
     account_batch_payment        account.payment.order as uploaded, with its payments and file
-    crossovered_budget (to 17)   the same tables in OCA's account_budget_oca
-    budget_analytic (from 18)    crossovered.budget, revenue positive and expenses negative
-    account_report_budget        crossovered.budget, one budgetary position per account
 
 Not carried, each said in the report when the backup had it: the texts, SMS and activities of
-the follow-up levels, batches that were not sent yet (their payments are there), direct debit
-mandates, and which analytic plan a budget line named beside the first.
+the follow-up levels, and batches that were not sent yet (their payments are there). Budgets are
+in budgets.py and report_budgets.py, mandates in direct_debit.py.
 """
 
 from collections import defaultdict
 from datetime import timedelta
 
-from dateutil.relativedelta import relativedelta
 from odoo import Command, fields
 
 quiet = "tracking_disable mail_create_nosubscribe mail_create_nolog mail_notrack no_reset_password"
@@ -267,158 +263,5 @@ def method(journal, kind, made):
     return made[journal.id, kind]
 
 
-# Budgets --------------------------------------------------------------------------------------
-
-STATE = {"draft": "draft", "confirmed": "validate", "revised": "cancel", "canceled": "cancel"}
-
-
-def post(name, accounts, company):
-    """A budgetary position: OCA's name for the accounts a budget line is about."""
-    vals = {"name": name, "company_id": company, "account_ids": [Command.set(accounts)]}
-    return env["account.budget.post"].with_company(company).create(vals).id
-
-
-def budget(row, name, start, stop, state, lines):
-    users = kept.alive("res.users", {row.get("user_id")})
-    new = env["crossovered.budget"].create({
-        "name": name or "/", "company_id": company_of(row), "date_from": start, "date_to": stop,
-        "state": state, "creating_user_id": next(iter(users), env.uid),
-        "crossovered_budget_line_ids": [Command.create(line) for line in lines],
-    })  # fmt: skip
-    kept.stamp(new, [row])
-    return new.id
-
-
-def load_old_budgets():
-    """Up to 17.0: Enterprise and OCA have the same three tables."""
-    pairs = linked("account_budget_rel", "budget")
-    alive = kept.alive("account.account", {a for some in pairs.values() for a in some})
-    posts = {}
-    for row in todo("account_budget_post"):
-        accounts = [a for a in pairs.get(row["id"], []) if a in alive]
-        if accounts:
-            posts[row["id"]] = post(kept.text(row["name"]), accounts, company_of(row))
-    kept.moved("account.budget.post", "account.budget.post", posts)
-    kept.carried("account_budget_post", list(posts))
-    rows = todo("crossovered_budget")
-    items, lines, left = todo("crossovered_budget_lines"), defaultdict(list), 0
-    analytic = kept.alive("account.analytic.account", {r.get("analytic_account_id") for r in items})
-    for row in items:
-        if row.get("general_budget_id") not in posts:
-            left += 1  # OCA wants a position on every line
-            continue
-        account = row.get("analytic_account_id")
-        lines[row["crossovered_budget_id"]].append({
-            "general_budget_id": posts[row["general_budget_id"]],
-            "analytic_account_id": account if account in analytic else False,
-            "date_from": row["date_from"], "date_to": row["date_to"],
-            "paid_date": row.get("paid_date"), "planned_amount": row.get("planned_amount") or 0.0,
-        })  # fmt: skip
-    if left:
-        kept.note(f"Budget lines without a budgetary position: {left} not carried.")
-    new = {r["id"]: budget(r, kept.text(r["name"]), r["date_from"], r["date_to"], r["state"],
-                           lines[r["id"]]) for r in rows}  # fmt: skip
-    placed = [r["id"] for r in items if r.get("general_budget_id") in posts]
-    kept.carried("crossovered_budget_lines", placed)
-    kept.chatter("crossovered.budget", "crossovered.budget", new)
-    kept.carried("crossovered_budget", list(new))
-
-
-def load_analytic_budgets():
-    """From 18.0 a budget is about analytic accounts, for revenue or for expenses."""
-    rows, items = todo("budget_analytic"), defaultdict(list)
-    lines = todo("budget_line")
-    plans = ["account_id", *sorted(c for c in kept.columns("budget_line") if c.startswith("x_"))]
-    alive = kept.alive("account.analytic.account", {r.get(p) for r in lines for p in plans})
-    for row in lines:
-        items[row.get("budget_analytic_id")].append(row)
-    posts, more, new, both = {}, 0, {}, 0
-    for row in rows:
-        kind, company = row.get("budget_type") or "expense", company_of(row)
-        both += kind == "both"
-        if (kind, company) not in posts:
-            kinds = {"revenue": ("income",), "expense": ("expense",)}.get(
-                kind, ("income", "expense")
-            )
-            Account = env["account.account"].with_company(company)
-            found = Account.search(Account._check_company_domain(company))
-            found = found.filtered(lambda a, k=kinds: a.account_type.startswith(k))
-            name = {"revenue": "Revenue", "expense": "Expenses"}.get(kind, "Revenue and Expenses")
-            posts[kind, company] = post(name, found.ids, company) if found else None
-        if not posts[kind, company]:
-            continue
-        sign, make = -1 if kind == "expense" else 1, []
-        for item in items[row["id"]]:
-            accounts = [item[p] for p in plans if item.get(p) in alive]
-            more += len(accounts) > 1
-            make.append({
-                "general_budget_id": posts[kind, company],
-                "analytic_account_id": accounts[0] if accounts else False,
-                "date_from": item.get("date_from") or row["date_from"],
-                "date_to": item.get("date_to") or row["date_to"],
-                "planned_amount": sign * float(item.get("budget_amount") or 0),
-            })  # fmt: skip
-        state = STATE.get(row.get("state"), "done" if row.get("state") == "done" else "draft")
-        new[row["id"]] = budget(
-            row, kept.text(row["name"]), row["date_from"], row["date_to"], state, make
-        )
-        kept.carried("budget_line", [i["id"] for i in items[row["id"]]])
-    if more:
-        kept.note(f"Budget lines with more than one analytic account: {more} keep the first.")
-    if both:
-        kept.note(f"Budgets for revenue and expenses together: {both}. Their amounts are as they "
-                  "were; expenses count as negative here, so check the sign.")  # fmt: skip
-    kept.chatter("budget.analytic", "crossovered.budget", new)
-    kept.carried("budget_analytic", list(new))
-
-
-def load_report_budgets():
-    """Budgets of the financial reports: an amount per account per month. The sign is read from
-    the budget itself: here revenue is positive and an expense negative."""
-    rows, items = todo("account_report_budget"), defaultdict(list)
-    for item in todo("account_report_budget_item"):
-        items[item["budget_id"]].append(item)
-    alive = kept.alive(
-        "account.account", {i["account_id"] for some in items.values() for i in some}
-    )
-    accounts = env["account.account"].browse(alive)
-    kind = {a.id: a.account_type.split("_")[0] for a in accounts}
-    new, posts, mixed = {}, {}, 0
-    for row in rows:
-        company, some = company_of(row), [i for i in items[row["id"]] if i["account_id"] in alive]
-        signs, lines = defaultdict(set), []
-        for item in some:
-            if item.get("amount"):
-                signs[kind[item["account_id"]]].add(item["amount"] > 0)
-        if not some or any(len(s) > 1 for k, s in signs.items() if k in ("income", "expense")):
-            mixed += bool(some)
-            continue
-        for item in some:
-            account = item["account_id"]
-            if (company, account) not in posts:
-                name = accounts.browse(account).with_company(company).display_name
-                posts[company, account] = post(name, [account], company)
-            amount = float(item.get("amount") or 0)
-            if kind[account] in ("income", "expense"):
-                amount = abs(amount) if kind[account] == "income" else -abs(amount)
-            start = item["date"].replace(day=1)
-            lines.append({
-                "general_budget_id": posts[company, account], "date_from": start,
-                "date_to": start + relativedelta(months=1, days=-1), "planned_amount": amount,
-            })  # fmt: skip
-        dates = [d for line in lines for d in (line["date_from"], line["date_to"])]
-        new[row["id"]] = budget(row, kept.text(row["name"]), min(dates), max(dates), "draft", lines)
-        kept.carried("account_report_budget_item", [i["id"] for i in some])
-    if mixed:
-        kept.note(f"Budgets of the reports with amounts of both signs for one kind of account: "
-                  f"{mixed} not carried, because the sign says nothing sure.")  # fmt: skip
-    kept.carried("account_report_budget", list(new))
-
-
 load_follow_up()
 load_batches()
-load_old_budgets()
-load_analytic_budgets()
-load_report_budgets()
-if kept.rows("sdd_mandate"):
-    kept.note(f"Direct debit mandates: {len(kept.rows('sdd_mandate'))} not carried.")

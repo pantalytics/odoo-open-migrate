@@ -57,6 +57,20 @@ fields and methods, is in `community/needs.json`. That is looked at first (`plan
 the pinned commit has not got all of it the step stops with `open_app_does_not_fit` in the log,
 before the script writes anything: pin a commit that has them.
 
+**Columns nobody on our side has read** are found by shape (`loads/shape.py`): the backup lists each
+field with its type, the model it points to and its label, and Odoo's documentation gives the label.
+A column counts only when exactly one fits. Else the data is named in the report and stays in the
+export. `plan.SHAPE` lists the scripts that work this way.
+
+**Apps of ours that are to come** are in `data/enterprise_next.json`: appraisals, referrals, calls,
+social posts, Sendcloud, WhatsApp, Studio and data cleaning. Such an entry takes the place of the one
+in `enterprise.json` once `data/ours.json` knows its modules and `community/repos.json` has a pin
+for the code (`coverage.arrived`). Until then the report says what it said before. Their loads ran
+on invented rows with invented column names only. What they never do: make a private note, a text of an
+appraisal that was not shared, a rating or somebody else's call readable (their `_check.py` looks);
+carry the messages on an appraisal, which its employee could read here; carry a password or a token
+of WhatsApp or the phone; send or post anything.
+
 A record of an Enterprise model may have another id in the open app. Each script writes down where
 its records went (`kept.moved`), and a script that links to one asks for the new place
 (`kept.now`), so the order of `plan.LOADS` counts: tickets before work orders and signed documents,
@@ -140,11 +154,14 @@ A word that is not here is named, never guessed at:
   the last one. A repeat with no shifts to come makes no new ones.
 - **Rights:** an Administrator stays one. The right User only showed the own schedule, which
   everybody sees here: who plans has to be given Planner, and the report says so.
+- **Projects:** the start that was planned for a task is on it again, for the timeline
+  (`project_timeline.py`).
 - **No place here:** old links to a schedule, a sales order without a line, a shift without a start or
   end, a message on a shift, a template's own name, the link of a role with rental orders.
 
-**Accounting** (`loads/accounting.py` and `payments.py`; `loans.py`, `deferrals.py`, `transfers.py`,
-`fiscal_categories.py` and `bank_sync.py`):
+**Accounting** (`loads/accounting.py` and `payments.py`; `asset_changes.py`, `direct_debit.py`,
+`budgets.py`, `report_budgets.py`, `three_way.py`, `intrastat.py`, `loans.py`, `deferrals.py`,
+`transfers.py`, `fiscal_categories.py` and `bank_sync.py`):
 
 - **No posted entry is made, changed or booked again.** Every account has the same balance on every
   day. The new records are linked to the entries that are there, and go on from them.
@@ -163,6 +180,14 @@ A word that is not here is named, never guessed at:
   amount booked late in a period that was moved is still moved. What Enterprise does with the
   percentage of a line with a filter is not in its documentation: such a transfer runs on only when
   its own entries show the same division, else it is a draft to check and start.
+- **Mandates for direct debit** are read by shape, with the day of the last collection. One that was
+  active without a signing date or an IBAN of the customer is a draft. Nothing is collected by itself.
+- **Budgets:** the analytic ones by account and period, the financial ones as a budget of the reports.
+  The app switches Analytic Accounting on for every employee, and that group may change every
+  analytic item. When it was off in the backup the load switches it off again, and the report says so.
+- **3-way matching** is on for each company when the backup had the module. A Yes or No that somebody
+  chose by hand cannot be told from one that was worked out: choose it again.
+- **Intrastat:** a product keeps its commodity code of eight digits.
 - **Fiscal categories:** the percentage is on the account in 19.0, and here on the category. Accounts
   of one category with other percentages come into categories of their own. It is taken as the part
   that is not deductible. The names of the tables up to 18.0 were not verified.
@@ -176,7 +201,7 @@ A word that is not here is named, never guessed at:
 
 **Barcode** (`loads/barcode.py`): barcodes, packagings, nomenclatures and transfers are Community's own
 and stay. The settings per operation type go into Open Barcode's: which scans are required, extra
-products, validating without scanning. Two settings that asked for the same are one here. A scan of
+products, validating without scanning, and what else it has per type. Two settings that asked for the same are one here. A scan of
 a location or package is not required when Storage Locations or Packages is off, or nobody could
 validate. What the app has no setting for (a scan of the product or lot itself, showing reserved
 serial numbers) is named, and never replaced by a stricter one.
@@ -284,12 +309,13 @@ serial numbers) is named, and never replaced by a stricter one.
   report of that order. One nobody opened yet is there empty when the job is still to do.
 - **What a new job of a project got** is what a work order of a type gets: a type with the name of the
   project.
-- **No place here:** worksheets of quality checks and of maintenance requests, worksheets of a task that is
+- **No place here:** worksheets of maintenance requests (those of quality checks: Manufacturing), worksheets of a task that is
   no job, and who signed when only the picture was kept. A field that only showed a value of another
   record had nothing of its own.
 
-**Manufacturing** (`loads/quality.py`, `quality_checks.py`, `shop_floor.py`, `shop_floor_cost.py`,
-`plm.py`, `plm_changes.py`), into Open Manufacturing:
+**Manufacturing** (`loads/quality_sheets.py`, `quality.py`, `quality_checks.py`, `quality_answers.py`,
+`shop_floor.py`, `shop_floor_cost.py`, `maintenance.py`, `plm.py`, `plm_changes.py`), into Open
+Manufacturing:
 
 - **An order stays the same record**, with its amounts, work orders, moves and value. These loads
   never close, book or value anything. What Enterprise knew beside it goes to the app's own fields.
@@ -303,12 +329,16 @@ serial numbers) is named, and never replaced by a stricter one.
 - **A check keeps** its result, person, date, measure (also a measured 0), note and picture. A step
   that was deleted on the tablet is passed with the note Deleted. When only a part was sent to a
   failure location on a transfer that is still open, the place is in the note: the app would send all.
+- **Worksheets of quality** come along: the design as a template, a filled in one with its answers on
+  the check (`loads/designs.py`, the same reading as for Field Service).
+- **Design files** of a change are versions of the file, and the email addresses of teams and types
+  come along.
 - **An open check** answers the control point it had. One the points do not ask any more stays, as a
   check made by hand. Going on with an open transfer or order may ask for more than Enterprise did: a
   point that was changed later, or one that asks at random, is looked at again.
 - **Time** has the employee, and on closed orders the cost per hour it was booked at. Open orders are
   valued at closing with the employee's Hourly Cost of that day; where that differs it is counted. An
-  amount for all employees of a work center has no place.
+  amount for all employees of a work center is the planned cost of a person.
 - **Who was clocked in still is**, since the same moment. Assigned people who may not work at the
   work center, or are of another company, are left out and counted.
 - **Signing in** on the shop floor is on for a company where somebody worked under another user or a
@@ -324,8 +354,7 @@ serial numbers) is named, and never replaced by a stricter one.
 - **Rights:** Quality and PLM of the app also give rights on stock and manufacturing. Who did not have
   those does not get the app's right, and is counted.
 - **No place here:** an engineering change without a product or type, an approval without a role, a
-  stage without a type that nobody used, the email addresses of teams and types, the extra people of
-  an operation, spreadsheets, and changes to a step that somebody suggested on the tablet.
+  stage without a type that nobody used, spreadsheets, worksheets of maintenance, and changes to a step that somebody suggested on the tablet.
 - **The names of the columns** were read from a 19.0 database only, as for Rental.
 
 **Which modules of ours come along.** Three questions, in this order:

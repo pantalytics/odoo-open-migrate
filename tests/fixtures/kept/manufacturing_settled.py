@@ -89,7 +89,12 @@ assert change.state == "done" and change.stage_id.name == "In use"
 assert change.new_bom_id.active and not change.bom_id.active and change.new_bom_id.pan_version == 3
 table = change.product_tmpl_id
 assert env["mrp.bom"]._bom_find(table.product_variant_id)[table.product_variant_id].pan_version == 3
-assert len(change.line_ids) == 4
+files = {d.name: d.raw for d in change.new_bom_id._pan_documents()}
+assert files == {"plan.txt": b"two, larger", "paint.txt": b"blue", "new.txt": b"new"}, files
+assert {d.name: d.raw for d in change.bom_id._pan_documents()} == {
+    "plan.txt": b"one", "paint.txt": b"blue",
+}  # fmt: skip
+assert len(change.line_ids) == 6
 
 idea = env["pan.plm.change"].search([("name", "=", "ECO0003: Idea")])
 idea.with_user(ann).action_start()

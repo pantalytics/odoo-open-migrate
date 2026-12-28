@@ -55,6 +55,18 @@ def jobs():
         9408: "fsm_stage_completed",
     }, stage
 
+    # the series goes on after the last visit, and makes nothing that was there
+    repeat = env["pan.fsm.repeat"].search([])
+    assert len(repeat) == 1 and repeat.order_ids == noise + service, repeat
+    assert (repeat.repeat_interval, repeat.repeat_unit, repeat.repeat_type) == (2, "week", "until")
+    assert repeat.start_at == noise.scheduled_date_start and repeat.made == 2
+    env.cr.execute("SAVEPOINT next_visits")
+    made = repeat._pan_make()
+    first = min(made.mapped("scheduled_date_start"))
+    assert (first.date() - noise.scheduled_date_start.date()).days == 14, first
+    env.cr.execute("ROLLBACK TO SAVEPOINT next_visits")
+    env.invalidate_all()
+
     # when
     assert (noise.scheduled_date_end - noise.scheduled_date_start).total_seconds() == 7200
     assert noise.scheduled_duration == 2
@@ -82,10 +94,10 @@ def jobs():
     robin = env["res.users"].browse(9101)
     assert robin.has_group("pan_field_service.group_technician")
     assert not users["sam"].has_group("pan_field_service.group_technician"), "is User already"
-    assert robin.action_id.id == env.ref("pan_field_service.action_my_work_today").id
+    assert robin.action_id.id == env.ref("pan_field_service.action_my_work_today_window").id
     Mine = Order.with_user(robin)
     assert Mine.search([]).ids == [noise.id], Mine.search([])
-    assert Mine.search(Mine.pan_action_my_work_today()["domain"]).ids in ([noise.id], [])
+    assert Mine.search([("pan_my_work_today", "=", True)]).ids in ([noise.id], [])
     env["hr.employee"].create({"name": "Robin Fitter", "user_id": 9101})  # hours need one
     noise.with_user(robin).pan_action_start()
     assert noise.stage_id.name == "In progress"

@@ -107,7 +107,7 @@ check("by hand", (bakery.manual_followup, bakery.payment_responsible_id), (True,
 batch = one("account.payment.order", "BATCH/IN/0007")
 check("batch", (batch.payment_count, says(batch, "Sent to the bank")), (2, True))
 budget = one("crossovered.budget", "Costs")
-check("budget", budget.crossovered_budget_line_ids.mapped("planned_amount"), [-1200.0])
+check("budget", budget.crossovered_budget_line_ids.mapped("planned_amount"), [1200.0])
 check("fiscal year", bool(one("account.fiscal.year", "Long first year")))
 
 # ---- subscriptions
@@ -402,8 +402,8 @@ check("late costs", rent[5].order_line[1].pan_cost_of_id, rent[5].order_line[0])
 check("rental price", drill.product_tmpl_id.pan_rental_price_ids.mapped("price"), [25.5])
 check("season", tent.product_tmpl_id.pan_rental_price_ids.period_id.mapped("name"), ["Season"])
 check("rental company", [company[f] for f in (
-    "pan_late_price_day", "pan_rental_location_id", "pan_closed_sun", "pan_rental_min_hours",
-    "pan_rental_tz")], [40, yard, True, 48, "Europe/Brussels"])  # fmt: skip
+    "pan_late_price_day", "pan_rental_location_id", "pan_closed_sun", "pan_rental_min_duration",
+    "pan_rental_min_unit", "pan_rental_tz")], [40, yard, True, 2, "day", "Europe/Brussels"])  # fmt: skip
 places = [there(p, place) for p in (drill, seat) for place in (shelf, yard)]
 check("rented goods are where they were", places, [6, 2, 29, 11])
 check("rental transfer", rent[2].order_line.move_ids.mapped("state"), ["cancel"])

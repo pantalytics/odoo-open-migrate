@@ -26,8 +26,8 @@ assigned|{} people were assigned to an open work order at a work center where th
  of another company. They are left out.
 pin|{} operators have no PIN. They need one to sign in on the shop floor.
 note|{} manufacturing orders had a note of the shop floor. It is in their chatter now.
-ratio|{} operations said how many people they take. Here the planned cost of an operation is
- without people.
+ratio|{} operations said how many people they take. They have no cost for people, so that is not
+ here.
 type|{} operation types closed an order by themselves or filled in the lots. Here closing asks, and
  a lot is scanned or chosen.
 activity|{} activities on bills of materials stay with their person, but a bill of materials does
@@ -124,11 +124,14 @@ def load_notes():
 
 
 def name_the_rest():
+    with_cost = "pan_employee_ratio" in env["mrp.routing.workcenter"]._fields
     for table, names, key in (
         ("mrp_routing_workcenter", {"employee_ratio"}, "ratio"),
         ("stock_picking_type", {"auto_close_production", "prefill_shop_floor_lots"}, "type"),
     ):
         # An operation takes one person unless somebody said something else.
+        if key == "ratio" and with_cost:
+            continue  # shop_floor_cost.py
         nothing = (None, False, 1) if key == "ratio" else (None, False)
         rows = kept.rows(table) if names & kept.columns(table) else []
         direct.add(key, sum(any(r.get(n) not in nothing for n in names) for r in rows))

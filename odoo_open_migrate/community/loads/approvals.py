@@ -7,7 +7,6 @@
     approval_product_line        pan.approval.line
 
 approvals_purchase.py, after this one, links the lines to their vendors and orders.
-
 It goes in with SQL: the app lets nobody write a state or an answer, and must not submit, number
 or mail anything again. Somebody who still has to answer keeps the activity they had. When a
 request was decided and when each answer was given had no column: the history says it, and
@@ -255,8 +254,7 @@ def load_types():
     )
     kept.chatter("approval.category", TYPE, ids)
     carried("approval_category", ids)
-    placed = [r["id"] for old in ids for r in type_approvers[old]]
-    carried("approval_category_approver", placed)
+    carried("approval_category_approver", [r["id"] for old in ids for r in type_approvers[old]])
     return ids
 
 
@@ -346,14 +344,14 @@ def load_requests(types):
     )
     env.invalidate_all()
     choose(requests, ids, state, lines_of)
-    placed = [r["id"] for old, found in approvers_of.items() if old in ids for r in found]
     carried("approval_request", ids)
-    carried("approval_approver", placed)
+    carried("approval_approver", [r["id"] for old in ids for r in approvers_of.get(old, ())])
     return ids, state
 
 
 def choose(requests, ids, state, lines_of):
-    """Who the requester added goes in Ask Also: of a draft, and where the type names nobody."""
+    """Who the requester added goes in Ask Also, or in Optional Approvers when not required: of a
+    draft, and where the type names nobody."""
     chosen = []
     for row in requests:
         old, category = row["id"], row["category_id"]
@@ -363,8 +361,10 @@ def choose(requests, ids, state, lines_of):
             continue
         if manager and lines_of[old]:
             by_type |= set(env[REQUEST].browse(ids[old])._manager().ids)
-        chosen += [(ids[old], a["user_id"]) for a in lines_of[old] if a["user_id"] not in by_type]
-    link(REQUEST, "chosen_user_ids", chosen)
+        chosen += [(ids[old], a) for a in lines_of[old] if a["user_id"] not in by_type]
+    for name, required in (("chosen_user_ids", True), ("optional_user_ids", False)):
+        asked = [(i, a["user_id"]) for i, a in chosen if bool(a.get("required")) == required]
+        link(REQUEST, name, asked)
 
 
 def load_lines(ids):

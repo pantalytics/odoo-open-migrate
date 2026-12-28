@@ -1,7 +1,7 @@
 {
   "about": "Every Odoo Enterprise module (licence OEEL-1) and what takes over on Community 19.0: see community/coverage.py. Everything under install was installed together on one Community 19.0 database on this date. Names from an Odoo 19.0 Enterprise module list; older names by pattern.",
   "looked_at": {
-    "date": "2026-12-23",
+    "date": "2026-12-28",
     "series": "19.0",
     "commits": {
       "https://github.com/OCA/account-budgeting": "1b8dc8ca65eb",
@@ -12,7 +12,6 @@
       "https://github.com/OCA/account-reconcile": "3878aff3c54b",
       "https://github.com/OCA/bank-payment-alternative": "add93d00240d",
       "https://github.com/OCA/bank-statement-import": "07eb94658742",
-      "https://github.com/OCA/calendar": "ce7e151a5494",
       "https://github.com/OCA/commission": "802e7b24d625",
       "https://github.com/OCA/connector-telephony": "d2d8f2577118",
       "https://github.com/OCA/contract": "9f1711c280ed",
@@ -32,20 +31,26 @@
       "https://github.com/OCA/manufacture": "6d35f7413467",
       "https://github.com/OCA/mis-builder": "ed6414a11555",
       "https://github.com/OCA/multi-company": "7b80d850c5b7",
-      "https://github.com/OCA/project": "952aef703415",
       "https://github.com/OCA/reporting-engine": "8f62a3d52835",
       "https://github.com/OCA/server-ux": "c3fa728084c6",
       "https://github.com/OCA/sign": "b09fe97f4009",
       "https://github.com/OCA/spreadsheet": "e9206c945d05",
       "https://github.com/OCA/stock-logistics-warehouse": "5a0ab87dd167",
       "https://github.com/OCA/timesheet": "24ded29877fa",
-      "https://github.com/OCA/web": "c8be5df706f9",
-      "https://github.com/pantalytics/odoo-open-accounting": "1f7674f1e541",
-      "https://github.com/pantalytics/odoo-open-dashboards": "42be88bfbe7d",
-      "https://github.com/pantalytics/odoo-open-documents": "a60d2f4eb9af",
-      "https://github.com/pantalytics/odoo-open-field-service": "049790a40927",
-      "https://github.com/pantalytics/odoo-open-helpdesk": "42a16b409853",
-      "https://github.com/pantalytics/odoo-open-sign": "2df303a7b5a6"
+      "https://github.com/pantalytics/odoo-open-accounting": "1b8898febf14",
+      "https://github.com/pantalytics/odoo-open-appointments": "affbf17547ca",
+      "https://github.com/pantalytics/odoo-open-approvals": "415f08a1d354",
+      "https://github.com/pantalytics/odoo-open-barcode": "f4b769c03492",
+      "https://github.com/pantalytics/odoo-open-dashboards": "36bf3a4c3d62",
+      "https://github.com/pantalytics/odoo-open-documents": "31fa4e68bf17",
+      "https://github.com/pantalytics/odoo-open-field-service": "0f272cb3538f",
+      "https://github.com/pantalytics/odoo-open-helpdesk": "0d9a01888191",
+      "https://github.com/pantalytics/odoo-open-manufacturing": "12b4529782d7",
+      "https://github.com/pantalytics/odoo-open-marketing-automation": "441d4224bd57",
+      "https://github.com/pantalytics/odoo-open-planning": "b4a6062ca472",
+      "https://github.com/pantalytics/odoo-open-rental": "c25d588a5c8a",
+      "https://github.com/pantalytics/odoo-open-sign": "7bb6a8199b38",
+      "https://github.com/pantalytics/odoo-open-timesheets": "31227f96ff0a"
     }
   },
   "apps": {
@@ -54,7 +59,10 @@
       "verdict": "replaced",
       "install": [
         "pan_accounting",
-        "pan_accounting_deferral"
+        "pan_accounting_deferral",
+        "pan_accounting_asset_change",
+        "pan_accounting_budget_analytic",
+        "pan_accounting_budget_financial"
       ],
       "repos": [
         "https://github.com/pantalytics/odoo-open-accounting",
@@ -100,19 +108,49 @@
       "app": "SEPA direct debit",
       "verdict": "partly",
       "install": [
-        "account_payment_sepa_direct_debit"
+        "pan_accounting",
+        "pan_accounting_direct_debit"
       ],
-      "repos": ["https://github.com/OCA/bank-payment-alternative", "https://github.com/OCA/account-payment"],
-      "note": "Direct debit files can be made again. Enter the mandates of your customers again from the export."
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/account-reconcile",
+        "https://github.com/OCA/bank-statement-import",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/account-financial-tools",
+        "https://github.com/OCA/credit-control",
+        "https://github.com/OCA/bank-payment-alternative",
+        "https://github.com/OCA/account-budgeting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-payment",
+        "https://github.com/OCA/account-payment"
+      ],
+      "note": "The mandates of your customers come along, with your creditor identifier. Nothing is collected by itself. Collections already sent stay as payments."
     },
     "intrastat": {
       "app": "Intrastat",
       "verdict": "partly",
       "install": [
-        "intrastat_product"
+        "pan_accounting",
+        "pan_accounting_intrastat"
       ],
-      "repos": ["https://github.com/OCA/intrastat-extrastat", "https://github.com/OCA/reporting-engine"],
-      "note": "Open modules prepare the declaration. The codes have to be set on products again, and not every country has its own file format."
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/account-reconcile",
+        "https://github.com/OCA/bank-statement-import",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/account-financial-tools",
+        "https://github.com/OCA/credit-control",
+        "https://github.com/OCA/bank-payment-alternative",
+        "https://github.com/OCA/account-budgeting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-payment",
+        "https://github.com/OCA/intrastat-extrastat"
+      ],
+      "note": "The declaration is made here, and products keep their commodity code. Not every country has its own file format. Earlier months are in the export only."
     },
     "currency_rates": {
       "app": "Automatic currency rates",
@@ -210,10 +248,26 @@
     },
     "three_way": {
       "app": "Three-way matching of bills",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Bills, orders and receipts stay. The advice on each bill whether to pay it is gone."
+      "verdict": "replaced",
+      "install": [
+        "pan_accounting",
+        "pan_accounting_three_way_match"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
+        "https://github.com/OCA/account-reconcile",
+        "https://github.com/OCA/bank-statement-import",
+        "https://github.com/OCA/account-financial-reporting",
+        "https://github.com/OCA/mis-builder",
+        "https://github.com/OCA/account-financial-tools",
+        "https://github.com/OCA/credit-control",
+        "https://github.com/OCA/bank-payment-alternative",
+        "https://github.com/OCA/account-budgeting",
+        "https://github.com/OCA/server-ux",
+        "https://github.com/OCA/reporting-engine",
+        "https://github.com/OCA/account-payment"
+      ],
+      "note": "Each bill says whether it should be paid, from what was ordered and received. What somebody chose by hand has to be chosen again."
     },
     "unspsc": {
       "app": "UNSPSC product codes",
@@ -293,20 +347,24 @@
       "app": "Belgian reports",
       "verdict": "partly",
       "install": [
-        "l10n_be_mis_reports"
+        "pan_l10n_be_books"
       ],
       "repos": [
+        "https://github.com/pantalytics/odoo-open-accounting",
         "https://github.com/OCA/l10n-belgium",
         "https://github.com/OCA/mis-builder",
         "https://github.com/OCA/reporting-engine",
         "https://github.com/OCA/server-ux"
       ],
-      "note": "The balance sheet and profit and loss are there. The VAT return, listings and Intervat files are not."
+      "note": "The VAT return and the listings are there as files for Intervat. Sending them from Odoo is not. Returns already filed are in the export only."
     },
     "it_reports": {
       "app": "Italian tax reports",
       "verdict": "partly",
-      "install": ["l10n_it_vat_registries", "l10n_it_account_vat_period_end_settlement"],
+      "install": [
+        "l10n_it_vat_registries",
+        "l10n_it_account_vat_period_end_settlement"
+      ],
       "repos": [
         "https://github.com/OCA/l10n-italy",
         "https://github.com/OCA/account-financial-reporting",
@@ -385,20 +443,32 @@
       "install": [
         "pan_helpdesk"
       ],
-      "repos": ["https://github.com/pantalytics/odoo-open-helpdesk", "https://github.com/OCA/helpdesk"],
-      "note": "Open Helpdesk takes over, with your tickets, teams, stages and messages."
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-helpdesk",
+        "https://github.com/OCA/helpdesk"
+      ],
+      "note": "Open Helpdesk takes over, with your tickets, teams, stages, messages and who gets which tickets. Private teams stay private."
     },
     "helpdesk_sale": {
       "app": "Helpdesk with sales orders",
       "verdict": "replaced",
-      "install": ["pan_helpdesk", "helpdesk_mgmt_sale"],
-      "repos": ["https://github.com/pantalytics/odoo-open-helpdesk", "https://github.com/OCA/helpdesk"],
-      "note": "The sales order stays on the ticket. Refunds, returns and coupons from a ticket are made in their own app."
+      "install": [
+        "pan_helpdesk",
+        "helpdesk_mgmt_sale"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-helpdesk",
+        "https://github.com/OCA/helpdesk"
+      ],
+      "note": "The sales order stays on the ticket, and refunds, returns, repairs and coupons keep the ticket they came from."
     },
     "helpdesk_timesheet": {
       "app": "Helpdesk timesheets",
       "verdict": "replaced",
-      "install": ["pan_helpdesk", "helpdesk_mgmt_timesheet"],
+      "install": [
+        "pan_helpdesk",
+        "helpdesk_mgmt_timesheet"
+      ],
       "repos": [
         "https://github.com/pantalytics/odoo-open-helpdesk",
         "https://github.com/OCA/helpdesk",
@@ -413,13 +483,21 @@
         "pan_field_service",
         "fieldservice_project"
       ],
-      "repos": ["https://github.com/pantalytics/odoo-open-field-service", "https://github.com/OCA/field-service"],
-      "note": "Open Field Service takes over, with your jobs and their planning."
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-field-service",
+        "https://github.com/OCA/field-service"
+      ],
+      "note": "Open Field Service takes over, with your jobs and their planning. Repeating jobs go on as recurring visits."
     },
     "helpdesk_fsm": {
       "app": "Field Service from tickets",
       "verdict": "replaced",
-      "install": ["pan_helpdesk", "pan_field_service", "fieldservice_project", "helpdesk_mgmt_fieldservice"],
+      "install": [
+        "pan_helpdesk",
+        "pan_field_service",
+        "fieldservice_project",
+        "helpdesk_mgmt_fieldservice"
+      ],
       "repos": [
         "https://github.com/pantalytics/odoo-open-helpdesk",
         "https://github.com/OCA/helpdesk",
@@ -443,11 +521,33 @@
       "note": "Worksheet templates and every filled in worksheet come along, on the work order of the job."
     },
     "worksheets": {
-      "app": "Worksheets of quality and maintenance",
+      "app": "Worksheets of quality",
+      "verdict": "replaced",
+      "install": [
+        "pan_quality"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-manufacturing"
+      ],
+      "note": "Worksheets of quality checks come along, filled in ones too."
+    },
+    "maintenance_worksheets": {
+      "app": "Worksheets of maintenance",
       "verdict": "lost",
       "install": [],
       "repos": [],
-      "note": "The worksheets of quality checks and maintenance requests are in the export only."
+      "note": "The worksheets of maintenance requests are in the export only."
+    },
+    "maintenance": {
+      "app": "Maintenance in manufacturing",
+      "verdict": "replaced",
+      "install": [
+        "pan_mrp_maintenance"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-manufacturing"
+      ],
+      "note": "Equipment and requests keep their work center and orders, and a request still blocks the work center."
     },
     "sign": {
       "app": "Sign",
@@ -455,8 +555,11 @@
       "install": [
         "pan_sign"
       ],
-      "repos": ["https://github.com/pantalytics/odoo-open-sign", "https://github.com/OCA/sign"],
-      "note": "Open Sign takes over, with your templates and signed documents."
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-sign",
+        "https://github.com/OCA/sign"
+      ],
+      "note": "Open Sign takes over, with your templates and signed documents. Choices, initials and a code by SMS come along."
     },
     "sign_services": {
       "app": "Sign identity services",
@@ -471,8 +574,11 @@
       "install": [
         "pan_documents"
       ],
-      "repos": ["https://github.com/pantalytics/odoo-open-documents", "https://github.com/OCA/dms"],
-      "note": "Open Documents takes over, with your folders and files."
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-documents",
+        "https://github.com/OCA/dms"
+      ],
+      "note": "Open Documents takes over, with your folders and files, who can open them and until when. Links you shared stop working."
     },
     "knowledge": {
       "app": "Knowledge",
@@ -511,7 +617,10 @@
     "subscriptions": {
       "app": "Subscriptions",
       "verdict": "replaced",
-      "install": ["contract_sale", "product_contract"],
+      "install": [
+        "contract_sale",
+        "product_contract"
+      ],
       "repos": [
         "https://github.com/OCA/contract"
       ],
@@ -654,12 +763,14 @@
     },
     "project": {
       "app": "Project timeline",
-      "verdict": "partly",
+      "verdict": "replaced",
       "install": [
-        "project_timeline"
+        "pan_project_timeline"
       ],
-      "repos": ["https://github.com/OCA/project", "https://github.com/OCA/web"],
-      "note": "Projects and tasks stay, and a timeline view replaces the Gantt view. Planned start dates are in the export only."
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-planning"
+      ],
+      "note": "Projects and tasks stay. A timeline takes the place of the Gantt view, and planned start dates come along."
     },
     "timesheets": {
       "app": "Timesheets grid and timer",
@@ -687,15 +798,24 @@
     "quality": {
       "app": "Quality",
       "verdict": "replaced",
-      "install": ["pan_quality"],
-      "repos": ["https://github.com/pantalytics/odoo-open-manufacturing"],
-      "note": "Control points, checks and alerts move, with their results and pictures. A failed check holds nothing back, as it was. Spreadsheets and email addresses of teams are in the export only."
+      "install": [
+        "pan_quality"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-manufacturing"
+      ],
+      "note": "Control points, checks and alerts move, with their results, worksheets, pictures and the email addresses of teams. A failed check holds nothing back, as it was. Spreadsheets are in the export only."
     },
     "shop_floor": {
       "app": "Shop Floor",
       "verdict": "replaced",
-      "install": ["pan_shop_floor", "pan_shop_floor_cost"],
-      "repos": ["https://github.com/pantalytics/odoo-open-manufacturing"],
+      "install": [
+        "pan_shop_floor",
+        "pan_shop_floor_cost"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-manufacturing"
+      ],
       "note": "Work orders and time stay, with who worked and what it cost. Steps are quality checks here. Suggested changes that were not sent and automatic closing are not here."
     },
     "mps": {
@@ -704,15 +824,22 @@
       "install": [
         "mrp_multi_level"
       ],
-      "repos": ["https://github.com/OCA/manufacture", "https://github.com/OCA/stock-logistics-warehouse"],
+      "repos": [
+        "https://github.com/OCA/manufacture",
+        "https://github.com/OCA/stock-logistics-warehouse"
+      ],
       "note": "OCA's MRP planner calculates what to buy and make. Forecasts have to be entered again."
     },
     "plm": {
       "app": "Product lifecycle management",
       "verdict": "replaced",
-      "install": ["pan_plm"],
-      "repos": ["https://github.com/pantalytics/odoo-open-manufacturing"],
-      "note": "Engineering changes move with their approvals and versions. Applied ones are history. Documents of a product have no versions here."
+      "install": [
+        "pan_plm"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-manufacturing"
+      ],
+      "note": "Engineering changes move with their approvals, versions and design files. Applied ones are history."
     },
     "barcode": {
       "app": "Barcode",
@@ -739,17 +866,26 @@
     },
     "barcode_mrp": {
       "app": "Barcode in manufacturing",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Manufacturing orders stay. Scanning on them has no open replacement yet: use the ordinary form."
+      "verdict": "replaced",
+      "install": [
+        "pan_barcode",
+        "pan_barcode_mrp"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-barcode"
+      ],
+      "note": "Manufacturing orders are scanned in Open Barcode, with the settings of their operation type."
     },
     "barcode_lookup": {
       "app": "Barcode lookup",
-      "verdict": "lost",
-      "install": [],
-      "repos": [],
-      "note": "Products stay. Filling in a new product from its barcode is not available."
+      "verdict": "partly",
+      "install": [
+        "pan_product_lookup"
+      ],
+      "repos": [
+        "https://github.com/pantalytics/odoo-open-barcode"
+      ],
+      "note": "A new product is filled in from its barcode again, from open databases. Look at the settings: an old key does not come along."
     },
     "carriers": {
       "app": "Shipping carriers",
@@ -1025,12 +1161,12 @@
     "l10n_us_payment_nacha": "country_bank_files",
     "mail_enterprise": "not_needed",
     "mail_mobile": "not_needed",
-    "maintenance_worksheet": "worksheets",
+    "maintenance_worksheet": "maintenance_worksheets",
     "marketing_automation_sms": "marketing_automation_sms",
     "mass_mailing_sale_subscription": "subscriptions",
     "mrp_account_enterprise": "accounting",
     "mrp_accountant": "accounting",
-    "mrp_maintenance": "not_needed",
+    "mrp_maintenance": "maintenance",
     "mrp_mps": "mps",
     "mrp_plm": "plm",
     "mrp_subcontracting_account_enterprise": "accounting",

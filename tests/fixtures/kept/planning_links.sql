@@ -68,3 +68,15 @@ SELECT id, 9101, 1, CASE WHEN id >= 10 THEN 1 END, 'published', 'Shift ' || CASE
   (10, 9201, 9401, 9701, 9601), (11, 9201, 9401, 9701, 9601), (12, 9201, 9402, 9701, 9601), (13, 9201, 9401, 9701, 9601)
   ) v(id, project, task, line, sale);
 SELECT oom_enterprise.keep('planning_slot');
+
+-- When the tasks were planned to start; one after its deadline.
+UPDATE project_task SET date_deadline = '2031-03-05 16:00:00' WHERE id IN (9401, 9402);
+CREATE TABLE oom_enterprise.e_project_task (id int, planned_date_begin timestamp);
+INSERT INTO oom_enterprise.e_project_task VALUES (9401, '2031-03-03 08:00:00'), (9402, '2031-03-09 08:00:00'), (9403, NULL);
+SELECT oom_enterprise.keep('project_task', 'columns');
+
+-- A shift template for a project.
+CREATE TABLE oom_enterprise.e_planning_slot_template (id int, sequence int, duration_days int, active bool, start_time float, end_time float, project_id int);
+INSERT INTO oom_enterprise.e_planning_slot_template VALUES (1, 1, 1, true, 8, 17, 9201), (2, 2, 1, true, 9, 12, 77777);
+SELECT oom_enterprise.keep('planning_slot_template');
+INSERT INTO oom_enterprise.fields VALUES ('planning.slot.template', 'project_id', 'many2one', 'project.project', 'Project', 'base');

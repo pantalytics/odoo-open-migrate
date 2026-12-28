@@ -11,6 +11,11 @@ CREATE TABLE oom_enterprise.views (id int PRIMARY KEY, name text, model text, ar
 CREATE TABLE oom_enterprise.notes (what text, n bigint);
 CREATE TABLE oom_enterprise.boards (name text, module text);  -- Enterprise's dashboards that go
 CREATE TABLE oom_enterprise.activity_types (id int PRIMARY KEY);  -- Enterprise's that stay, for what was done with them
+CREATE TABLE oom_enterprise.employee_groups AS  -- what every employee had, before an open app switches a setting on
+  WITH RECURSIVE has(id) AS (
+    SELECT res_id FROM ir_model_data WHERE model = 'res.groups' AND module = 'base' AND name = 'group_user'
+    UNION SELECT i.hid FROM has JOIN res_groups_implied_rel i ON i.gid = has.id)
+  SELECT d.module || '.' || d.name AS name FROM has JOIN ir_model_data d ON d.model = 'res.groups' AND d.res_id = has.id;
 
 CREATE FUNCTION oom_enterprise.kept_name(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN length(t) <= 61 THEN 'e_' || t
@@ -266,6 +271,7 @@ BEGIN
          AND id NOT IN (SELECT res_id FROM owned WHERE model IN (''ir.actions.server'', ''ir.cron'') AND (off OR stays))'),
       ('mail_alias', 'rows', 'mail.alias', 'alias_model_id IN (SELECT id FROM gone_models) OR alias_parent_model_id IN (SELECT id FROM gone_models)'),
       ('mail_template', 'rows', 'mail.template', 'model_id IN (SELECT id FROM gone_models)'),
+      ('sms_template', 'rows', 'sms.template', 'model_id IN (SELECT id FROM gone_models)'),
       ('email_template_attachment_rel', 'pairs', 'mail.template',
        'email_template_id IN (SELECT id FROM mail_template WHERE model_id IN (SELECT id FROM gone_models))')) x(name, kind, model, col) LOOP
     -- 16.0 has an automation's model and text on its server action.

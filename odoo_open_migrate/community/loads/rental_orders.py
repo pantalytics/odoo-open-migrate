@@ -5,7 +5,8 @@
       rental_start_date           Pick-up
       rental_return_date          Return
     sale.order.line               the same record
-      is_rental                   Rented
+      is_rental                   Rented, and whether it is picked up: goods are, a service only
+                                  when it was
       qty_delivered (Community's) a Pick-up of so many
       qty_returned                a Return of so many
     the product for late costs    the costs of the line, when only one is rented on the order
@@ -94,7 +95,8 @@ def load_lines():
     back = "k.qty_returned" if "qty_returned" in kept.columns("sale_order_line") else "0"
     rows = fetch(
         f"""
-        UPDATE sale_order_line l SET pan_is_rental = true, qty_delivered_method = 'pan_rental'
+        UPDATE sale_order_line l SET pan_is_rental = true, qty_delivered_method = 'pan_rental',
+               pan_has_pickup = t.type <> 'service' OR coalesce(l.qty_delivered, 0) > 0
           FROM {kept._from("sale_order_line")} k, r_order r, product_product p, product_template t
          WHERE k.id = l.id AND r.id = l.order_id AND k.is_rental AND l.display_type IS NULL
                AND l.is_downpayment IS NOT TRUE AND p.id = l.product_id
@@ -170,6 +172,22 @@ def link_costs():
             count["late"] += 1
 
 
+def link_shifts():
+    """A shift of Planning that was made for a rented line knows the period it was made for."""
+    model = env.get("pan.planning.shift")
+    if model is None or not {"sale_line_id", "pan_rental_start"} <= model._fields.keys():
+        return
+    cr.execute(
+        """
+        UPDATE pan_planning_shift s SET pan_rental_start = o.pan_rental_start,
+               pan_rental_stop = o.pan_rental_stop
+          FROM sale_order_line l JOIN r_order r ON r.id = l.order_id
+          JOIN sale_order o ON o.id = r.id
+         WHERE l.id = s.sale_line_id AND l.pan_is_rental AND s.pan_rental_start IS NULL
+               AND s.start < o.pan_rental_stop AND s.stop > o.pan_rental_start"""
+    )
+
+
 def settle(model, ids, names):
     """What the app works out itself of what was written in SQL. Nobody changed the records."""
     table = env[model]._table
@@ -196,6 +214,7 @@ if not cr.fetchall() and "is_rental_order" in kept.columns("sale_order"):
     rows = load_lines()
     hand_over(rows)
     link_costs()
+    link_shifts()
     env.invalidate_all()
     settle("sale.order.line", [row[0] for row in rows], "pan_qty_returned pan_qty_lost pan_qty_out")
     orders = [i for (i,) in fetch("SELECT id FROM r_order ORDER BY id")]

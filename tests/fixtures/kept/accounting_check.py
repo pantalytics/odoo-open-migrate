@@ -82,6 +82,14 @@ assert (
     lines("Press")[0].init_entry and lines("Press")[0].amount == 1000 and len(lines("Press")) == 4
 )
 assert len(lines("Drill")) == 1, "a paused asset plans nothing"
+drill = asset("Drill")
+assert drill.pan_on_hold and drill.pan_change_ids.mapped("change_type") == ["pause"]
+assert asset("Lathe, new motor").pan_increase_of_id == asset("Lathe")
+assert "Paused assets: 1 are on hold." in " ".join(said), said
+drill._pan_modify("resume", date.today())
+later = lines("Drill").filtered(lambda x: not x.move_check)
+assert not drill.pan_on_hold and close(sum(later.mapped("amount")), 900), "Resume goes on"
+assert min(later.mapped("line_date")) >= date.today()
 assert not asset("Saw").active
 assert asset("Bench").method == "degressive" and asset("Bench").days_calc
 

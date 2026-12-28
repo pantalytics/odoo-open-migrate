@@ -4,18 +4,20 @@ A closed order was valued with what its people cost then. That stays beside the 
 
     mrp.workcenter.productivity.employee_cost  pan_hourly_cost, of a closed order
     mrp.workorder.employee_costs_hour          pan_employee_costs_hour, of a closed order
-    mrp.workcenter.employee_costs_hour         pan_employee_cost, on when people were counted there
+    mrp.workcenter.employee_costs_hour         pan_cost_per_employee, the planned cost of a person,
+                                               and pan_employee_cost on when it was above 0
+    mrp.routing.workcenter.employee_ratio      pan_employee_ratio, how many people it takes
+    these two together                         pan_planned_costs_hour, of a closed order
 
-An open order costs what the Hourly Cost of each employee says when it is closed. The amount per
-hour of a work center has no place: here every employee has their own. With SQL, for through Odoo
-the app would fill in what the employee costs today.
+An open order costs what the Hourly Cost of each employee says when it is closed. With SQL, for
+through Odoo the app would fill in what the employee costs today.
 """
 
 env = env(context={**env.context, "active_test": False, "tracking_disable": True})
 cr = env.cr
 direct = Direct(kept, "Shop Floor", """
-rate|{} work centers had a cost per hour for employees. Here each employee has an Hourly Cost: check
- them, also of who has none.
+rate|{} work centers had a cost per hour for employees. That is the planned cost here. What is
+ worked costs the Hourly Cost of each employee: check them, or choose Same for Everybody.
 open|{} times on orders that are still open had another cost per hour than the employee has now. The
  order gets the Hourly Cost of the employee when it is closed.
 """)  # fmt: skip
@@ -26,6 +28,11 @@ def load_centers():
     if "employee_costs_hour" in kept.columns("mrp_workcenter"):
         ids = {r["id"] for r in kept.rows("mrp_workcenter") if (r["employee_costs_hour"] or 0) > 0}
         direct.add("rate", len(kept.alive("mrp.workcenter", ids)))
+        cr.execute(
+            "UPDATE mrp_workcenter c SET pan_cost_per_employee = k.employee_costs_hour "
+            f"FROM {kept._from('mrp_workcenter')} k WHERE k.id = c.id "
+            "AND k.employee_costs_hour > 0"
+        )
     if with_times:
         cr.execute(
             "SELECT DISTINCT t.workcenter_id FROM mrp_workcenter_productivity t "
@@ -37,7 +44,25 @@ def load_centers():
     )
 
 
+def load_ratios():
+    if "employee_ratio" in kept.columns("mrp_routing_workcenter"):
+        cr.execute(
+            "UPDATE mrp_routing_workcenter o SET pan_employee_ratio = k.employee_ratio "
+            f"FROM {kept._from('mrp_routing_workcenter')} k WHERE k.id = o.id "
+            "AND k.employee_ratio >= 0 RETURNING o.id"
+        )
+        kept.carried("mrp_routing_workcenter", [i for (i,) in cr.fetchall()])
+
+
 def load_closed():
+    cr.execute(
+        "UPDATE mrp_workorder w SET pan_planned_costs_hour = "
+        "c.pan_cost_per_employee * coalesce(o.pan_employee_ratio, 1) "
+        "FROM mrp_workorder x JOIN mrp_workcenter c ON c.id = x.workcenter_id "
+        "JOIN mrp_production p ON p.id = x.production_id "
+        "LEFT JOIN mrp_routing_workcenter o ON o.id = x.operation_id "
+        "WHERE x.id = w.id AND p.state IN ('done', 'cancel') AND c.pan_cost_per_employee > 0"
+    )
     closed = "p.id = w.production_id AND p.state IN ('done', 'cancel')"
     if with_times:
         cr.execute(
@@ -74,6 +99,7 @@ if direct.once("shop_floor.cost"):
     if "employee_cost" in kept.columns("mrp_workcenter_productivity"):
         times, with_times = kept._from("mrp_workcenter_productivity"), True
     load_centers()
+    load_ratios()
     load_closed()
     env.invalidate_all()
     compare_open()

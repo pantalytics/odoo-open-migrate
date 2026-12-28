@@ -28,7 +28,7 @@ keep("mrp_production", "id int, log_note text", [(running.id, "Mind the <knot>")
 keep(
     "mrp_routing_workcenter",
     "id int, employee_ratio float",
-    [(table_1.operation_ids[0].id, 2), (table_1.operation_ids[1].id, 1)],
+    [(o.id, n) for t in (table_1, table_2) for o, n in zip(t.operation_ids, (2, 1), strict=True)],
     "columns",
 )
 
@@ -138,6 +138,68 @@ keep(
 )  # fmt: skip
 keep("product_template", "id int, version int", [(lamp.product_tmpl_id.id, 4)], "columns")
 
+# -- worksheets of quality checks ------------------------------------------------------------
+keep(
+    "worksheet_template",
+    f"id int, name jsonb, active bool, company_id int, res_model text, {LOG}",
+    [
+        (5, {"en_US": "Paint sheet"}, True, main.id, "quality.check", *log),
+        (6, {"en_US": "Only a photo"}, True, None, "quality.check", *log),
+        (7, {"en_US": "Of a job"}, True, None, "project.task", *log),
+    ],
+)
+cr.execute(
+    "UPDATE oom_enterprise.tables SET model = 'worksheet.template' WHERE name = 'worksheet_template'"
+)
+cr.execute(
+    "INSERT INTO oom_enterprise.designs VALUES (5, 'x_sheet_5'), (6, 'x_sheet_6'), (7, 'x_sheet_7')"
+)
+for i, (sheet, name, ttype, relation, label, options) in enumerate((
+    ("x_sheet_5", "x_check_id", "many2one", "quality.check", "Check", None),
+    ("x_sheet_5", "x_gloss", "float", None, "Gloss", None),
+    ("x_sheet_5", "x_even", "boolean", None, "Even", None),
+    ("x_sheet_5", "x_dry", "boolean", None, "Dry", None),
+    ("x_sheet_5", "x_color", "selection", None, "Color", [["r", {"en_US": "Red"}]]),
+    ("x_sheet_5", "x_photo", "binary", None, "Photo", None),
+    ("x_sheet_6", "x_check_id", "many2one", "quality.check", "Check", None),
+    ("x_sheet_6", "x_photo", "binary", None, "Photo", None),
+    ("x_sheet_7", "x_task_id", "many2one", "project.task", "Task", None),
+)):  # fmt: skip
+    cr.execute(
+        "INSERT INTO oom_enterprise.asked (id, model, name, ttype, relation, label, required, stored, options) "
+        "VALUES (%s, %s, %s, %s, %s, %s, false, true, %s)",
+        (i, sheet, name, ttype, relation, json.dumps({"en_US": label}),
+         options and json.dumps(options)),
+    )  # fmt: skip
+keep(
+    "x_sheet_5",
+    f"id int, x_check_id int, x_gloss float, x_even bool, x_dry bool, x_color text, {LOG}",
+    [(1, 13, 82.5, True, False, "r", *log), (2, 7777, 1, True, True, None, *log)],
+)
+
+
+# -- design files ----------------------------------------------------------------------------
+def design(name, model, record, text):
+    return new(
+        "product.document", name=name, res_model=model, res_id=record.id, raw=text.encode(),
+        attached_on_mrp="bom",
+    )  # fmt: skip
+
+
+plan_file = design("plan.txt", "product.template", table.product_tmpl_id, "one")
+paint_file = design("paint.txt", "product.template", table.product_tmpl_id, "blue")
+eco_plan = design("plan.txt", "product.template", stool.product_tmpl_id, "two, larger")
+eco_new = design("new.txt", "product.template", stool.product_tmpl_id, "new")
+env.flush_all()
+cr.execute(
+    "UPDATE ir_attachment SET res_model = 'oom:mrp.eco', res_id = 2 WHERE id = ANY(%s)",
+    ([eco_plan.ir_attachment_id.id, eco_new.ir_attachment_id.id],),
+)
+keep(
+    "product_document", "id int, origin_attachment_id int",
+    [(eco_plan.id, plan_file.ir_attachment_id.id), (eco_new.id, None)], "columns",
+)  # fmt: skip
+
 # -- who, what they wrote, their files -----------------------------------------------------
 rights = [
     (ann.id, "quality.group_quality_user"), (cor.id, "quality.group_quality_user"),
@@ -164,6 +226,7 @@ for model, rid, field in (
     ("quality.check", 9, "worksheet_document"),
     ("quality.point", 4, "worksheet_document"),
     ("mrp.eco", 2, None),
+    ("x_sheet_5", 1, "x_photo"),
 ):
     file = new("ir.attachment", name=field or "drawing.png", raw=PIXEL, mimetype="image/png")
     env.flush_all()

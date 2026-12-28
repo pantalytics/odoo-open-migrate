@@ -66,3 +66,10 @@ assert made and {
 } == {usual}
 assert not made.filtered(lambda s: s.start <= shifts[13].start)
 env.cr.rollback()
+
+# When a task starts: the project timeline has it.
+tasks = env["project.task"].browse((9401, 9402, 9403))
+assert [str(t.pan_planned_start or "") for t in tasks] == ["2031-03-03 08:00:00", "", ""]
+assert any("1 tasks were planned to start after" in n for n in said), said
+templates = env["pan.planning.template"].search([]).sorted("sequence")
+assert templates.mapped("project_id").ids == [9201] and templates[0].project_id, templates

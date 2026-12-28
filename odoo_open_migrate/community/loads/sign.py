@@ -1,7 +1,7 @@
 """Sign (Enterprise) to OCA sign_oca with our pan_sign on it.
 
 A signed document is evidence. Its PDF and its certificate come along as the files they were,
-byte for byte: they are never read and written again, only filed under the new request.
+byte for byte: never read and written again, only filed under the new request.
 
 Where it goes:
 - `sign_request` to `sign.oca.request`: name, record, message, tags, dates, chatter, followers.
@@ -13,14 +13,13 @@ Where it goes:
 - `sign_log` to `sign.oca.request.log`, with time, IP, place and the old hash.
 - `sign_template`, its documents (one PDF per template here, so more are put after each other),
   `sign_item` and `sign_item_role` to `sign.oca.template`, its fields and `sign.oca.role`.
-- `sign_template_tag` to `pan.sign.tag`.
-
-A template is only for the people it was for; when that cannot be told, for its responsible.
+- `sign_template_tag` to `pan.sign.tag`. A template is only for the people it was for; when
+  that cannot be told, for its responsible.
 sign_oca's own hash chain stays empty on old signatures. Rights: who had Sign's gets the same.
 
 Not carried: requests by public link (they have no signer), the separate values and signature
-images signers filled in (they are in the signed PDF), the mail subject, the page to go to
-after signing. A choice field (radio, selection) becomes a text field with the choices in it.
+images signers filled in (they are in the signed PDF) and the mail subject. What a role asks
+before signing, who got a copy and the page to go to after it: sign_more.py.
 """
 # fmt: off
 
@@ -37,12 +36,14 @@ BATCH = 1000
 STATE = {"signed": "2_signed", "sent": "1_draft"}
 ACTION = {"create": "create", "open": "view", "save": "pan_saved", "sign": "sign",
           "refuse": "pan_refused", "cancel": "cancel"}
-FIELD = {"signature": "signature", "initial": "signature", "stamp": "signature",
-         "checkbox": "check"}
+FIELD = {"signature": "signature", "initial": "pan_initial", "stamp": "pan_stamp",
+         "checkbox": "check", "textarea": "pan_textarea", "radio": "pan_radio",
+         "selection": "pan_selection", "strikethrough": "pan_strikethrough"}
 KNOWN = {"name": "sign_oca.sign_field_name", "email": "sign_oca.sign_field_email",
          "phone": "sign_oca.sign_field_phone", "signing_date": "pan_sign.sign_field_date"}
 KIND = {"signature": "sign_oca.sign_field_signature", "check": "sign_oca.sign_field_check",
         "text": "sign_oca.sign_field_text"}
+KIND |= {k: "pan_sign.sign_field_" + k[4:] for k in FIELD.values() if k[:4] == "pan_"}
 RIGHTS = {"sign.group_sign_user": "sign_oca.sign_oca_group_user",
           "sign.group_sign_manager": "sign_oca.sign_oca_group_admin"}
 
@@ -57,18 +58,9 @@ seen = Counter()  # what the notes count
 fresh = {}  # attachments with a field of their own: {(model, id): attachment id}
 
 
-def todo(table):
-    cr.execute(f"SELECT id FROM {kept.SCHEMA}.carried WHERE name = %s", (table,))
-    done = {i for (i,) in cr.fetchall()}
-    return [r for r in kept.rows(table) if r["id"] not in done]
-
-
 def pairs(table, left):
     """A many2many as {left id: [other ids]}; the other column is the one that is left."""
-    if not kept.has(table):
-        return {}
-    other = sorted(kept.columns(table) - {left})[0]
-    return kept.pairs(table, left, other)
+    return kept.pairs(table, left, min(kept.columns(table) - {left})) if kept.has(table) else {}
 
 
 def grouped(rows, key):
@@ -155,7 +147,7 @@ def load_roles():
 
 
 def load_fields():
-    """{old item type: (field, its placeholder, whether it was a choice)}"""
+    """{old item type: (field, its placeholder)}"""
     Field = env["sign.oca.field"]
     have = {(f.name, f.field_type): f for f in Field.search([])}
     out = {}
@@ -171,9 +163,18 @@ def load_fields():
             field = env.ref(KIND[sort])
         else:
             field = have[name, sort] = Field.create({"name": name, "field_type": sort})
-        out[row["id"]] = (field, kept.text(row.get("placeholder")), kind in ("radio", "selection"))
+        out[row["id"]] = (field, kept.text(row.get("placeholder")))
     kept.carried("sign_item_type", out)
     return out
+
+
+def radio_sets(items):
+    """{old field: its set}, of the buttons that are one choice together: two or more."""
+    cr.execute(f"SELECT name FROM {kept.SCHEMA}.fields WHERE model = 'sign.item' "
+               "AND ttype = 'many2one' AND relation LIKE 'sign.item.radio%%'")
+    names = [n for (n,) in cr.fetchall()]
+    sets = grouped([i for i in items if i.get(names[0])], names[0]) if len(names) == 1 else {}
+    return {i["id"]: f"radio-{n}" for n, some in sets.items() if len(some) > 1 for i in some}
 
 
 class Templates:
@@ -188,7 +189,8 @@ class Templates:
         self.by_document = grouped(items, "document_id") if self.documents else {}
         self.by_template = grouped(items, "template_id")
         self.options = pairs("sign_item_option_rel", "sign_item_id")
-        self.words = {r["id"]: r["value"] for r in kept.rows("sign_item_option")}
+        self.words = {r["id"]: kept.text(r["value"]) for r in kept.rows("sign_item_option")}
+        self.sets = radio_sets(items)
         self.made, self.pdf = {}, {}
 
     def files(self, row):
@@ -200,20 +202,25 @@ class Templates:
         return [(row["attachment_id"], fields)] if row.get("attachment_id") else []
 
     def field_vals(self, item, offset):
-        field, hint, choice = self.kinds.get(item.get("type_id")) or (env.ref(KIND["text"]), "", 0)
+        field, hint = self.kinds.get(item.get("type_id")) or (env.ref(KIND["text"]), "")
         words = [str(self.words[o]) for o in self.options.get(item["id"], []) if o in self.words]
-        seen["choice"] += bool(choice)
-        name = kept.text(item.get("name"))
+        name, group = kept.text(item.get("name")), self.sets.get(item["id"])
+        if field.field_type == "pan_radio" and not group:  # one field that held all the choices
+            field = env.ref(KIND["pan_selection"])
+        if field.field_type == "pan_selection" and not words:
+            field, seen["choice"] = env.ref(KIND["text"]), seen["choice"] + 1
+        chooses = field.field_type == "pan_selection"
         return {
             "field_id": field.id, "role_id": self.roles.get(item.get("responsible_id"), False),
             "required": bool(item.get("required")), "page": (item.get("page") or 1) + offset,
             "position_x": (item.get("posX") or 0) * 100, "width": (item.get("width") or 0) * 100,
             "position_y": (item.get("posY") or 0) * 100, "height": (item.get("height") or 0) * 100,
-            "placeholder": " / ".join(words) or name or hint or False,
+            "placeholder": " / ".join([] if chooses else words) or name or hint or False,
+            "pan_options": "\n".join(words) if chooses else False, "pan_group": group,
         }
 
     def load(self):
-        rows = todo("sign_template")
+        rows = kept.todo("sign_template")
         people = pairs("sign_template_authorized_users_rel", "sign_template_id")
         groups = pairs("res_groups_sign_template_rel", "sign_template_id")
         tagged = pairs("sign_template_sign_template_tag_rel", "sign_template_id")
@@ -349,7 +356,7 @@ class Requests:
                 "latitude": item.get("latitude") or 0, "longitude": item.get("longitude") or 0}
 
     def load(self):
-        rows = todo("sign_request")
+        rows = kept.todo("sign_request")
         items = grouped(kept.rows("sign_request_item"), "sign_request_id")
         shared = [r for r in rows if r.get("state") == "shared" or not items.get(r["id"])]
         seen["shared"] = len(shared)
@@ -467,7 +474,7 @@ def load_rights():
 
 def main():
     load_rights()
-    if not (todo("sign_template") or todo("sign_request")):
+    if not (kept.todo("sign_template") or kept.todo("sign_request")):
         return
     tags, roles = load_tags(), load_roles()
     templates = Templates(roles, tags)
@@ -479,20 +486,15 @@ def main():
 
 
 NOTES = {
-    "waiting": "{} requests were still waiting for a signature. They are drafts now, with the "
-               "original PDF. Nobody was mailed and the old links no longer work: press Send to "
-               "ask again.",
-    "partly": "{} of those were signed by some of the signers. Everyone has to sign again; the "
-              "log says who had signed.",
-    "no_signed": "{} signed requests have no signed PDF in this backup. The request, its signers "
-                 "and its log are here.",
+    "waiting": "{} requests waited for a signature. They are drafts with the original PDF. Nobody "
+               "was mailed and the old links no longer work: press Send to ask again.",
+    "partly": "{} of those were signed by some. Everyone signs again; the log says who had signed.",
+    "no_signed": "{} signed requests have no signed PDF in this backup. All else of them is here.",
     "shared": "{} requests by public link, without a signer, are not carried over.",
-    "contact": "{} signers were no longer a contact. They are archived contacts with the address "
-               "they signed with.",
-    "merged": "{} templates had more than one PDF. They are one PDF now, in the same order.",
+    "contact": "{} signers were no contact any more. They are archived ones with their address.",
+    "merged": "{} templates had more than one PDF. They are one now, in the same order.",
     "no_pdf": "{} templates without a PDF are not carried over.",
-    "choice": "{} fields on templates were a choice. They are text fields now, with the choices "
-              "shown in the field.",
+    "choice": "{} fields on templates were a choice without choices. They are text fields now.",
 }
 
 main()

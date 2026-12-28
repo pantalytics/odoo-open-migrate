@@ -49,6 +49,7 @@ CREATE TABLE oom_enterprise.edited (id int, name text, model text, arch jsonb, b
 CREATE TABLE oom_enterprise.notes (what text, n bigint);
 CREATE TABLE oom_enterprise.boards (name text, module text);
 CREATE TABLE oom_enterprise.activity_types (id int PRIMARY KEY);
+CREATE TABLE oom_enterprise.employee_groups (name text);
 CREATE TABLE oom_enterprise.asked (id int, model text, name text, ttype text, relation text,
   relation_field text, label jsonb, help jsonb, required boolean, stored boolean, options jsonb);
 CREATE TABLE oom_enterprise.shown (id int, model text, inherit_id int, priority int, arch jsonb);

@@ -3,9 +3,10 @@ INSERT INTO ir_sequence (id, name, implementation, padding, number_next, number_
 SELECT i, 'Seq ' || i, 'no_gap', 5, 1, 1, 'T' || i || '/', true FROM generate_series(9001, 9008) i;
 INSERT INTO stock_picking_type (id, name, code, sequence_code, sequence_id, company_id, warehouse_id, reservation_method, create_backorder,
   move_type, default_location_src_id, default_location_dest_id, active, product_label_format, lot_label_format, package_label_to_print,
-  pan_barcode_source, pan_barcode_destination, pan_barcode_pack, pan_barcode_extra, pan_barcode_over, pan_barcode_lot, pan_barcode_typing, pan_barcode_all)
+  pan_barcode_source, pan_barcode_destination, pan_barcode_pack, pan_barcode_extra, pan_barcode_over, pan_barcode_lot, pan_barcode_typing, pan_barcode_all,
+  pan_barcode_product, pan_barcode_tracking)
 SELECT i, jsonb_build_object('en_US', 'Type ' || i), 'internal', 'T' || i, i, 1, w.id, 'at_confirm', 'ask', 'direct', w.lot_stock_id, w.lot_stock_id,
-       i <> 9007, '2x7xprice', '4x12_lots', 'pdf', 'optional', 'optional', 'optional', 'ask', 'ask', 'ask', true, true
+       i <> 9007, '2x7xprice', '4x12_lots', 'pdf', 'optional', 'optional', 'optional', 'ask', 'ask', 'ask', true, true, 'optional', 'optional'
   FROM generate_series(9001, 9008) i, (SELECT id, lot_stock_id FROM stock_warehouse ORDER BY id LIMIT 1) w;
 INSERT INTO res_groups_implied_rel (gid, hid)
 SELECT u.res_id, f.res_id FROM ir_model_data u, ir_model_data f WHERE u.module = 'base' AND u.name = 'group_user' AND u.model = 'res.groups'

@@ -72,12 +72,12 @@ assert (
 )
 two = File.search([("name", "=", "two.txt")])
 assert two.storage_id.company_id.id == 9020 and two.directory_id.name == "Finance"
-assert File.search_count([]) == 11, File.search([]).mapped("name")
+assert File.search_count([]) == 12, File.search([]).mapped("name")
 
 # who sees what: never more than before
 folders = finance | bills | hr | folder("Holiday") | folder("Locked room") | folder("Second")
 assert sees(rowan, folders) == {"Finance", "Bills - 2025", "Holiday"}, sees(rowan, folders)
-assert sees(sky, folders) == {"Finance", "Bills - 2025", "HR", "Second"}, sees(sky, folders)
+assert sees(sky, folders) == {"Finance", "Bills - 2025", "HR", "Second", "Holiday"}
 assert sees(robin, folders) == {"Finance", "Bills - 2025", "Holiday"}, sees(robin, folders)
 files = File.search([])
 assert sees(rowan, files) == {
@@ -96,6 +96,23 @@ look = File.search([("name", "=", "read-only.txt")])  # in Rowan's folder, but o
 assert not look.with_user(rowan).has_access("write")
 assert not look.with_user(rowan).has_access("unlink") and look.with_user(sky).has_access("write")
 assert not bills.with_user(robin).has_access("write") and bills.with_user(sky).has_access("write")
+
+# shared until a date, and with a contact without a login: by name, and never more than before
+Access = env["pan.documents.access"]
+until = Access.search([("directory_id", "!=", False)])
+assert until.directory_id == folder("Holiday") and until.partner_id == sky.partner_id
+assert str(until.expiration_date) == "2090-01-01 00:00:00" and until.role == "view"
+guest = Access.search([("file_id", "!=", False)])  # not the folder: it has files they never saw
+assert guest.file_id == first and guest.partner_id.id == 9010 and guest.role == "edit"
+assert any("2 folders were shared that way" in n for n in said), said
+until.expiration_date = "2020-01-01"
+assert "Holiday" not in sees(sky, folders), "the end date counts"
+until.expiration_date = "2090-01-01"
+assert first.pan_star_user_ids == rowan
+short = File.search([("pan_shortcut_id", "!=", False)])
+assert short.pan_shortcut_id == first and short.directory_id == finance and short.name
+assert base64.b64decode(short.content) == b"bill one"
+assert gone.pan_trash_date and not same.pan_trash_date
 
 # an administrator is an internal user too, and the manager opens nothing by that
 assert sees(ada, folders) == {"Finance", "Bills - 2025", "Locked room"}, sees(ada, folders)

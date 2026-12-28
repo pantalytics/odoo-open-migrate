@@ -45,27 +45,6 @@ assert not env["account.payment"].browse(9004).payment_order_id, "a draft batch:
 assert set(env["account.payment"].browse([9001, 9002, 9003]).mapped("state")) == {"in_process"}
 assert not out.payment_method_line_id.active, "nobody can choose the old batches' method"
 
-Budget = env["crossovered.budget"]
-budgets = {b.name: b for b in Budget.search([])}
-assert sorted(budgets) == ["Budget 2024", "Costs 2025", "Sales 2025", "Year plan"], sorted(budgets)
-
-
-def amounts(name):
-    return budgets[name].crossovered_budget_line_ids.sorted("id").mapped("planned_amount")
-
-
-assert amounts("Budget 2024") == [-5000] and budgets["Budget 2024"].state == "validate"
-assert amounts("Costs 2025") == [-700, -300] and budgets["Costs 2025"].state == "validate"
-assert amounts("Sales 2025") == [2500] and budgets["Sales 2025"].state == "done"
-assert amounts("Year plan") == [900, 950, -400]
-assert set(
-    budgets["Costs 2025"].crossovered_budget_line_ids.general_budget_id.account_ids.mapped(
-        "internal_group"
-    )
-) == {"expense"}
-plan = budgets["Year plan"].crossovered_budget_line_ids.sorted("id")
-assert (plan[1].date_from, plan[1].date_to) == (date(2025, 2, 1), date(2025, 2, 28))
-assert budgets["Costs 2025"].crossovered_budget_line_ids.analytic_account_id.ids == [901, 902]
 assert not env["mail.mail"].search_count([]), "no mail"
 
 # the next run sends the next level, not the first one again

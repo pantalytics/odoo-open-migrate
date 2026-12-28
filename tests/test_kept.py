@@ -93,12 +93,17 @@ def test_a_filled_in_column_without_a_place_is_named():
 
 
 CORE = re.compile(  # Community's own models, as far as the load scripts use them
-    r"(hr|ir|mail|mailing|mrp|product|project|purchase|rating|res|resource|sale|stock|uom|utm)\..*"
-    r"|account\.(account|bank\.statement\.line|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"
+    r"(delivery|hr|ir|mail|mailing|mrp|product|project|purchase|rating|res|resource|sale|sms|stock|uom|utm)\..*"
+    r"|helpdesk\.ticket\.stage"  # the OCA's, under Open Helpdesk
+    r"|account\.(account|payment|payment\.method\.line|bank\.statement\.line|journal|move|move\.line|tax|fiscal\.position|analytic\.line)"
 )
 # Values of a selection, and what is only there beside another app.
 NOT_OURS = {"pan_changed", "pan_refused", "pan_saved", "pan_point_ids"}
-NOT_OURS |= {"pan_loan_sync_later", "pan_loan_undo"}  # keys of the context
+NOT_OURS |= {f"pan_{n}" for n in ("initial", "radio", "selection", "stamp", "strikethrough")}
+NOT_OURS |= {"pan_textarea", "pan_use_coupons", "pan_use_refunds", "pan_use_repairs"}
+NOT_OURS |= {"pan_use_returns", "pan_ticket_id", "pan_sms_template_id", "pan_employee_ratio"}
+NOT_OURS |= {"pan_planning_shift"}  # a table, only touched when it is there
+NOT_OURS |= {"pan_loan_sync_later", "pan_loan_undo", "pan_free_names"}  # keys of the context
 NOT_OURS |= {"pan_appointment_import", "pan_worksheet_import"}
 MODULES = {f"pan_{n}" for n in ("accounting", "documents", "field_service", "helpdesk", "sign")}
 MODULES |= {
@@ -126,6 +131,7 @@ MODULES |= {
     "pan_shop_floor",
     "pan_shop_floor_cost",
     "pan_website_rental",
+    *plan.LOADS.values(),
 }
 
 

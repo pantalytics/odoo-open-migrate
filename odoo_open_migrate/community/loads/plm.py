@@ -1,6 +1,6 @@
 """Enterprise PLM into Open PLM (`pan_plm`): what it is set up with, and the versions.
 
-    mrp_eco_type, mrp_eco_tag                         pan.plm.type, pan.plm.tag
+    mrp_eco_type, mrp_eco_tag                         pan.plm.type with its address, pan.plm.tag
     mrp_eco_stage                                     pan.plm.stage, over the ones the app came with
     mrp_eco_approval_template                         pan.plm.role: who approves in a stage
     version, previous_bom_id of a bill of materials   pan_version, pan_previous_bom_id
@@ -16,8 +16,8 @@ env = env(context={**env.context, "active_test": False, "tracking_disable": True
 cr = env.cr
 APPROVAL = {"mandatory": True, "optional": False, "comment": False}
 direct = Direct(kept, "PLM", """
-alias|{} types of engineering changes had an email address that made changes. Here a change is made
- by hand.
+address|{} types of engineering changes had an email address that something else has now. Give them
+ another one.
 stage|{} stages of engineering changes that came with the app were replaced by yours.
 unused|{} stages had no type and no change. Here such a stage is for every type, so they are in the
  export only.
@@ -31,14 +31,27 @@ user|{} people who used PLM are not in it here: the app would give them rights t
 
 def load_types():
     rows = kept.rows("mrp_eco_type")
-    aliases = {r["id"] for r in kept.rows("mail_alias") if r.get("alias_name")}
-    direct.add("alias", sum(r.get("alias_id") in aliases for r in rows))
+    model = env["ir.model"]._get_id("pan.plm.change")
+    aliases = env["mail.alias"].sudo().create([{"alias_model_id": model} for _row in rows])
+    alias_of = dict(zip((r["id"] for r in rows), aliases.ids, strict=True))
 
     def more(row):
-        return {"sequence": row.get("sequence") or 0, "color": row.get("color") or 0}
+        return {
+            "sequence": row.get("sequence") or 0,
+            "color": row.get("color") or 0,
+            "alias_id": alias_of[row["id"]],
+        }
 
     own = direct.starters("pan_plm", "pan.plm.type")
-    return direct.named("mrp_eco_type", "pan.plm.type", more, own.ids)
+    replaced = own.alias_id
+    ids = direct.named("mrp_eco_type", "pan.plm.type", more, own.ids)
+    env.invalidate_all()
+    for kind in env["pan.plm.type"].browse(ids.values()):
+        kind.alias_id.sudo().write(kind._alias_get_creation_values())
+    used = env["pan.plm.type"].search([]).alias_id
+    (replaced - used).sudo().unlink()
+    direct.addresses("mrp_eco_type", "pan.plm.type", ids)
+    return ids
 
 
 def types_of():

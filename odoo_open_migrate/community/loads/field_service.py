@@ -329,6 +329,48 @@ def link_hours(orders):
                       "bill of them goes by the sales order of the task.")  # fmt: skip
 
 
+def recurring_visits(tasks, orders):
+    """A series of tasks that is not over goes on as a recurring visit: the app counts on from the
+    last one that has a date, and its daily job makes the next."""
+    series, undated = {}, 0
+    for task in tasks:
+        if task.get("recurring_task") and task.get("recurrence_id") and task["id"] in orders:
+            series.setdefault(task["recurrence_id"], []).append(task)
+    if not series:
+        return
+    cr.execute(
+        "SELECT id, repeat_interval, repeat_unit, repeat_type, repeat_until "
+        "FROM project_task_recurrence WHERE id = ANY(%s)",
+        (list(series),),
+    )
+    going = 0
+    for old, interval, unit, kind, until in cr.fetchall():
+        if not any(t["state"] not in ("1_done", "1_canceled") and t["active"] for t in series[old]):
+            continue  # nobody repeats it any more
+        visits = Order.browse([orders[t["id"]] for t in series[old]])
+        if not visits.filtered("scheduled_date_start"):
+            undated += 1
+            continue
+        until = until if kind == "until" else None
+        repeat = env["pan.fsm.repeat"].sudo().create({
+            "repeat_interval": max(interval or 1, 1), "repeat_unit": unit or "week",
+            "repeat_type": "until" if until else "forever", "repeat_until": until,
+            "company_id": visits[-1].company_id.id, "title": visits[-1].pan_title,
+            "location_id": visits[-1].location_id.id,
+        })  # fmt: skip
+        cr.execute("UPDATE fsm_order SET pan_repeat_id = %s WHERE id IN %s",
+                   (repeat.id, tuple(visits.ids)))  # fmt: skip
+        env.invalidate_all()
+        repeat._pan_start_from_orders()
+        going += 1
+    if going:
+        kept.note(f"{going} series of jobs go on as recurring visits. The task still repeats too, "
+                  "when somebody closes it: switch Recurrent off on the task.")  # fmt: skip
+    if undated:
+        kept.note(f"{undated} series of jobs have no planned date: start them again from a work "
+                  "order with a date.")  # fmt: skip
+
+
 def running_timers(orders):
     """The clock that ran while the backup was made: its time is on no timesheet yet."""
     timers = [r for r in kept.rows("timer_timer") if r.get("timer_start")]
@@ -351,6 +393,7 @@ def main():
     extra = {r["id"]: r for r in kept.rows("project_task")}
     orders = make_orders(tasks, extra, make_teams(projects))
     link_hours(orders)
+    recurring_visits(tasks, orders)
     running_timers(orders)
     kept.note(f"{len(orders)} field service tasks each have a work order now. The task keeps its "
               "messages, files, hours and sales order.")  # fmt: skip

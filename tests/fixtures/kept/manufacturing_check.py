@@ -47,6 +47,8 @@ assert [p.state for p in (done, planned, dropped)] == ["done", "confirmed", "can
 teams, stages = now("quality.alert.team"), now("quality.alert.stage")
 assert env["pan.quality.team"].search([]) == teams[1] | teams[2]  # the app's own became one
 assert (teams[1].name, teams[1].sequence, teams[1].color) == ("Inspectors", 5, 3)
+assert teams[1].alias_name == "quality" and teams[1].alias_contact == "followers"
+assert not teams[2].alias_name
 assert teams[2].name == "Night" and not teams[2].company_id
 assert [s.name for s in env["pan.quality.alert.stage"].search([])] == ["Fresh", "Seen", "Solved"]
 assert stages[12].done and stages[12].fold and stages[12].team_ids == teams[1]
@@ -58,6 +60,16 @@ assert tags[1] == tags[2] != tags[3]
 
 points = now("quality.point")
 look, length, sawn, dried, odd, backwards, whole, sawn2 = (points[i] for i in range(1, 9))
+paint, label_point, photo_only = (points[i] for i in (9, 10, 11))
+sheet = paint.template_id
+assert paint.test_type == "worksheet" and sheet.name == "Paint sheet"
+assert [(q.name, q.answer_type, q.required) for q in sheet.question_ids] == [
+    ("Gloss", "measure", False), ("Even", "pass_fail", False), ("Dry", "pass_fail", False),
+    ("Color", "text", False),
+]  # fmt: skip
+assert (label_point.test_type, label_point.test_report_type) == ("print_label", "zpl")
+assert photo_only.test_type == "instructions" and not photo_only.template_id
+assert env["pan.quality.template"].search([]) == sheet
 assert all(not p.must_pass for p in points.values())
 assert (look.name, look.title, look.test_type, look.frequency) == (
     "QCP00001", "Look at it", "pass_fail", "all",
@@ -91,7 +103,7 @@ assert (fine.state, fine.user_id, fine.control_date, fine.additional_note) == (
 )  # fmt: skip
 assert fine.point_id == look and fine.picking_id == came and fine.title == "Look at it"
 assert (long.state, long.measure, long.has_measure, long.lot_name) == ("fail", 11.25, True, "L1")
-assert long.good_qty == 1.5 and long.additional_note == "Failed: 0.5"
+assert (long.good_qty, long.failed_qty, long.additional_note) == (1.5, 0.5, False)
 assert long.failure_location_id == place and long.norm == 10 and not long.is_blocking
 assert "About quality.check" in long.message_ids[0].body
 assert short.has_measure and short.measure == 0  # measured, and it was nothing
@@ -107,7 +119,18 @@ assert (gone.state, gone.additional_note) == ("pass", "Deleted")
 assert sawed.employee_id == bram and sawed.product_id
 assert lost.state == "none" and not lost.point_id and lost.title == "Lost its point"
 files = env["ir.attachment"].search([("res_model", "=", "pan.quality.check")])
-assert set(files.mapped("res_id")) == {saw.id}  # the picture is in its field
+painted, to_paint, labelled, felt = (checks[i] for i in range(13, 17))
+assert set(files.mapped("res_id")) == {saw.id, painted.id}  # the picture is in its field
+assert files.filtered(lambda f: f.res_id == painted.id).name == "Photo"
+assert painted.state == "pass" and painted.template_id == sheet
+assert [q["name"] for q in painted.questions] == ["Gloss", "Even", "Dry", "Color"]
+assert [(a["value"], a["state"]) for a in painted.answers] == [
+    (82.5, "none"), ("pass", "pass"), (None, "none"), ("Red", "none"),
+]  # fmt: skip
+assert "82.5" in painted.answers_table and "Red" in painted.answers_table
+assert to_paint.state == "none" and to_paint.questions == sheet.questions and not to_paint.answers
+assert labelled.test_type == "print_label" and labelled.label_made
+assert "Feel it" in felt.note and "Soft" in felt.reason and felt.is_manual
 
 alerts = now("quality.alert")
 assert alerts[1].stage_id == stages[11] and alerts[1].check_id == long and not alerts[1].is_closed
@@ -120,7 +143,7 @@ assert alerts[1].activity_ids.summary == "Call them" and alerts[1].activity_ids.
 assert alerts[2].is_closed and alerts[2].date_close == DAY and "Sofa" in alerts[2].description
 assert alerts[2].production_id == done and alerts[2].workorder_id == done.workorder_ids[0]
 assert alerts[3].product_id == wood and alerts[3].stage_id == stages[10] and alerts[3].title
-assert not alerts[2].activity_ids
+assert not alerts[2].activity_ids and alerts[2].email_cc == "x@example.com"
 
 # -- rights --------------------------------------------------------------------------------
 assert ann.has_group("pan_quality.group_user") and not ann.has_group("pan_quality.group_manager")
@@ -141,6 +164,9 @@ assert done.workorder_ids.time_ids.mapped("pan_employee_id") == anna | bram
 assert done.company_id.pan_shop_floor_sign_in
 assert not named("res.company", "Other").pan_shop_floor_sign_in
 assert running.message_ids.filtered(lambda m: "Mind the &lt;knot&gt;" in m.body)
+assert (bench.pan_cost_per_employee, oven.pan_cost_per_employee) == (40, 0)
+assert running.workorder_ids.operation_id.mapped("pan_employee_ratio") == [2, 1]
+assert done.workorder_ids.mapped("pan_planned_costs_hour") == [80, 0]
 assert bench.pan_employee_cost and oven.pan_employee_cost  # somebody was counted there
 assert sorted(done.workorder_ids.time_ids.mapped("pan_hourly_cost")) == [18, 28]
 assert done.workorder_ids[0].pan_employee_costs_hour == 28
@@ -149,6 +175,11 @@ assert not running.workorder_ids.time_ids.filtered("pan_hourly_cost")
 # -- engineering changes -------------------------------------------------------------------
 kinds, plm = now("mrp.eco.type"), now("mrp.eco.stage")
 assert env["pan.plm.type"].search([]) == kinds[1] | kinds[2]
+assert kinds[1].alias_name == "eco" and not kinds[2].alias_name
+defaults = str({"type_id": kinds[1].id})
+assert kinds[1].alias_id.alias_defaults == defaults, kinds[1].alias_id.alias_defaults
+assert kinds[1].alias_id.alias_model_id.model == "pan.plm.change"
+assert env["mail.alias"].search_count([("alias_model_id.model", "=", "pan.plm.change")]) == 2
 assert env["pan.plm.stage"].search([]).mapped("name") == ["Idea", "Check", "In use", "Loose"]
 assert plm[2].allow_apply and plm[3].is_final and plm[3].fold and plm[1].description
 assert plm[1].type_ids == kinds[1] | kinds[2] and plm[3].type_ids == kinds[1]
@@ -175,7 +206,8 @@ assert varnish.state == "progress" and varnish.version == 3 and varnish.priority
 assert varnish.new_bom_id.pan_change_id == varnish and not varnish.new_bom_id.active
 assert varnish.new_bom_id.pan_previous_bom_id == varnish.bom_id == first.new_bom_id
 rows = {
-    (r.kind, r.action, r.name, r.field_name, r.old_value, r.new_value) for r in varnish.line_ids
+    (r.kind, r.action, r.name, r.field_name, r.old_value, r.new_value)
+    for r in varnish.line_ids.filtered(lambda r: r.kind != "document")
 }
 assert rows == {
     ("operation", "update", "Dry", "time_cycle_manual", "5", "9"),
@@ -183,6 +215,14 @@ assert rows == {
     ("component", "add", "Varnish", False, "", "1 Units"),
     ("step", "update", "Saw straight", "frequency", "periodical", "all"),
 }, rows
+files = {d.name: d for d in varnish.document_ids}
+assert sorted(files) == ["new.txt", "paint.txt", "plan.txt"]
+first_plan = named("product.document", "plan.txt") - files["plan.txt"]
+assert files["plan.txt"].pan_origin_ref == first_plan.id and files["plan.txt"].pan_of_product
+assert not files["new.txt"].pan_origin_ref and not files["new.txt"].pan_of_product
+assert files["plan.txt"].raw == b"two, larger" and first_plan.raw == b"one"
+rows = {(r.action, r.name, r.field_name) for r in varnish.line_ids if r.kind == "document"}
+assert rows == {("update", "plan.txt", "checksum"), ("add", "new.txt", False)}, rows
 assert not varnish.has_conflict and varnish.production_id == running
 assert varnish.tag_ids.name == "Cheaper" and varnish.note == "<p>Shine</p>"
 said_of = {a.role_id: a.state for a in varnish.approval_ids}
@@ -192,7 +232,8 @@ assert asked.user_id == bas and asked.activity_type_id == env.ref("pan_plm.activ
 assert asked.summary == "Approve" and len(asked) == 1  # the one that was there
 bodies = "".join(varnish.message_ids.mapped("body"))
 assert "About mrp.eco" in bodies and "Blocked" in bodies
-assert env["ir.attachment"].search([("res_model", "=", "pan.plm.change")]).res_id == varnish.id
+on_changes = env["ir.attachment"].search([("res_model", "=", "pan.plm.change")])
+assert set(on_changes.mapped("res_id")) == {varnish.id} and len(on_changes) == 4
 assert (idea.state, idea.effectivity, idea.new_bom_id.id) == ("draft", "date", False)
 assert idea.stage_id == plm[4] and plm[4].type_ids == kinds[1]  # else it is for every type
 assert stool.state == "progress" and stool.line_ids.mapped("new_value") == ["2"]
@@ -203,8 +244,10 @@ assert not env["mail.mail"].search([("model", "in", ("pan.plm.change", "pan.qual
 
 # -- the report, and what is in the export only --------------------------------------------
 for text in (
-    "1 quality teams had an email address", "4 stages of quality alerts that came with",
-    "1 quality tags had the name", "1 control points registered a component",
+    "1 worksheet templates are here", "1 worksheet templates ask nothing", "1 boxes on worksheets",
+    "1 filled in worksheets are on", "1 filled in worksheets are of", "1 pictures and files",
+    "1 design files had no copy", "4 stages of quality alerts that came with",
+    "1 quality tags had the name", "2 control points registered a component",
     "1 control points were asked at random in 0 percent", "3 control points tested 0 percent",
     "1 control points had no period", "1 control points measure with a minimum above",
     "1 control points were a step of an operation", "1 people who used Quality", "1 people who used PLM", "1 checks were a step",
@@ -212,9 +255,9 @@ for text in (
     "1 open checks are not asked", "2 open checks named somebody", "field component_id",
     "1 quality alerts had no stage", "1 quality alerts named a product",
     "1 people were clocked in", "2 people were assigned", "1 operators have no PIN",
-    "1 manufacturing orders had a note", "1 operations said how many people",
+    "1 manufacturing orders had a note",
     "1 work centers had a cost per hour", "1 times on orders that are still open",
-    "1 types of engineering changes had an email", "1 approval roles have nobody left",
+    "1 approval roles have nobody left",
     "1 engineering changes had no type", "1 engineering changes had no product",
     "1 open engineering changes were started before", "1 open engineering changes have an effective",
     "1 open engineering changes were blocked", "1 answers to an approval", "1 approvals have no role",
@@ -225,7 +268,7 @@ cr.execute("SELECT name, id FROM oom_enterprise.carried ORDER BY 1, 2")
 carried = {}
 for table, i in cr.fetchall():
     carried.setdefault(table, []).append(i)
-assert carried["quality_point"] == [1, 2, 3, 4, 6, 7, 8]  # 5 has words we do not know
-assert carried["quality_check"] == list(range(1, 12))
+assert carried["quality_point"] == [1, 2, 3, 4, 6, 7, 8, 9, 10, 11]  # 5 has words we do not know
+assert carried["quality_check"] == [*range(1, 12), *range(13, 17)]
 assert carried["mrp_eco"] == [1, 2, 3, 4, 5] and carried["mrp_eco_approval"] == [1, 2, 3, 4, 5, 7]
 assert carried["product_template"] == lamp.product_tmpl_id.ids and len(carried["mrp_bom"]) == 6

@@ -19,16 +19,18 @@ env = env(context={**env.context, "active_test": False, "tracking_disable": True
 cr = env.cr
 STATES = {k: k for k in ("none", "pass", "fail")}
 CLOSED = ("done", "cancel")
-KINDS = {name: name for name in ("instructions", "picture", "measure")} | {"passfail": "pass_fail"}
+KINDS = {n: n for n in ("instructions", "picture", "measure", "print_label")}
+KINDS |= {"passfail": "pass_fail"}
 # How the tablet split a registration, what it showed, and what the result says already.
 CHECKS = """id name title company_id team_id user_id control_date point_id picking_id product_id
-    note additional_note picture measure measure_success measure_on failure_location_id
+    note additional_note reason picture measure measure_success measure_on failure_location_id
     move_line_id quality_state test_type_id test_type lot_id lot_line_id lot_name qty_tested
     qty_passed qty_failed production_id workorder_id workcenter_id employee_id component_id
     move_id finished_product_sequence next_check_id previous_check_id is_deleted
     worksheet_document norm norm_unit tolerance_min tolerance_max component_tracking
     component_remaining_qty component_uom_id qty_done finished_lot_id finished_lot_ids
-    message_main_attachment_id create_uid create_date write_uid write_date"""
+    worksheet_template_id message_main_attachment_id create_uid create_date write_uid
+    write_date"""
 ALERTS = """id name title company_id team_id user_id stage_id reason_id priority partner_id
     product_id product_tmpl_id picking_id check_id description action_corrective
     action_preventive date_assign date_close production_id workorder_id workcenter_id lot_id
@@ -75,9 +77,14 @@ def state_of(ids, model):
     return dict(cr.fetchall())
 
 
+def part_of(row, state):
+    """How many failed, when it was not all of it."""
+    return (row.get("qty_failed") or 0) if state == "fail" and row.get("qty_passed") else 0
+
+
 def note_of(row, state, deleted, extra):
     """What the person wrote, and what has no field of its own."""
-    failed = row.get("qty_failed") if state == "fail" and row.get("qty_passed") else 0
+    failed = part_of(row, state) if not row.get("failure_location_id") else 0
     parts = [kept.text(row.get("additional_note"))]
     parts += [f"Failed: {failed:g}"] if failed else []
     parts += ["Deleted"] if deleted else []
@@ -94,6 +101,11 @@ def check_values(row, here, points, teams, lots, is_open):
     direct.add("deleted", deleted)
     direct.add("person", state == "none" and bool(row.get("user_id")))
     kind = point["test_type"] if point else KINDS.get(types.get(row.get("test_type_id")))
+    template = templates.get(row.get("worksheet_template_id"))
+    if not point and template and types.get(row.get("test_type_id")) == "worksheet":
+        kind = "worksheet"
+    if kind == "worksheet":
+        template = template or point["template_id"]
     name = row.get("name") or f"QC{row['id']:05}"
     product, line = here("product_id", row), here("move_line_id", row)
     limits = {n: point[n] if point else row.get(n) for n in LIMITS}
@@ -114,6 +126,11 @@ def check_values(row, here, points, teams, lots, is_open):
         "move_line_id": line,
         "lot_name": ", ".join(lots.values()) or None,
         "test_type": kind or "instructions",
+        "template_id": template if kind == "worksheet" else None,
+        "test_report_type": point["test_report_type"] if point else "pdf",
+        "label_made": kind == "print_label" and state == "pass",
+        "own_note": None if point else kept.text(row.get("note")) or None,
+        "reason": kept.text(row.get("reason")) or None,
         **limits,
         "must_pass": False,
         "state": state,
@@ -123,6 +140,7 @@ def check_values(row, here, points, teams, lots, is_open):
         "user_id": direct.user(row.get("user_id")) if state != "none" else None,
         "control_date": row.get("control_date") if state != "none" else None,
         "failure_location_id": here("failure_location_id", row) if state == "fail" else None,
+        "failed_qty": part_of(row, state) if here("failure_location_id", row) else 0,
         "good_qty": (row.get("qty_passed") or 0) if state == "fail" else 0,
         **direct.log(row),
     }
@@ -195,8 +213,9 @@ def on_open(checks):
         place = check.failure_location_id
         if check._lines().location_dest_id != place:
             # The app would send all of it there when the document is done.
-            note = "\n".join(filter(None, [check.additional_note, place.complete_name]))
-            check.write({"failure_location_id": False, "additional_note": note})
+            some = f"Failed: {check.failed_qty:g}" if check.failed_qty else None
+            note = "\n".join(filter(None, [check.additional_note, some, place.complete_name]))
+            check.write({"failure_location_id": False, "failed_qty": 0, "additional_note": note})
             direct.add("location")
     documents = defaultdict(set)
     for check in checks:
@@ -260,6 +279,7 @@ def load_alerts(teams, checks):
                 "reason_id": reasons.get(row.get("reason_id")),
                 **here,
                 "lot_name": ", ".join(lots[row["id"]].values()) or None,
+                "email_cc": row.get("email_cc") or None,
                 "check_id": checks.get(row.get("check_id")),
                 "description": about or None,
                 "corrective_action": kept.text(row.get("action_corrective")) or None,
@@ -285,6 +305,7 @@ if kept.has("quality_check") and direct.once("quality.checks"):
     with_orders = "production_id" in env[CHECK]._fields
     with_operators = "employee_id" in env[CHECK]._fields
     types = {r["id"]: r.get("technical_name") for r in kept.rows("quality_point_test_type")}
+    templates = direct.map("worksheet.template")
     ids_of_points, centers = direct.map("quality.point"), {}
     first_company = env["res.company"].search([], limit=1).id
     teams = direct.map("quality.alert.team")

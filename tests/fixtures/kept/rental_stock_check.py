@@ -14,7 +14,8 @@ company, place = env["res.company"].browse(1), env["stock.location"].browse(9050
 shelf = env["stock.warehouse"].search([], limit=1).lot_stock_id
 assert company.pan_rental_location_id == place
 assert company.pan_closed_sun and not company.pan_closed_mon
-assert company.pan_rental_min_hours == 336 and company.pan_rental_tz == "Europe/Brussels"
+assert (company.pan_rental_min_duration, company.pan_rental_min_unit) == (2, "week")
+assert company.pan_rental_tz == "Europe/Brussels"
 
 line = {i: env["sale.order.line"].browse(9800 + i) for i in range(1, 11)}
 over = {

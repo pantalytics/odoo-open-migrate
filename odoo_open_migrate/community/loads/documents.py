@@ -13,13 +13,12 @@ Where it goes:
   left closed, with a note. Who had the app has it here; who managed it is a manager here.
 
 Not carried, each with a note: see NOTES. A folder in the trash is not made again; its files
-go to the first folder above it that is still there, archived.
+go to the first folder above it that is still there, archived. Shortcuts, stars of files and
+access until a date: documents_more.py.
 """
 # fmt: off
 
 from collections import Counter, namedtuple
-
-from odoo.fields import Datetime
 
 BATCH = 1000
 PARKED = ("documents.document", "oom:documents.document")
@@ -156,9 +155,8 @@ def access_rows():
         if not row.get("role"):
             continue  # only says when someone last opened it
         if row.get("expiration_date"):
-            seen["expiring"] += row["expiration_date"] > Datetime.now()
-            continue
-        seen["no_login"] += not (users := people.of_partner.get(row["partner_id"], set()))
+            continue  # documents_more.py, as is somebody without a login
+        users = people.of_partner.get(row["partner_id"], set())
         out.setdefault(row["document_id"], (set(), set()))[row["role"] == "edit"].update(users)
     return out
 
@@ -440,9 +438,8 @@ def main(tagged):
                  if old or r.get("type") != "folder" or r.get("shortcut_document_id")]
     files = [r for r in documents if not r.get("shortcut_document_id")
              and "spreadsheet" not in (r.get("handler") or "")]
-    seen["star"] = sum(r["id"] in stars for r in files)
-    seen["shortcut"] = sum(bool(r.get("shortcut_document_id")) for r in documents)
-    seen["spreadsheet"] = len(documents) - len(files) - seen["shortcut"]
+    short = sum(bool(r.get("shortcut_document_id")) for r in documents)
+    seen["spreadsheet"] = len(documents) - len(files) - short
     if not (folders or files):
         return
     tree = Tree(folders)
@@ -474,18 +471,14 @@ NOTES = {
     "link": "{} folders or files were shared by link. Those links stopped working: share again.",
     "wider": "{} files were open to people who cannot open their folder. Those no longer see them.",
     "narrow": "{} files were open to fewer people than their folder. They still are: see Only for.",
-    "expiring": "{} times someone had access until a date. Not carried over: it would not end.",
-    "no_login": "{} times something was shared with a contact without a login. Not carried over.",
     "closed": "{} folders or files were open to nobody by name. Only administrators open them.",
     "path": "{} folders are open to people who cannot open the folder above. They see its name.",
     "old_access": "the access of {} folders could not be read in full. Fewer people open them now.",
     "company": "{} folders or files of one company were in a folder of all. They stand apart now.",
     "trash": "{} folders in the trash are not made again. Their files are archived one level up.",
     "address": "the mail address of {} folders is not carried over: it is in use here.",
-    "shortcut": "{} shortcuts are not carried over. What they point to is.",
     "spreadsheet": "{} spreadsheets are not carried over as files.",
     "empty": "{} requests for a file, or files without content, are not carried over.",
-    "star": "{} files had a star. Files have no star here, folders do.",
 }
 
 main(load_tags())

@@ -1,14 +1,15 @@
 """Enterprise Quality into Open Quality (`pan_quality`): what it is set up with.
 
-    quality_alert_team           pan.quality.team. Its email address has no place here
+    quality_alert_team           pan.quality.team, with its email address
     quality_alert_stage          pan.quality.alert.stage, over the ones the app came with
     quality_reason, quality_tag  pan.quality.reason, pan.quality.tag
     quality_point                pan.quality.point, also as a step of an operation
     the rights of Quality        the app's own user and manager
 
 A failed check did not hold a transfer or an order back in Enterprise: every control point comes
-in with Must Pass off. Kinds of a step the app has no check for (register a component, print a
-label, a worksheet) become an instruction, with their text and their file.
+in with Must Pass off. Kinds of a step the app has no check for (register a component, a
+spreadsheet) become an instruction, with their text. The worksheet templates came before this
+(quality_sheets.py). The file of an instruction is its worksheet, when it is a PDF.
 
 It goes in with SQL (direct.py): `create` would number every record again. The checks and the
 alerts are in quality_checks.py, after this one.
@@ -17,11 +18,12 @@ alerts are in quality_checks.py, after this one.
 POINT, STAGE = "pan.quality.point", "pan.quality.alert.stage"
 env = env(context={**env.context, "active_test": False, "tracking_disable": True})
 cr = env.cr
-SAME = {name: name for name in ("instructions", "picture", "measure")} | {"passfail": "pass_fail"}
+SAME = {n: n for n in ("instructions", "picture", "measure", "print_label")}
+SAME |= {"passfail": "pass_fail"}
 # The app has no check for these; what they said to do is an instruction.
 TOLD = {
-    "register_consumed_materials", "register_byproducts", "register_production", "print_label",
-    "spreadsheet", "worksheet",
+    "register_consumed_materials", "register_byproducts", "register_production", "spreadsheet",
+    "worksheet",
 }  # fmt: skip
 OFTEN = {k: k for k in ("all", "random", "periodical", "on_demand")}
 UNITS = {k: k for k in ("day", "week", "month")}
@@ -31,13 +33,14 @@ KNOWN = """id company_id name title sequence active team_id user_id test_type_id
     measure_on measure_frequency_type measure_frequency_value measure_frequency_unit_value
     measure_frequency_unit testing_percentage_within_lot norm norm_unit tolerance_min
     tolerance_max note reason failure_message operation_id worksheet_document
+    worksheet_template_id test_report_type
     message_main_attachment_id create_uid create_date write_uid write_date"""
 direct = Direct(kept, "Quality", """
-alias|{} quality teams had an email address that made alerts. Here an alert is made by hand.
+address|{} quality teams had an email address that something else has now. Give them another one.
 stage|{} stages of quality alerts that came with the app were replaced by yours.
 tag|{} quality tags had the name of another one. They are one tag now.
-told|{} control points registered a component or a product, printed a label or opened a worksheet.
- Here they are an instruction, and the shop floor registers the goods itself.
+told|{} control points registered a component or a product, or opened a spreadsheet or a worksheet
+ without questions. Here they are an instruction, and the shop floor registers the goods itself.
 word|{} settings of control points had a value we do not know. They have the app's own here, the
  old ones are in the export.
 never|{} control points were asked at random in 0 percent of the cases: here they are On Demand.
@@ -54,8 +57,6 @@ user|{} people who used Quality are not in it here: the app would give them righ
 
 def load_teams():
     companies = kept.alive("res.company", {r.get("company_id") for r in kept.rows(TEAMS)})
-    aliases = {r["id"] for r in kept.rows("mail_alias") if r.get("alias_name")}
-    direct.add("alias", sum(r.get("alias_id") in aliases for r in kept.rows(TEAMS)))
 
     def more(row):
         return {
@@ -66,7 +67,9 @@ def load_teams():
         }
 
     own = direct.starters("pan_quality", "pan.quality.team")
-    return direct.named(TEAMS, "pan.quality.team", more, own.ids)
+    ids = direct.named(TEAMS, "pan.quality.team", more, own.ids)
+    direct.addresses(TEAMS, "pan.quality.team", ids)
+    return ids
 
 
 def load_stages(teams):
@@ -121,6 +124,8 @@ def frequency(row):
 
 def kind(row):
     said = types.get(row.get("test_type_id"))
+    if said == "worksheet" and row.get("worksheet_template_id") in templates:
+        return said
     if said in TOLD:
         direct.add("told")
     elif said not in SAME:
@@ -148,6 +153,11 @@ def point_values(row, choices, there):
         "team_id": teams.get(row.get("team_id")),
         "user_id": direct.user(row.get("user_id")),
         "test_type": test,
+        "template_id": templates[row["worksheet_template_id"]] if test == "worksheet" else None,
+        "test_report_type": row["test_report_type"]
+        if row.get("test_report_type") == "zpl"
+        else "pdf",
+        "worksheet_document_page": 1,
         "measure_on": direct.word("quality_point", row, "measure_on", PER, "operation"),
         **frequency(row),
         "sample_percentage": share if share and 0 < share <= 100 else 100,
@@ -173,7 +183,8 @@ def load_points():
     choices = {name: kept.linked("quality.point", name) for name in CHOICES}
     new = direct.insert("pan_quality_point", [point_values(r, choices, there) for r in rows])
     ids = dict(zip((r["id"] for r in rows), new, strict=True))
-    keep_worksheets("quality.point", POINT, ids)
+    keep_worksheets(ids)
+    share_templates("pan_quality_point")
     kept.chatter("quality.point", POINT, ids)
     for name, linked in choices.items():
         model = env[POINT]._fields[name].comodel_name
@@ -183,13 +194,25 @@ def load_points():
     direct.carried("quality_point", ids)
 
 
-def keep_worksheets(old, new, ids):
-    """The file of an instruction was in a field: here it is one of the record's files."""
+def keep_worksheets(ids):
+    """The file of an instruction. The app shows a PDF; another kind is with the files."""
+    parked = [("res_model", "=", "oom:quality.point"), ("res_field", "=", "worksheet_document")]
+    for file in env["ir.attachment"].search(parked):
+        if file.res_id in ids:
+            pdf = (file.raw or b"").startswith(b"%PDF-")
+            cr.execute(
+                "UPDATE ir_attachment SET (res_model, res_id, res_field) = (%s, %s, %s) "
+                "WHERE id = %s",
+                (POINT, ids[file.res_id], "worksheet_document" if pdf else None, file.id),
+            )
+    env.invalidate_all()
+
+
+def share_templates(table):
+    """A worksheet template of one company that another one uses is of every company."""
     cr.execute(
-        "UPDATE ir_attachment a SET res_model = %s, res_field = NULL, res_id = t.new "
-        "FROM unnest(%s::int[], %s::int[]) AS t(old, new) WHERE a.res_model = %s "
-        "AND a.res_field = 'worksheet_document' AND a.res_id = t.old",
-        (new, list(ids), list(ids.values()), f"oom:{old}"),
+        f"UPDATE pan_quality_template t SET company_id = NULL FROM {table} p "
+        "WHERE p.template_id = t.id AND p.company_id <> t.company_id"
     )
 
 
@@ -197,6 +220,7 @@ TEAMS = "quality_alert_team"
 if kept.has("quality_point") and direct.once("quality.settings"):
     types = {r["id"]: r.get("technical_name") for r in kept.rows("quality_point_test_type")}
     kept.carried("quality_point_test_type", types)
+    templates = direct.map("worksheet.template")
     teams = load_teams()
     load_stages(teams)
     load_reasons()

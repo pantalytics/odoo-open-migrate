@@ -1,7 +1,7 @@
 """What Enterprise's Rental had for the website into Open Rental: Website (`pan_website_rental`).
 
     res.company.renting_forbidden_mon to _sun    the days the shop is closed
-    res.company.renting_minimal_time_duration    Shortest Rental, in hours
+    res.company.renting_minimal_time_duration    Shortest Rental, with its unit
       and renting_minimal_time_unit
     website.tz                                   Rental Time Zone of the company
 
@@ -23,7 +23,7 @@ CLOSED = [
     "pan_closed_sat",
     "pan_closed_sun",
 ]
-HOURS = {"hour": 1, "day": 24, "week": 168, "month": 720}
+UNITS = {"hour", "day", "week", "month"}
 env = env(context={**env.context, "active_test": False})
 count = Counter()
 NOTES = """
@@ -42,11 +42,12 @@ def load_companies():
         days = {name: row.get(f"renting_forbidden_{name[-3:]}") for name in CLOSED}
         values = {name: closed for name, closed in days.items() if closed is not None}
         length = row.get("renting_minimal_time_duration")
-        if length and row.get("renting_minimal_time_unit") not in HOURS:
+        unit = row.get("renting_minimal_time_unit")
+        if length and unit not in UNITS:
             count["unit"] += 1
         elif length is not None:
-            unit = HOURS.get(row.get("renting_minimal_time_unit"), 1)
-            values["pan_rental_min_hours"] = max(length, 0) * unit
+            values["pan_rental_min_duration"] = max(length, 0)
+            values["pan_rental_min_unit"] = unit if unit in UNITS else "hour"
         env["res.company"].browse(row["id"]).write(values)
 
 

@@ -2,6 +2,7 @@
 
     mrp_eco                                     pan.plm.change
     mrp_eco_approval                            pan.plm.approval: the last answer of each role
+    product_document of a change                its design files, each a copy of what it came from
     mrp_eco_bom_change, mrp_eco_routing_change  pan.plm.change.line, as text, of an applied change
 
 An applied change is history: its versions, who approved it and what it changed. Nothing is applied
@@ -47,6 +48,8 @@ blocked|{} open engineering changes were blocked. That is in their chatter now.
 again|{} answers to an approval were followed by another one of the same role. The last one stays,
  the history names them.
 left|{} approvals have no role or change any more. They are in the export only.
+file|{} design files had no copy on an open engineering change of their product. They are on it now,
+ as they are: archive them there when the change was to take them out.
 line|{} lines of applied engineering changes are about a part that is not there any more. They have
  no name.
 """)  # fmt: skip
@@ -80,6 +83,7 @@ def change_values(row, here, first):
         "user_id": direct.user(row.get("user_id")),
         "company_id": row.get("company_id") or first_company,
         "note": kept.text(row.get("note")) or None,
+        "email_cc": row.get("email_cc") or None,
         "apply_on": on,
         "product_tmpl_id": row["product_tmpl_id"],
         "bom_id": bom,
@@ -308,9 +312,54 @@ def pairs_of(bom, new):
     return found
 
 
+def load_documents(ids):
+    """A design file of a change is on it with its messages (kept.chatter). Here it also says which
+    file it is a copy of; there that was its attachment."""
+    changes = list(ids.values())
+    cr.execute(
+        "SELECT d.id, a.res_id FROM product_document d JOIN ir_attachment a "
+        "ON a.id = d.ir_attachment_id WHERE a.res_model = %s AND a.res_id = ANY(%s)",
+        (CHANGE, changes),
+    )
+    of = dict(cr.fetchall())
+    origin = {}
+    if "origin_attachment_id" in kept.columns("product_document"):
+        origin = {r["id"]: r["origin_attachment_id"] for r in kept.rows("product_document")}
+        kept.carried("product_document", of)
+    cr.execute(
+        "SELECT d.ir_attachment_id, d.id, a.res_model LIKE 'product.%%' FROM product_document d "
+        "JOIN ir_attachment a ON a.id = d.ir_attachment_id WHERE a.id = ANY(%s)",
+        ([i for i in origin.values() if i],),
+    )
+    there = {file: (document, own) for file, document, own in cr.fetchall()}
+    for document, change in of.items():
+        copied, own = there.get(origin.get(document), (0, False))
+        cr.execute(
+            "UPDATE product_document SET attached_on_mrp = 'bom', pan_change_id = %s, "
+            "pan_origin_ref = %s, pan_of_product = %s WHERE id = %s",
+            (change, copied, own, document),
+        )
+    env.invalidate_all()
+
+
+def files_of(change):
+    """The files an open change starts from. One it has no copy of would be taken out when the
+    change is applied, and nobody asked for that."""
+    current = change._current_documents()
+    copied = set(change._own_documents().mapped("pan_origin_ref"))
+    missing = current.filtered(lambda d: d.id not in copied)
+    if missing:
+        copies = missing._pan_copy(change, company_id=change.company_id.id)
+        kept.made("product.document", copies.ids, "a design file on an open change")
+        kept.made("ir.attachment", copies.ir_attachment_id.ids, "a design file on an open change")
+        direct.add("file", len(copies))
+    return env["pan.plm.snapshot"]._take_documents(current)
+
+
 def open_changes(ids):
     """What the app has beside an open change, as Start and entering a stage would make it."""
     changes = env[CHANGE].browse(ids.values()).filtered(lambda c: c.state in ("draft", "progress"))
+    keep_activities(changes)  # before the app asks anybody again, as it does for a new file
     for change in changes.filtered("new_bom_id"):
         for copy, origin in pairs_of(change.bom_id, change.new_bom_id).items():
             cr.execute(
@@ -318,10 +367,10 @@ def open_changes(ids):
                 (origin.id, copy.id),
             )
         env.invalidate_all()
-        cr.execute(
-            "UPDATE pan_plm_change SET base = %s WHERE id = %s",
-            (Json(env["pan.plm.snapshot"]._take(change.bom_id)), change.id),
-        )
+    for change in changes.filtered(lambda c: c.state == "progress"):
+        base = env["pan.plm.snapshot"]._take(change.bom_id)
+        base["document"] = files_of(change)
+        cr.execute("UPDATE pan_plm_change SET base = %s WHERE id = %s", (Json(base), change.id))
     env.invalidate_all()
     for name in ("line_ids", "conflict_line_ids", "has_conflict", "fingerprint"):
         env.add_to_compute(env[CHANGE]._fields[name], changes)
@@ -332,7 +381,6 @@ def open_changes(ids):
         "WHERE c.id = a.change_id AND a.answer IS NOT NULL"
     )
     env.invalidate_all()
-    keep_activities(changes)
     changes._enter_stage()
     env.flush_all()
 
@@ -380,6 +428,7 @@ if kept.has("mrp_eco") and direct.once("plm.changes"):
     ).items():
         names.setdefault(model, {}).update(more)
     load_lines(ids)
+    load_documents(ids)
     open_changes(ids)
     kept.unplaced("mrp_eco", KNOWN.split(), "PLM: an engineering change")
     env.invalidate_all()

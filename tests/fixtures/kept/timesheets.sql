@@ -1,4 +1,6 @@
 -- Hours of a small Enterprise Timesheets, as strip.sql leaves it. Every name is invented.
+ALTER TABLE res_partner ALTER autopost_bills SET DEFAULT 'ask';
+ALTER TABLE project_project ALTER billing_type SET DEFAULT 'not_billable';
 INSERT INTO res_partner (id, name, email, complete_name, active, type, is_company, commercial_partner_id)
 SELECT 9000 + i, 'Person ' || i, 'person' || i || '@ts.example.com', 'Person ' || i, true, 'contact', false, 9000 + i FROM generate_series(1, 5) i;
 INSERT INTO res_users (id, login, partner_id, company_id, active, share, notification_type)

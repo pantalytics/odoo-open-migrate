@@ -27,10 +27,14 @@ assert not away.active and not away.team_id and away.priority == "0"
 teams = env["helpdesk.ticket.team"].search([])
 assert teams.mapped("name") == ["Customer Care", "Repairs"], teams.mapped("name")
 care, repairs = teams
+if "is_published" in teams._fields:  # with the form on the website
+    assert care.is_published and not repairs.is_published, "nobody outside hears of a private team"
+    assert any("not for customers had a website form" in n for n in said), said
 assert care.alias_name == "support" and repairs.alias_name == "repairs"
 assert repairs.alias_contact == "partners"
 assert care.user_ids.mapped("login") == ["rowan", "sky"] and care.use_sla
-assert care.pan_assign_method == "round_robin" and repairs.pan_assign_method == "manual"
+assert care.pan_assign_method == "round_robin" and repairs.pan_assign_method == "tags"
+assert repairs.pan_private and not care.pan_private
 assert care.create_date == datetime(2023, 1, 2, 8)
 stages = env["helpdesk.ticket.stage"].search([])
 names = ["New", "In Progress", "On Hold", "Solved", "Cancelled", "Taken off the team"]
@@ -147,4 +151,25 @@ assert any("Floor (x_studio_floor) was required" in n for n in said), said
 # what is switched off is no loss; what was on is named
 off = ("auto_close_day", "assign_method", "x_studio_floor has no place")
 assert not [n for n in said if any(o in n for o in off)], said
+
+# what Open Helpdesk has beside OCA's
+line = repairs.pan_tag_line_ids
+assert line.tag_ids.mapped("name") == ["Oven"] and line.user_ids.login == "sky"  # one is gone
+assert not care.pan_tag_line_ids
+if "pan_sms_template_id" in stages._fields:
+    text = stages[1].pan_sms_template_id
+    assert text._render_field("body", [101])[101] == "We work on 00101" and text.name == "Busy"
+    assert not stages[2].pan_sms_template_id
+    assert any("A stage sent a text message that does not work" in n for n in said), said
+if "stock.picking" in env:
+    assert env["stock.picking"].browse(8001).pan_ticket_id == oven
+    assert repairs.pan_use_returns and not care.pan_use_returns
+assert oven.pan_first_response_hours is not False and oven.pan_respond_count >= 1
+
+# a private team stays private: who is no member does not see its tickets
+rowan, sky = (env["res.users"].search([("login", "=", n)]) for n in ("rowan", "sky"))
+hidden = env["helpdesk.ticket"].create({"name": "Quiet", "description": "-", "team_id": repairs.id})
+assert not hidden.with_user(rowan).search([("id", "=", hidden.id)])
+assert hidden.with_user(sky).search([("id", "=", hidden.id)])
+assert oven.with_user(rowan).search([("id", "=", oven.id)])
 env.cr.rollback()

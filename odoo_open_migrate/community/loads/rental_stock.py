@@ -264,9 +264,11 @@ def load_handovers(moves, lots):
                 """
                 INSERT INTO pan_rental_handover (order_line_id, order_id, company_id, product_id,
                        kind, date, quantity, lot_id, undone, create_uid, write_uid, create_date,
-                       write_date)
-                SELECT id, order_id, company_id, product_id, %s, %s, %s, %s, false, 1, 1, %s, %s
-                  FROM sale_order_line WHERE id = %s RETURNING id""",
+                       write_date, warehouse_id)
+                SELECT l.id, l.order_id, l.company_id, l.product_id, %s, %s, %s, %s, false, 1, 1,
+                       %s, %s, o.warehouse_id
+                  FROM sale_order_line l JOIN sale_order o ON o.id = l.order_id
+                 WHERE l.id = %s RETURNING id""",
                 (kind, date, quantity, lot, date, date, i),
             )
             [new] = cr.fetchone()

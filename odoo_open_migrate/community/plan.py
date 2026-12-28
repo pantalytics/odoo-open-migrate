@@ -11,7 +11,13 @@ HERE = Path(__file__).parent
 # what an earlier one made (a job to its ticket, a file to the request it was signed in).
 LOADS = {
     "accounting": "pan_accounting",
+    "asset_changes": "pan_accounting_asset_change",
     "payments": "pan_accounting",
+    "direct_debit": "pan_accounting_direct_debit",
+    "budgets": "pan_accounting_budget_analytic",
+    "report_budgets": "pan_accounting_budget_financial",
+    "three_way": "pan_accounting_three_way_match",
+    "intrastat": "pan_accounting_intrastat",
     "loans": "pan_accounting_loan",
     "deferrals": "pan_accounting_deferral",
     "transfers": "pan_accounting_transfer",
@@ -19,13 +25,16 @@ LOADS = {
     "bank_sync": "pan_accounting_bank_sync",
     "subscriptions": "product_contract",
     "helpdesk": "pan_helpdesk",
+    "helpdesk_more": "pan_helpdesk",
     "field_service": "pan_field_service",
     "sign": "pan_sign",
+    "sign_more": "pan_sign",
     "knowledge": "document_page",
     "planning": "pan_planning",
     "planning_project": "pan_planning_project",
     "planning_sale": "pan_planning_sale",
     "planning_repeats": "pan_planning",
+    "project_timeline": "pan_project_timeline",
     "barcode": "pan_barcode",
     "approvals": "pan_approvals",
     "approvals_purchase": "pan_approvals_purchase",
@@ -33,13 +42,17 @@ LOADS = {
     "rental_orders": "pan_rental",
     "rental_stock": "pan_rental_stock",
     "rental_website": "pan_website_rental",
+    "quality_sheets": "pan_quality",
     "quality": "pan_quality",
     "quality_checks": "pan_quality",
+    "quality_answers": "pan_quality",
     "shop_floor": "pan_shop_floor",
     "shop_floor_cost": "pan_shop_floor_cost",
+    "maintenance": "pan_mrp_maintenance",
     "plm": "pan_plm",
     "plm_changes": "pan_plm",
     "documents": "pan_documents",
+    "documents_more": "pan_documents",
     "dashboards": "pan_dashboards",
     "dashboards_gone": "pan_dashboards",
     "appointments": "pan_appointments",
@@ -51,7 +64,12 @@ LOADS = {
     "marketing_people": "pan_marketing_automation",
 }
 # The load scripts that write into the tables themselves, with what direct.py has for that.
-DIRECT = {"quality", "quality_checks", "shop_floor", "shop_floor_cost", "plm", "plm_changes"}
+DIRECT = {"quality", "quality_checks", "shop_floor", "shop_floor_cost", "plm", "plm_changes",
+          "maintenance"}  # fmt: skip
+# The ones for an app whose columns only the backup itself can tell: read by what they look like.
+SHAPE = {"direct_debit", "helpdesk_more", "intrastat"}
+# The ones that read what somebody drew in Studio, with what designs.py has for that.
+DESIGNS = {"worksheets", "quality_sheets", "quality_answers"}
 
 
 def needs() -> dict[str, dict[str, str]]:
@@ -63,8 +81,9 @@ def load_script(name: str) -> str:
     """A load script as it runs, after kept.py: first whether the open app at the pinned
     commit has what the script uses, before anything is read or written."""
     text = (HERE / "loads" / f"{name}.py").read_text()
-    if name in DIRECT:
-        text = f"{(HERE / 'loads' / 'direct.py').read_text()}\n{text}"
+    for helper, names in (("direct", DIRECT), ("shape", SHAPE), ("designs", DESIGNS)):
+        if name in names:
+            text = f"{(HERE / 'loads' / f'{helper}.py').read_text()}\n{text}"
     return f"kept.needs({LOADS[name]!r}, {needs()[name]!r})\n{text}\nkept.done()\n"
 
 
@@ -101,6 +120,15 @@ SCHEMA = "oom_enterprise"
 # {open module: [(kept table, what a row has to be)]}: one row of one of them is enough. A `where`
 # may only use the columns named after it: older versions have other tables and fewer columns.
 WITH = {
+    "pan_accounting_asset_change": [
+        ("account_asset", "state = 'paused'", ("state",)),
+        ("account_asset", "parent_id IS NOT NULL", ("parent_id",)),
+    ],
+    "pan_accounting_budget_analytic": [
+        ("budget_analytic", "TRUE", ()),
+        ("crossovered_budget", "TRUE", ()),
+    ],
+    "pan_accounting_budget_financial": [("account_report_budget", "TRUE", ())],
     "pan_shop_floor_cost": [
         ("mrp_workcenter", "employee_costs_hour > 0", ("employee_costs_hour",)),
         ("mrp_workcenter_productivity", "employee_cost > 0", ("employee_cost",)),

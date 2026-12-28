@@ -38,14 +38,14 @@ def field(name, ttype="char", label=None, **more):
 
 
 def asked(arch, *fields):
-    count, names = Counter(), {"kept": KEPT, "KINDS": constant("worksheets", "KINDS")}
-    names |= {"TASK": "project.task", "QUALITY": constant("worksheets", "QUALITY"), "count": count}
+    count, names = Counter(), {"kept": KEPT, "KINDS": constant("designs", "KINDS")}
+    names |= {"TASK": "project.task", "OWNERS": constant("designs", "OWNERS"), "count": count}
     for name in ("kind_of", "is_link", "in_order"):
-        names[name] = function("worksheets", name, **names)
+        names[name] = function("designs", name, **names)
     # the functions call each other by name: give each the whole set
     names["form_of"] = lambda _model: arch if arch is None else etree.fromstring(arch)
     names["ASKED"] = {"x_sheet": list(fields)}
-    questions = function("worksheets", "questions_of", **names)("x_sheet")
+    questions = function("designs", "questions_of", **names)("x_sheet")
     return [q if isinstance(q, str) else (q["name"], q["kind"], q["shown"]) for q in questions], (
         count
     )
@@ -96,12 +96,12 @@ def test_the_link_to_the_job_a_name_of_a_file_and_a_borrowed_value_are_no_questi
     ],
 )
 def test_each_kind_of_field_has_its_question(ttype, widget, options, kind):
-    kind_of = function("worksheets", "kind_of", KINDS=constant("worksheets", "KINDS"))
+    kind_of = function("designs", "kind_of", KINDS=constant("designs", "KINDS"))
     assert kind_of(field("a", ttype, options=options), widget) == kind
 
 
 def test_two_choices_with_one_name_can_be_told_apart():
-    options_of = function("worksheets", "options_of", kept=KEPT)
+    options_of = function("designs", "options_of", kept=KEPT)
     options = [["a", {"en_US": "Bad"}], ["b", {"en_US": "Bad"}], ["c", None]]
     assert options_of({"options": options}) == {"a": "Bad", "b": "Bad (b)", "c": "c"}
 

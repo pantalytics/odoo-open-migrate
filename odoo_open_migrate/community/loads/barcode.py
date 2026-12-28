@@ -10,10 +10,14 @@ strict scanning is, on the operation type (stock.picking.type, the same record):
     barcode_validation_after_dest_location     forced
     restrict_put_in_pack,                    Put in Pack, required when mandatory or forced
     barcode_validation_all_product_packed
+    restrict_scan_product                    Scan Product, required
+    restrict_scan_tracking_number            Scan Lot/Serial Number, required when mandatory
+    show_reserved_sns                        Hide Reserved Lots, the other way round
+
+A line of an open transfer that was put on a scanned location still is (`location_processed`).
 
 A setting the backup did not have, in an older version, stays what the app starts with. Nothing is
 required that cannot be done here: a location or package when the warehouse does not use them.
-What the app has no setting for is named, never made up for with another one that is stricter.
 """
 
 from collections import Counter
@@ -22,17 +26,10 @@ TYPE = "stock.picking.type"
 env = env(context={**env.context, "active_test": False})
 count = Counter()
 NOTES = """
-lot|{} operation types asked for a scan of the lot or serial number. Here it can be typed too.
-product|{} operation types asked for a scan of the product. Here a quantity can be typed too:
- untick Type Quantities on the operation type to count by scanning only.
-reserved|{} operation types showed the reserved lots and serial numbers. Here there is no such
- setting.
 packages|{} operation types asked for a package, but Packages is off in Inventory: not required.
 locations|{} operation types asked for a scan of a location, but Storage Locations is off in
  Inventory: not required.
 word|{} settings of operation types had a value we do not know: they are in the export only.
-busy|{} lines of transfers that are not done yet were put on a location with the scanner. Where
- the destination has to be scanned, scan it once more.
 """
 WORDS = {"no", "optional", "mandatory"}
 
@@ -79,16 +76,21 @@ def settings(row):
         values["pan_barcode_extra"] = "ask" if row["barcode_allow_extra_product"] else "refuse"
     if "barcode_validation_full" in row:
         values["pan_barcode_all"] = bool(row["barcode_validation_full"])
-    count["lot"] += bool(asked(row, "restrict_scan_tracking_number"))
-    count["product"] += bool(row.get("restrict_scan_product"))
-    count["reserved"] += bool(row.get("show_reserved_sns"))
+    lot = asked(row, "restrict_scan_tracking_number")
+    if lot is not None:
+        values["pan_barcode_tracking"] = "required" if lot else "optional"
+    if "restrict_scan_product" in row:
+        values["pan_barcode_product"] = "required" if row["restrict_scan_product"] else "optional"
+    if "show_reserved_sns" in row:
+        values["pan_barcode_hide_lots"] = not row["show_reserved_sns"]
     return {name: value for name, value in values.items() if value is not None}
 
 
 OURS = {
     "barcode_allow_extra_product", "barcode_validation_full", "restrict_scan_source_location",
     "restrict_scan_dest_location", "barcode_validation_after_dest_location",
-    "restrict_put_in_pack", "barcode_validation_all_product_packed",
+    "restrict_put_in_pack", "barcode_validation_all_product_packed", "restrict_scan_product",
+    "restrict_scan_tracking_number", "show_reserved_sns",
 }  # fmt: skip
 off = {"packages": set(), "locations": set()}
 features = {
@@ -106,11 +108,11 @@ if not env.cr.fetchall() and OURS & kept.columns("stock_picking_type"):
     count.update({feature: len(types) for feature, types in off.items()})
     if "location_processed" in kept.columns("stock_move_line"):
         env.cr.execute(
-            f"SELECT count(*) FROM {kept._from('stock_move_line')} k "
-            "JOIN stock_move_line l ON l.id = k.id "
-            "WHERE k.location_processed AND l.state NOT IN ('done', 'cancel')"
+            f"UPDATE stock_move_line l SET pan_barcode_placed = true "
+            f"FROM {kept._from('stock_move_line')} k WHERE k.id = l.id "
+            "AND k.location_processed AND l.state NOT IN ('done', 'cancel')"
         )
-        count["busy"] = env.cr.fetchone()[0]
+        env.invalidate_all()
     for entry in NOTES.replace("\n ", " ").strip().splitlines():
         key, text = entry.split("|")
         if count[key]:

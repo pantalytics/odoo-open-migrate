@@ -30,9 +30,10 @@ assert not product(9503).pan_rent_ok and product(9507).pan_rent_ok
 period = {
     old: env["pan.rental.period"].browse(i) for old, i in new("sale.temporal.recurrence").items()
 }
-assert set(period) == {1, 2, 3, 4, 6}
+assert set(period) == {1, 2, 3, 4, 6, 7}
 assert period[1] == env.ref("pan_rental.period_day") and period[1].name == "Daily"
 assert period[2] != period[1] and period[2].name == "A day too"
+assert (period[7].duration, period[7].name) == (0, "Whole rental")
 assert period[3] != env.ref("pan_rental.period_night")
 assert (period[3].overnight, period[3].pickup_time, period[3].return_time) == (True, 15, 11)
 assert (period[4].unit, period[4].active, period[4].create_date.year) == ("year", False, 2024)
@@ -61,6 +62,10 @@ assert status == {
     1: "draft", 2: "pickup", 3: "pickup", 4: "return", 5: "returned", 6: "returned", 7: "cancel",
     10: "cancel", 11: "return", 12: "returned", 14: "pickup",
 }, status  # fmt: skip
+assert line[3].pan_has_pickup and line[1].pan_has_pickup, "goods are picked up"
+shift = {n: env["pan.planning.shift"].browse(9000 + n) for n in (0, 1)}
+assert shift[0].pan_rental_stop == line[3].order_id.pan_rental_stop and shift[0].pan_rental_start
+assert not shift[1].pan_rental_start, "not of the rental: a planner made it for another day"
 assert not order[8].pan_rental_start and not line[14].pan_is_rental
 assert order[4].pan_is_late and not order[2].pan_is_late
 assert order[4].pan_next_action_date == order[4].pan_rental_stop == line[7].pan_rental_stop

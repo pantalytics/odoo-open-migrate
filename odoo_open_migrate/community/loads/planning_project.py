@@ -2,7 +2,8 @@
 planning.py brought the shifts.
 
 The backup itself says which field of a shift pointed to a project and which to a task. A shift
-that waits to be sent again gets both as sent too, as planning.py does with the rest.
+that waits to be sent again gets both as sent too, as planning.py does with the rest. A shift
+template has the project that it had.
 """
 
 cr = env.cr
@@ -42,6 +43,18 @@ def load_projects():
     env.invalidate_all()
 
 
+def load_template_projects():
+    project = kept.pointing("planning_slot_template", "project.project", "project_id")
+    if project:
+        cr.execute(
+            f"UPDATE pan_planning_template n SET project_id = p.id "
+            f"FROM {kept._from('planning_slot_template')} t JOIN {kept.SCHEMA}.moved m "
+            "ON m.model = 'planning.slot.template' AND m.old = t.id "
+            f'JOIN project_project p ON p.id = t."{project}"::int WHERE n.id = m.new'
+        )
+
+
 cr.execute(f"SELECT 1 FROM {kept.SCHEMA}.carried WHERE name = %s LIMIT 1", [DONE])
 if not cr.fetchall() and kept.has("planning_slot"):
     load_projects()
+    load_template_projects()

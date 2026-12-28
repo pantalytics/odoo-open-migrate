@@ -33,7 +33,7 @@ CREATE TABLE oom_enterprise.e_sign_item_type (id int, name jsonb, item_type text
 INSERT INTO oom_enterprise.e_sign_item_type VALUES
  (1, '{"en_US": "Signature"}', 'signature', NULL, NULL), (2, '{"en_US": "Name"}', 'text', 'name', '{"en_US": "Name"}'),
  (3, '{"en_US": "Date"}', 'text', NULL, NULL), (4, '{"en_US": "Selection"}', 'selection', NULL, NULL),
- (5, '{"en_US": "Checkbox"}', 'checkbox', NULL, NULL), (6, '{"en_US": "IBAN"}', 'text', NULL, '{"en_US": "Your IBAN"}');
+ (5, '{"en_US": "Checkbox"}', 'checkbox', NULL, NULL), (7, '{"en_US": "Radio"}', 'radio', NULL, NULL), (8, '{"en_US": "Initials"}', 'initial', NULL, NULL), (6, '{"en_US": "IBAN"}', 'text', NULL, '{"en_US": "Your IBAN"}');
 SELECT oom_enterprise.keep('sign_item_type');
 CREATE TABLE oom_enterprise.e_sign_item_option (id int, value text);
 INSERT INTO oom_enterprise.e_sign_item_option VALUES (1, 'Monthly'), (2, 'Yearly');
@@ -45,19 +45,27 @@ SELECT oom_enterprise.keep('sign_item_option_rel', 'pairs');
 CREATE TABLE oom_enterprise.e_sign_template (id int, name text, active bool, user_id int, color int, model_id int, message text,
   signature_request_validity int, redirect_url text, create_uid int, create_date timestamp, write_uid int, write_date timestamp);
 INSERT INTO oom_enterprise.e_sign_template VALUES
- (1, 'Lease.pdf', true, 9001, 0, NULL, '<p>Please read page 2.</p>', 60, NULL, 9001, '2023-03-01 09:00', 9001, '2023-03-02 09:00'),
- (2, 'Two parts', true, 9002, 0, NULL, NULL, 0, NULL, 9002, '2023-04-01 09:00', 9002, '2023-04-01 09:00'),
+ (1, 'Lease.pdf', true, 9001, 0, NULL, '<p>Please read page 2.</p>', 60, 'https://example.com/thanks', 9001, '2023-03-01 09:00', 9001, '2023-03-02 09:00'),
+ (2, 'Two parts', true, 9002, 0, NULL, NULL, 0, 'javascript:x', 9002, '2023-04-01 09:00', 9002, '2023-04-01 09:00'),
  (3, 'Empty', true, 9002, 0, NULL, NULL, 0, NULL, 9002, '2023-04-01 09:00', 9002, '2023-04-01 09:00');
 SELECT oom_enterprise.keep('sign_template');
 CREATE TABLE oom_enterprise.e_sign_document (id int, template_id int, attachment_id int, sequence int, num_pages int);
 INSERT INTO oom_enterprise.e_sign_document VALUES (1, 1, 7001, 1, 2), (2, 2, 7002, 2, 1), (3, 2, 7003, 1, 2);
 SELECT oom_enterprise.keep('sign_document');
 CREATE TABLE oom_enterprise.e_sign_item (id int, document_id int, type_id int, responsible_id int, required bool, page int,
-  "posX" float, "posY" float, width float, height float, name jsonb);
+  "posX" float, "posY" float, width float, height float, name jsonb, of_set int);
 INSERT INTO oom_enterprise.e_sign_item VALUES
- (1, 1, 1, 1, true, 2, 0.1, 0.8, 0.2, 0.05, NULL), (2, 1, 2, 1, true, 2, 0.4, 0.8, 0.2, 0.02, NULL),
- (3, 1, 3, 2, true, 2, 0.7, 0.8, 0.2, 0.02, NULL), (4, 1, 4, 1, false, 1, 0.1, 0.1, 0.2, 0.02, NULL),
- (5, 2, 6, 1, true, 1, 0.1, 0.5, 0.2, 0.02, NULL), (6, 3, 1, 2, true, 1, 0.1, 0.5, 0.2, 0.05, NULL);
+ (1, 1, 1, 1, true, 2, 0.1, 0.8, 0.2, 0.05, NULL, NULL), (2, 1, 2, 1, true, 2, 0.4, 0.8, 0.2, 0.02, NULL, NULL),
+ (3, 1, 3, 2, true, 2, 0.7, 0.8, 0.2, 0.02, NULL, NULL), (4, 1, 4, 1, false, 1, 0.1, 0.1, 0.2, 0.02, NULL, NULL),
+ (5, 2, 6, 1, true, 1, 0.1, 0.5, 0.2, 0.02, NULL, NULL), (6, 3, 1, 2, true, 1, 0.1, 0.5, 0.2, 0.05, NULL, NULL),
+ (7, 3, 7, 2, false, 1, 0.1, 0.6, 0.02, 0.02, NULL, 5), (8, 3, 7, 2, false, 1, 0.1, 0.7, 0.02, 0.02, NULL, 5),
+ (9, 3, 7, 2, false, 1, 0.1, 0.8, 0.02, 0.02, NULL, 6), (10, 3, 8, 2, true, 1, 0.8, 0.9, 0.1, 0.02, NULL, NULL);
+INSERT INTO oom_enterprise.fields VALUES
+ ('sign.item', 'of_set', 'many2one', 'sign.item.radio.set', 'Set', 'base', NULL, NULL, NULL),
+ ('sign.request', 'copy_ids', 'many2many', 'res.partner', 'Copy to', 'base', 'sign_copy_rel', 'r', 'p');
+CREATE TABLE oom_enterprise.e_sign_copy_rel (r int, p int);
+INSERT INTO oom_enterprise.e_sign_copy_rel VALUES (2, 9010), (2, 7777);
+SELECT oom_enterprise.keep('sign_copy_rel', 'pairs');
 SELECT oom_enterprise.keep('sign_item');
 CREATE TABLE oom_enterprise.e_sign_template_authorized_users_rel (sign_template_id int, res_users_id int);
 INSERT INTO oom_enterprise.e_sign_template_authorized_users_rel VALUES (1, 9002);

@@ -31,7 +31,8 @@ INSERT INTO oom_enterprise.e_sale_temporal_recurrence VALUES
  (3, '{"en_US": "Night"}', 'day', 1, true, true, 15, 11, 1, 1, '2024-01-02', '2024-01-02'),       -- other times than the shipped one
  (4, '{"en_US": "Yearly"}', 'year', 1, false, false, NULL, NULL, 1, 1, '2024-01-02', '2024-01-02'),  -- archived
  (5, '{"en_US": "Season"}', 'season', 1, true, false, NULL, NULL, 1, 1, NULL, NULL),              -- no such unit
- (6, '{"en_US": "By the hour at night"}', 'hour', 24, true, true, 15, 11, 1, 1, NULL, NULL);
+ (6, '{"en_US": "By the hour at night"}', 'hour', 24, true, true, 15, 11, 1, 1, NULL, NULL),
+ (7, '{"en_US": "Whole rental"}', 'day', 0, true, false, NULL, NULL, 1, 1, NULL, NULL);        -- a fixed price
 SELECT oom_enterprise.keep('sale_temporal_recurrence');
 CREATE TABLE oom_enterprise.e_product_pricing (id int, product_template_id int, recurrence_id int, price numeric, currency_id int, pricelist_id int);
 INSERT INTO oom_enterprise.e_product_pricing SELECT id, product, period, price, CASE WHEN abroad THEN other ELSE money END, list FROM unit, (VALUES
@@ -79,3 +80,8 @@ INSERT INTO oom_enterprise.e_sale_order_line SELECT 9800 + i, rental, back, NULL
 SELECT oom_enterprise.keep('sale_order_line', 'columns');
 CREATE TABLE before_orders AS SELECT id, amount_untaxed, amount_total, state, invoice_status, write_date FROM sale_order;
 CREATE TABLE before_lines AS SELECT id, price_unit, technical_price_unit, price_subtotal, product_uom_qty, qty_delivered, qty_invoiced, name FROM sale_order_line;
+
+-- a shift of Planning for a rented line, as planning_sale.py leaves it, and one on another day
+INSERT INTO pan_planning_shift (id, start, stop, company_id, state, sale_line_id, sale_order_id)
+SELECT 9000 + n, o.start + n * interval '100 days', o.start + n * interval '100 days' + interval '2 hours', 1, 'draft', l.id, l.order_id
+FROM sale_order_line l JOIN LATERAL (SELECT rental_start_date AS start FROM oom_enterprise.e_sale_order WHERE id = l.order_id) o ON true, generate_series(0, 1) n WHERE l.id = 9803;

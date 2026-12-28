@@ -9,7 +9,7 @@
     chatter, files, ratings    the same rows, on the new record
     stage emails, managers     the customer's own text where it still works; the same right
 Tickets go in with SQL, so nothing fires. An SLA missed before counts as announced. The app's own
-setup is archived when unused. Only in the report: assignment by tag, website forms, other fields.
+setup is archived when unused. What Open Helpdesk has beside OCA's is in helpdesk_more.py.
 """
 
 import json
@@ -89,6 +89,7 @@ def load_teams(rows):
             "active": row.get("active") is not False, "company_id": row.get("company_id"),
             "color": row.get("color") or 0, "user_ids": [(6, 0, members.get(row["id"], []))],
             "use_sla": bool(row.get("use_sla")), "show_in_portal": seen, "pan_portal_visible": seen,
+            "pan_private": row.get("privacy_visibility") == "invited_internal",
             "pan_assign_method": methods.get(automatic and row.get("assign_method"), "manual"),
         }  # fmt: skip
         if row.get("resource_calendar_id") in calendars:
@@ -113,8 +114,6 @@ def load_teams(rows):
             kept.note("A team's email address was taken by something else: set it by hand.")
         kept.translate(team, "name", row["name"])
         out[row["id"]] = team.id
-        if automatic and row.get("assign_method") not in methods:
-            kept.note("A team assigned tickets by tag: assign them by hand, or in turn.")
         if row.get("use_alias") is not False and row.get("alias_id") and not mail:
             kept.note("The email addresses of the teams were not kept: set them again.")
         if row.get("use_rating"):
@@ -161,8 +160,6 @@ def load_stages(rows, teams, team_rows, ticket_rows):
         kept.translate(stage, "name", row["name"])
         out[row["id"]] = stage.id
     kept.stamp(Stage.browse(list(out.values())), rows)
-    if any(r.get("sms_template_id") for r in rows):
-        kept.note("A stage sent a text message: that is not set up here.")
     return out
 
 
@@ -425,14 +422,13 @@ def finish_chatter(tickets, teams):
     env.invalidate_all()
 
 
-def give_access(team_rows):
+def give_access():
     members = links("helpdesk_team_res_users_rel", "helpdesk_team_id", "res_users_id", "res.users")
     had = {"user": {u for ids in members.values() for u in ids}, "manager": set()}
     for row in kept.rows("res_groups_users_rel", order="uid"):
         had.get(row["group_name"].removeprefix("helpdesk.group_helpdesk_"), set()).add(row["uid"])
-    private = "invited_internal" in {r.get("privacy_visibility") for r in team_rows}
-    for kind, name in (("manager", "manager"), ("user", "user_team" if private else "user")):
-        group = env.ref(f"helpdesk_mgmt.group_helpdesk_{name}")
+    for kind in ("manager", "user"):
+        group = env.ref(f"helpdesk_mgmt.group_helpdesk_{kind}")
         users = env["res.users"].browse(kept.alive("res.users", had[kind]))
         users = users.filtered(lambda u: not u.share and group not in u.all_group_ids)  # noqa: B023
         group.write({"user_ids": [(4, u.id) for u in users]})
@@ -479,7 +475,7 @@ def main():
           FROM (VALUES %s) v(id, at, who) WHERE t.id = v.id""",
         [(tickets[r["id"]], r.get("write_date") or NOW, r.get("write_uid")) for r in ticket_rows]
     )  # fmt: skip
-    give_access(team_rows)
+    give_access()
     if "project_id" in env[TICKET]._fields:  # an account that is the project's own is there
         accounts = {p.id: p.account_id.id for p in env["project.project"].search([])}
         for row in ticket_rows:

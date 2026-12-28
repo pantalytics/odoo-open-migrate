@@ -9,7 +9,6 @@
     "account.move.line": "asset_id asset_profile_id"
   },
   "payments": {
-    "account.budget.post": "account_ids company_id name",
     "account.payment": "payment_order_id",
     "account.payment.line": "amount_currency communication communication_type currency_id date order_id partner_bank_id partner_id payment_ids state",
     "account.payment.method.line": "bank_account_link payment_order_ok selectable",
@@ -17,8 +16,6 @@
     "credit.control.line": "amount_due balance_due channel date date_due date_sent invoice_id move_line_id partner_id policy_level_id state",
     "credit.control.policy": "account_ids company_id name",
     "credit.control.policy.level": "channel computation_mode custom_mail_text custom_text delay_days email_template_id level mail_show_invoice_detail name policy_id",
-    "crossovered.budget": "company_id creating_user_id crossovered_budget_line_ids date_from date_to name state",
-    "crossovered.budget.lines": "analytic_account_id date_from date_to general_budget_id paid_date planned_amount",
     "res.company": "credit_policy_id",
     "res.partner": "manual_followup payment_next_action_date payment_responsible_id"
   },
@@ -61,16 +58,17 @@
     "helpdesk.ticket.sla": "consumed_time deadline expected_stage_id hours last_state_date pan_breach_notified pan_reached_date pan_warned pan_warning_date sla_id state ticket_id",
     "helpdesk.ticket.stage": "active close_from_portal closed company_id description fold mail_template_id name sequence team_ids unattended",
     "helpdesk.ticket.tag": "color company_id name",
-    "helpdesk.ticket.team": "active alias_id close_inactive_mail_template_id closing_ticket_stage color company_id inactive_tickets_day_limit_closing inactive_tickets_day_limit_warning name pan_assign_method pan_portal_visible resource_calendar_id sequence show_in_portal ticket_properties ticket_stage_ids use_sla user_ids"
+    "helpdesk.ticket.team": "active alias_id close_inactive_mail_template_id closing_ticket_stage color company_id inactive_tickets_day_limit_closing inactive_tickets_day_limit_warning name pan_assign_method pan_portal_visible resource_calendar_id sequence show_in_portal ticket_properties ticket_stage_ids use_sla user_ids pan_private"
   },
   "field_service": {
     "account.analytic.line": "pan_fsm_order_id",
     "fsm.location": "contact_id owner_id partner_id",
-    "fsm.order": "color company_id date_end description location_id pan_source_id pan_source_model pan_title person_id person_ids priority request_early request_late resolution scheduled_date_end scheduled_date_start signature signed_by signed_on stage_id tag_ids team_id",
+    "fsm.order": "color company_id date_end description location_id pan_repeat_id pan_source_id pan_source_model pan_title person_id person_ids priority request_early request_late resolution scheduled_date_end scheduled_date_start signature signed_by signed_on stage_id tag_ids team_id",
     "fsm.person": "_pan_grant_technician partner_id",
     "fsm.tag": "color name",
     "fsm.team": "company_id name order_ids",
-    "res.company": "fsm_order_allow_schedule_on_leave"
+    "res.company": "fsm_order_allow_schedule_on_leave",
+    "pan.fsm.repeat": "_pan_start_from_orders company_id location_id repeat_interval repeat_type repeat_unit repeat_until title"
   },
   "planning": {
     "pan.planning.role": "active color name sequence shift_properties_definition",
@@ -81,7 +79,8 @@
     "resource.resource": "pan_default_role_id pan_role_ids"
   },
   "planning_project": {
-    "pan.planning.shift": "company_id project_id sent_project_id sent_task_id task_id to_resend"
+    "pan.planning.shift": "company_id project_id sent_project_id sent_task_id task_id to_resend",
+    "pan.planning.template": "project_id"
   },
   "planning_sale": {
     "pan.planning.shift": "company_id sale_line_id sale_order_id",
@@ -92,12 +91,13 @@
     "pan.planning.shift": "_get_copied_values allocated_percentage company_id note properties repeat_changed repeat_id repeat_index resource_id role_id start stop template_id"
   },
   "barcode": {
-    "stock.picking.type": "pan_barcode_all pan_barcode_destination pan_barcode_extra pan_barcode_pack pan_barcode_source"
+    "stock.picking.type": "pan_barcode_all pan_barcode_destination pan_barcode_extra pan_barcode_hide_lots pan_barcode_pack pan_barcode_product pan_barcode_source pan_barcode_tracking",
+    "stock.move.line": "pan_barcode_placed"
   },
   "approvals": {
     "pan.approval.type": "active allow_own approver_ids choose_approvers company_id description image in_order minimum name number_prefix sequence sequence_id use_amount use_date use_files use_location use_manager use_partner use_period use_products use_quantity use_reference",
     "pan.approval.type.approver": "required sequence type_id user_id",
-    "pan.approval.request": "_manager allow_own amount chosen_user_ids company_id currency_id date date_end date_start file_ids in_order location minimum name number partner_id quantity reason reference state submit_date submit_round type_id user_id",
+    "pan.approval.request": "_manager allow_own amount chosen_user_ids company_id currency_id date date_end date_start file_ids in_order location minimum name number optional_user_ids partner_id quantity reason reference state submit_date submit_round type_id user_id",
     "pan.approval.approver": "counts request_id required sequence state user_id",
     "pan.approval.line": "name product_id quantity request_id sequence uom_id"
   },
@@ -115,7 +115,7 @@
     "pan.rental.handover": "company_id date kind order_id order_line_id product_id quantity undone",
     "res.company": "pan_rental_cost_product_id",
     "sale.order": "pan_can_pickup pan_can_return pan_is_rental pan_next_action_date pan_rental_start pan_rental_status pan_rental_stop",
-    "sale.order.line": "pan_cost_kind pan_cost_of_id pan_is_rental pan_qty_lost pan_qty_out pan_qty_returned pan_rental_start pan_rental_stop"
+    "sale.order.line": "pan_cost_kind pan_cost_of_id pan_has_pickup pan_is_rental pan_qty_lost pan_qty_out pan_qty_returned pan_rental_start pan_rental_stop"
   },
   "rental_stock": {
     "pan.rental.handover": "company_id date kind lot_id move_ids order_id order_line_id product_id quantity undone",
@@ -124,7 +124,7 @@
     "stock.move": "pan_handover_id"
   },
   "rental_website": {
-    "res.company": "pan_closed_fri pan_closed_mon pan_closed_sat pan_closed_sun pan_closed_thu pan_closed_tue pan_closed_wed pan_rental_min_hours pan_rental_tz",
+    "res.company": "pan_closed_fri pan_closed_mon pan_closed_sat pan_closed_sun pan_closed_thu pan_closed_tue pan_closed_wed pan_rental_min_duration pan_rental_min_unit pan_rental_tz",
     "website": "company_id"
   },
   "documents": {
@@ -144,7 +144,7 @@
     "sign.oca.request.signer": "latitude longitude pan_email pan_identified_by partner_id request_id role_id signed_on",
     "sign.oca.role": "name",
     "sign.oca.template": "_get_signatory_data active data filename item_ids model_id name pan_group_ids pan_message pan_tag_ids pan_user_id pan_user_ids pan_valid_days",
-    "sign.oca.template.item": "field_id height page placeholder position_x position_y required role_id width"
+    "sign.oca.template.item": "field_id height page placeholder position_x position_y required role_id width pan_group pan_options"
   },
   "knowledge": {
     "document.page": "active company_id content_date content_uid groups_id history_head name parent_id type user_ids",
@@ -207,16 +207,17 @@
     "pan.fsm.worksheet.question": "help name option_ids question_type required sequence"
   },
   "quality": {
-    "pan.quality.team": "active color company_id name sequence",
+    "pan.quality.team": "active alias_contact alias_domain_id alias_name color company_id name sequence",
     "pan.quality.alert.stage": "done fold name sequence team_ids",
     "pan.quality.reason": "name sequence",
     "pan.quality.tag": "color name",
-    "pan.quality.point": "active company_id failure_location_ids failure_message frequency frequency_count frequency_nth frequency_percentage frequency_unit measure_on must_pass name norm norm_unit note picking_type_ids product_category_ids product_ids reason sample_percentage sequence team_id test_type title tolerance_max tolerance_min user_id"
+    "pan.quality.point": "active company_id failure_location_ids failure_message frequency frequency_count frequency_nth frequency_percentage frequency_unit measure_on must_pass name norm norm_unit note picking_type_ids product_category_ids product_ids reason sample_percentage sequence team_id template_id test_report_type test_type title tolerance_max tolerance_min user_id worksheet_document worksheet_document_page",
+    "pan.quality.template": "company_id"
   },
   "quality_checks": {
     "pan.quality.point": "frequency measure_on norm norm_unit test_type title tolerance_max tolerance_min",
-    "pan.quality.check": "_document _lines additional_note company_id control_date failure_location_id good_qty has_measure is_manual lot_name measure move_line_id must_pass name norm norm_unit picking_id point_id product_id state team_id test_type title tolerance_max tolerance_min user_id",
-    "pan.quality.alert": "check_id color company_id corrective_action date_assign date_close description is_closed lot_ids lot_name name partner_id picking_id preventive_action priority product_id reason_id stage_id tag_ids team_id title user_id",
+    "pan.quality.check": "_document _lines additional_note company_id control_date failed_qty failure_location_id good_qty has_measure is_manual label_made lot_name measure move_line_id must_pass name norm norm_unit own_note picking_id point_id product_id reason state team_id template_id test_report_type test_type title tolerance_max tolerance_min user_id",
+    "pan.quality.alert": "check_id color company_id corrective_action date_assign date_close description email_cc is_closed lot_ids lot_name name partner_id picking_id preventive_action priority product_id reason_id stage_id tag_ids team_id title user_id",
     "pan.quality.alert.stage": "done",
     "stock.picking": "_pan_find_check _pan_keeps _pan_plan pan_check_ids"
   },
@@ -227,12 +228,13 @@
     "res.company": "pan_shop_floor_sign_in"
   },
   "shop_floor_cost": {
-    "mrp.workcenter": "pan_employee_cost",
-    "mrp.workorder": "pan_employee_costs_hour",
-    "mrp.workcenter.productivity": "_pan_rate pan_hourly_cost"
+    "mrp.workcenter": "pan_cost_per_employee pan_employee_cost",
+    "mrp.workorder": "pan_employee_costs_hour pan_planned_costs_hour",
+    "mrp.workcenter.productivity": "_pan_rate pan_hourly_cost",
+    "mrp.routing.workcenter": "pan_employee_ratio"
   },
   "plm": {
-    "pan.plm.type": "color name sequence",
+    "pan.plm.type": "_alias_get_creation_values alias_contact alias_domain_id alias_id alias_name color name sequence",
     "pan.plm.tag": "color name",
     "pan.plm.stage": "allow_apply allow_own_approval description fold is_final name sequence type_ids",
     "pan.plm.role": "is_required name sequence stage_id user_ids",
@@ -240,16 +242,73 @@
     "product.template": "pan_version"
   },
   "plm_changes": {
-    "pan.plm.change": "_approvers _enter_stage _stages active apply_on approval_ids base bom_id color company_id conflict_line_ids done_date effectivity effectivity_date fingerprint has_conflict line_ids name new_bom_id note number priority product_tmpl_id production_id stage_id state tag_ids type_id user_id version",
+    "pan.plm.change": "_approvers _current_documents _enter_stage _own_documents _stages active apply_on approval_ids base bom_id color company_id conflict_line_ids done_date effectivity effectivity_date email_cc fingerprint has_conflict line_ids name new_bom_id note number priority product_tmpl_id production_id stage_id state tag_ids type_id user_id version",
     "pan.plm.approval": "answer change_id date fingerprint role_id role_sequence stage_id stage_sequence user_id",
     "pan.plm.change.line": "action change_id field_name kind name new_value old_value sequence side",
     "pan.plm.role": "sequence stage_id",
-    "pan.plm.snapshot": "_take",
+    "pan.plm.snapshot": "_take _take_documents",
     "mrp.bom": "pan_change_id pan_version",
     "mrp.bom.line": "pan_origin_ref",
     "mrp.bom.byproduct": "pan_origin_ref",
     "mrp.routing.workcenter": "pan_origin_ref",
     "product.template": "pan_version",
-    "pan.plm.type": "stage_ids"
+    "pan.plm.type": "stage_ids",
+    "product.document": "_pan_copy pan_change_id pan_of_product pan_origin_ref"
+  },
+  "budgets": {
+    "account.budget.post": "account_ids company_id name",
+    "crossovered.budget": "budget_type company_id creating_user_id crossovered_budget_line_ids date_from date_to name pan_revised_id pan_revision state",
+    "crossovered.budget.lines": "_get_plan_fnames analytic_account_id date_from date_to general_budget_id paid_date planned_amount"
+  },
+  "report_budgets": {
+    "mis.budget.by.account": "company_id date_from date_to name state",
+    "mis.budget.by.account.item": "account_id balance budget_id date_from date_to"
+  },
+  "asset_changes": {
+    "account.asset": "_pan_book_value _pan_fresh _pan_rows _pan_set_rows company_id currency_id date_start method_end method_number pan_change_ids pan_increase_of_id pan_on_hold salvage_value pan_schedule",
+    "pan.asset.change": "asset_id before change_type date end_before salvage_after salvage_before value_after value_before"
+  },
+  "direct_debit": {
+    "account.banking.mandate": "company_id format last_debit_date pan_collected pan_end_date partner_bank_id partner_id signature_date state type unique_mandate_reference",
+    "res.company": "sepa_creditor_identifier",
+    "res.partner": "property_inbound_payment_method_line_id"
+  },
+  "project_timeline": {
+    "project.task": "pan_planned_start"
+  },
+  "quality_sheets": {
+    "pan.quality.template": "active company_id name question_ids",
+    "pan.quality.question": "answer_type name required sequence"
+  },
+  "quality_answers": {
+    "pan.quality.check": "answers questions template_id test_type",
+    "pan.quality.template": "questions"
+  },
+  "maintenance": {
+    "maintenance.equipment": "pan_workcenter_id",
+    "maintenance.request": "_pan_holds pan_block_workcenter pan_leave_id pan_production_id pan_workcenter_id pan_workorder_id",
+    "maintenance.stage": "pan_confirmed"
+  },
+  "helpdesk_more": {
+    "helpdesk.ticket": "_pan_fill_times",
+    "helpdesk.ticket.team": "pan_assign_method",
+    "pan.helpdesk.team.tag": "tag_ids team_id user_ids"
+  },
+  "sign_more": {
+    "sign.oca.role": "pan_extra_auth",
+    "sign.oca.template": "pan_redirect_url",
+    "sign.oca.request": "pan_cc_ids pan_redirect_url"
+  },
+  "documents_more": {
+    "dms.file": "directory_id pan_shortcut_id pan_star_user_ids pan_trash_date",
+    "pan.documents.access": "directory_id expiration_date file_id partner_id role",
+    "pan.documents.setup": "_pan_clean_name"
+  },
+  "three_way": {
+    "res.company": "pan_three_way_match"
+  },
+  "intrastat": {
+    "hs.code": "company_id local_code",
+    "product.template": "hs_code_id"
   }
 }

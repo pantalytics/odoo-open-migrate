@@ -91,11 +91,26 @@ assert (
     at["Date"].field_id == env.ref("pan_sign.sign_field_date")
     and at["Date"].role_id.name == "Landlord"
 )
-assert at["Selection"].placeholder == "Monthly / Yearly" and at["Signature"].page == 2
+choice = at["Selection"]
+assert choice.field_id.field_type == "pan_selection" and choice.pan_options == "Monthly\nYearly"
+assert at["Signature"].page == 2
 assert round(at["Signature"].position_y) == 80 and round(at["Signature"].width) == 20
 both = env["sign.oca.template"].search([("name", "=", "Two parts")])
 assert document(both).file_size > lease.env["ir.attachment"].browse(7003).file_size
-assert {i.field_id.name: i.page for i in both.item_ids} == {"Signature": 1, "IBAN": 3}
+kinds = [(i.field_id.field_type, i.page, i.pan_group) for i in both.item_ids]
+assert sorted(kinds, key=str) == sorted([
+    ("signature", 1, False), ("text", 3, False), ("pan_radio", 1, "radio-5"),
+    ("pan_radio", 1, "radio-5"), ("text", 1, False), ("pan_initial", 1, False),
+], key=str), kinds  # fmt: skip
+assert any("a choice without choices" in n for n in said), said  # a button on its own
+assert lease.pan_redirect_url == "https://example.com/thanks" and not both.pan_redirect_url
+assert any("a page without https" in n for n in said), said
+asks = {r.name: r.pan_extra_auth for r in lease.item_ids.role_id}
+if "sms" in dict(env["sign.oca.role"]._fields["pan_extra_auth"].selection):
+    assert asks == {"Customer": False, "Landlord": "sms"}, asks
+else:
+    assert not any(asks.values()) and any("extra step that is not here" in n for n in said), said
+assert wait.pan_cc_ids.ids == [9010] and not env["mail.mail"].search([])
 assert File.browse(7003).res_model == "res.partner"
 
 # who sees what
@@ -115,6 +130,7 @@ assert env["sign.oca.template"].with_user(sky).search([]) == lease | both
 Request._cron_pan_sign_reminders()
 assert not env["mail.mail"].search([]) and wait.state == "1_draft"
 # and work goes on: send the waiting one, sign it
+wait.signer_ids.role_id.pan_extra_auth = False  # a code by SMS needs a phone number
 wait.with_user(rowan).action_send()
 assert wait.state == "0_sent" and env["mail.mail"].search_count([]) == 2
 for signer in wait.signer_ids:

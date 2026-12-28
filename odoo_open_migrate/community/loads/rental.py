@@ -113,10 +113,12 @@ def load_periods():
     rows = kept.rows("sale_temporal_recurrence")
     for row in rows:
         row["duration"] = 1 if row.get("duration") is None else row["duration"]
+        if row.get("overnight"):  # 0 is a fixed price, and a night is always at least one
+            row["duration"] = max(row["duration"], 1)
         row.update({name: row.get(name) or 0.0 for name in TIMES})
         if (
             row.get("unit") not in units
-            or row["duration"] < 1
+            or row["duration"] < 0
             or not all(0 <= row[name] < 24 for name in TIMES)
         ):
             count["period"] += 1

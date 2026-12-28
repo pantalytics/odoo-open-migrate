@@ -144,6 +144,36 @@ class Direct:
         self.kept.carried(table, ids)
         return ids
 
+    def mailboxes(self, table):
+        """{old id: what its email address says here} of the rows of a table with an address."""
+        aliases = {r["id"]: r for r in self.kept.rows("mail_alias") if r.get("alias_name")}
+        domains = {a.get("alias_domain_id") for a in aliases.values()}
+        domains = self.kept.alive("mail.alias.domain", domains)
+        out = {}
+        for row in self.kept.rows(table):
+            alias = aliases.get(row.get("alias_id"))
+            if alias:
+                domain = alias.get("alias_domain_id")
+                out[row["id"]] = {
+                    "alias_name": alias["alias_name"],
+                    "alias_contact": alias.get("alias_contact") or "everyone",
+                } | ({"alias_domain_id": domain} if domain in domains else {})
+        return out
+
+    def addresses(self, table, model, ids):
+        """The email addresses of `table` on the records of `model` it became; `address` counts
+        the ones that are somebody else's now."""
+        for old, values in self.mailboxes(table).items():
+            if old in ids:
+                record = self.env[model].browse(ids[old])
+                try:
+                    with self.cr.savepoint():
+                        record.write(values)
+                        self.env.flush_all()
+                except Exception:  # the address is taken, or not one any more
+                    self.env.invalidate_all()
+                    self.add("address")
+
     # -- what the app came with ----------------------------------------------------------------
 
     def starters(self, module, model):

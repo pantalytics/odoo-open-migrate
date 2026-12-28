@@ -32,7 +32,7 @@ assert one("SELECT count(*) FROM mail_message WHERE model = 'pan.approval.reques
 
 # Types
 starters = env["pan.approval.type"].search([("id", "not in", list(types.values()))])
-assert len(starters) == 4 and not any(starters.mapped("active"))
+assert len(starters) == 8 and not any(starters.mapped("active"))
 t = T[1]
 assert (t.name, t.description, t.minimum, t.use_products, t.use_files) == (
     "Purchases", "Laptops", 2, "required", "required")  # fmt: skip
@@ -72,7 +72,8 @@ assert sorted((x.name, x.quantity, x.product_id.id) for x in r.line_ids) == [
 line = R[102].line_ids
 assert (line.name, line.vendor_id.id, line.purchase_line_ids.ids) == ("A fast one", 9009, [9001])
 assert (R[102].state, R[102].to_order, R[102].partner_id.id) == ("approved", False, False)
-assert (R[103].state, asked(103), R[103].chosen_user_ids.ids) == ("draft", [], [9002])
+assert (R[103].state, asked(103), R[103].optional_user_ids.ids) == ("draft", [], [9002])
+assert not R[103].chosen_user_ids and not R[114].chosen_user_ids, "nobody had to say yes"
 assert (R[103].submit_round, R[103].minimum, R[103].file_ids.ids) == (0, 0, [90003])
 assert asked(104) == [(3, "pending", True), (4, "waiting", False)] and R[104].in_order
 assert asked(105) == [(3, "refused", True), (4, "not_needed", False)] and R[105].state == "refused"
@@ -81,7 +82,7 @@ assert R[107].allow_own and not R[101].allow_own
 assert (R[109].user_id.id, R[109].state, R[109].approver_ids.ids) == (1, "submitted", [])
 assert (R[110].minimum, R[111].state) == (1, "draft")
 assert asked(112) == [(3, "approved", True)]
-assert (R[113].number, R[114].chosen_user_ids.ids) == ("LOST-0041", [9004])
+assert (R[113].number, R[114].optional_user_ids.ids) == ("LOST-0041", [9004])
 assert (R[115].number, R[115].name) == (False, "PREQ/0010 with a story")
 assert one("SELECT count(*) FROM pan_approval_request WHERE state = 'approved'") == 20003
 assert one("SELECT count(*) FROM pan_approval_approver WHERE state = 'approved'") == 40005

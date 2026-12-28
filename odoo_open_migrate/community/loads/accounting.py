@@ -1,9 +1,9 @@
 """Enterprise Accounting into Open Accounting (`pan_accounting`), part 1: assets.
 
 Entries, payments, bank statements and reconciliations are Community's own and stay as they
-are. This script gives the assets around them a place; `payments.py` does follow-up, batch
-payments and budgets; `loans.py`, `deferrals.py`, `transfers.py`, `fiscal_categories.py` and
-`bank_sync.py` the rest, each only when the backup has some. What goes where:
+are. This script gives the assets around them a place; `payments.py` does follow-up, and batch
+payments, `budgets.py` and `report_budgets.py` budgets; `loans.py`, `deferrals.py`, `transfers.py`,
+`fiscal_categories.py` and `bank_sync.py` the rest, each only when the backup has some. Where:
 
     account_asset, state model   account.asset.profile
     account_asset                account.asset, with one line per depreciation entry. The posted
@@ -14,9 +14,8 @@ payments and budgets; `loans.py`, `deferrals.py`, `transfers.py`, `fiscal_catego
                                  become such lines, with the same date and amount, and go
     account_fiscal_year          account.fiscal.year
 
-No posted entry is written, except the link from its items to the asset. Not carried: pausing
-an asset, which the report says (it waits without a plan), and the parent of a value increase (it
-is named in the notes of the asset).
+No posted entry is written, except the link from its items to the asset. That an asset is paused,
+and which asset an increase belongs to, is in asset_changes.py.
 """
 
 from collections import defaultdict
@@ -319,9 +318,6 @@ def depreciation(row, asset, vals, moves, book):
         rows.append((left, date, move, 0, not move, "remove"))
         state = "removed"
         cr.execute("UPDATE account_asset SET date_remove = %s WHERE id = %s", (date, asset.id))
-    if row["state"] == "paused":
-        kept.note("Paused assets are running without planned depreciation: press Compute on "
-                  "the asset to go on.")  # fmt: skip
     cr.execute("UPDATE account_asset SET state = %s WHERE id = %s", (state, asset.id))
     return [(asset, base, rows, became)], drop
 

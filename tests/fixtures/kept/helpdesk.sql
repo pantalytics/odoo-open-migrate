@@ -4,6 +4,7 @@ DO $$ BEGIN  -- required once Invoicing is installed
     ALTER TABLE res_partner ALTER autopost_bills SET DEFAULT 'ask';
   END IF;
 END $$;
+ALTER TABLE sale_order ALTER picking_policy SET DEFAULT 'direct';
 INSERT INTO res_partner (id, name, email, phone, company_id, active, type, is_company, commercial_partner_id)
 VALUES (9001, 'Rowan Agent', 'rowan@helpdesk.example.com', NULL, NULL, true, 'contact', false, 9001),
        (9002, 'Sky Agent', 'sky@helpdesk.example.com', NULL, NULL, true, 'contact', false, 9002),
@@ -32,8 +33,10 @@ INSERT INTO oom_enterprise.e_helpdesk_team VALUES
   '[{"name": "a1b2c3d4e5f60718", "type": "char", "string": "Serial number"}]',
   2, '2023-01-02 08:00:00', 9001, '2024-01-02 08:00:00'),
  (2, '{"en_US": "Repairs"}', NULL, true, 1, 2, 0,
-  true, 'tags', 'internal', true, 502, true, false, false, false, true, 10, 14, 1, false, NULL, true, NULL,
+  true, 'tags', 'invited_internal', true, 502, true, false, false, false, true, 10, 14, 1, false, NULL, true, NULL,
   2, '2023-01-03 08:00:00', 2, '2023-01-03 08:00:00');
+ALTER TABLE oom_enterprise.e_helpdesk_team ADD is_published bool DEFAULT true, ADD website_id int;
+UPDATE oom_enterprise.e_helpdesk_team SET use_website_helpdesk_form = true;  -- also the one for colleagues
 SELECT oom_enterprise.keep('helpdesk_team');
 CREATE TABLE oom_enterprise.e_helpdesk_team_res_users_rel (helpdesk_team_id int, res_users_id int);
 INSERT INTO oom_enterprise.e_helpdesk_team_res_users_rel VALUES (1, 9001), (1, 9002), (1, 7777), (2, 9002);
@@ -219,3 +222,41 @@ INSERT INTO oom_enterprise.fields SELECT m, n, t, r, l, 'manual', link, a, b,
   ('x_sheet', 'x_ok', 'boolean', NULL, 'Fine?', NULL, NULL, NULL, '{}'),
   ('res.partner', 'x_ticket_id', 'many2one', 'helpdesk.ticket', 'Last Ticket', NULL, NULL, NULL, '{}')
 ) v(m, n, t, r, l, link, a, b, own);
+
+-- What Open Helpdesk has beside OCA's (helpdesk_more.py): who gets which tag, the text a stage sends,
+-- the switches of a team, and what was made from a ticket.
+CREATE TABLE oom_enterprise.e_helpdesk_tag_member (id int, of_team int);
+INSERT INTO oom_enterprise.e_helpdesk_tag_member VALUES (1, 2), (2, 2), (3, 1);
+SELECT oom_enterprise.keep('helpdesk_tag_member');
+CREATE TABLE oom_enterprise.e_tag_member_tags (m int, t int);
+INSERT INTO oom_enterprise.e_tag_member_tags VALUES (1, 21), (2, 22), (3, 22);
+CREATE TABLE oom_enterprise.e_tag_member_users (m int, u int);
+INSERT INTO oom_enterprise.e_tag_member_users VALUES (1, 9002), (2, 7777), (3, 9001);
+SELECT oom_enterprise.keep('tag_member_tags', 'pairs'), oom_enterprise.keep('tag_member_users', 'pairs');
+ALTER TABLE oom_enterprise.e_helpdesk_stage ADD text_id int;
+UPDATE oom_enterprise.e_helpdesk_stage SET text_id = 801 WHERE id = 12;
+UPDATE oom_enterprise.e_helpdesk_stage SET text_id = 802 WHERE id = 13;
+CREATE TABLE oom_enterprise.e_sms_template (id int, name jsonb, body jsonb);
+INSERT INTO oom_enterprise.e_sms_template VALUES
+  (801, '{"en_US": "Busy"}', '{"en_US": "We work on {{ object.ticket_ref }}", "nl_NL": "Bezig met {{ object.ticket_ref }}"}'),
+  (802, '{"en_US": "Broken"}', '{"en_US": "{{ object.gone_field }}"}');
+SELECT oom_enterprise.keep('sms_template', 'rows');
+ALTER TABLE oom_enterprise.e_helpdesk_team ADD goods_back bool;
+UPDATE oom_enterprise.e_helpdesk_team SET goods_back = (id = 2);
+CREATE TABLE oom_enterprise.e_stock_picking (id int, from_ticket int);
+SELECT oom_enterprise.keep('stock_picking', 'columns');
+DO $$ BEGIN
+  IF to_regclass('public.stock_picking') IS NOT NULL THEN
+    INSERT INTO stock_picking (id, name, picking_type_id, location_id, location_dest_id, move_type, state, company_id)
+    SELECT 8001, 'BACK/1', t.id, t.default_location_src_id, t.default_location_dest_id, 'direct', 'draft', 1
+      FROM stock_picking_type t WHERE t.code = 'internal' LIMIT 1;
+    INSERT INTO oom_enterprise.e_stock_picking VALUES (8001, 101);
+  END IF;
+END $$;
+INSERT INTO oom_enterprise.fields VALUES
+  ('helpdesk.tag.member', 'of_team', 'many2one', 'helpdesk.team', 'Team', 'base', NULL, NULL, NULL),
+  ('helpdesk.tag.member', 'tags', 'many2many', 'helpdesk.tag', 'Tags', 'base', 'tag_member_tags', 'm', 't'),
+  ('helpdesk.tag.member', 'users', 'many2many', 'res.users', 'Users', 'base', 'tag_member_users', 'm', 'u'),
+  ('helpdesk.stage', 'text_id', 'many2one', 'sms.template', 'SMS Template', 'base', NULL, NULL, NULL),
+  ('helpdesk.team', 'goods_back', 'boolean', NULL, 'Returns', 'base', NULL, NULL, NULL),
+  ('stock.picking', 'from_ticket', 'many2one', 'helpdesk.ticket', 'Ticket', 'base', NULL, NULL, NULL);

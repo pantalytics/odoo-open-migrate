@@ -86,7 +86,7 @@ CREATE TABLE oom_enterprise.e_documents_access (id int, document_id int, partner
 INSERT INTO oom_enterprise.e_documents_access VALUES
  (1, 3, 9002, 'edit', NULL, NULL), (2, 3, 9001, 'view', '2020-01-01', NULL), (3, 4, 9003, 'view', NULL, NULL),
  (4, 1, 9001, NULL, NULL, '2024-01-01'), (5, 3, 9010, 'view', NULL, NULL), (6, 4, 9002, 'view', '2090-01-01', NULL),
- (7, 33, 9002, 'edit', NULL, NULL), (8, 34, 9001, 'view', NULL, NULL);
+ (9, 2, 9010, 'view', '2090-01-01', NULL), (10, 20, 9010, 'edit', '2090-01-01', NULL), (7, 33, 9002, 'edit', NULL, NULL), (8, 34, 9001, 'view', NULL, NULL);
 SELECT oom_enterprise.keep('documents_access');
 
 INSERT INTO ir_attachment (id, name, type, mimetype, file_size, checksum, db_datas, res_model, res_id, res_field, public)

@@ -194,7 +194,16 @@ env.flush_all()
 # -- Quality -------------------------------------------------------------------------------
 LOG = "create_uid int, write_uid int, create_date timestamp, write_date timestamp"
 log = (ann.id, bas.id, DAY, DAY)
-KINDS = ("instructions", "passfail", "measure", "picture", "register_consumed_materials", "dowsing")
+KINDS = (
+    "instructions",
+    "passfail",
+    "measure",
+    "picture",
+    "register_consumed_materials",
+    "dowsing",
+    "worksheet",
+    "print_label",
+)
 keep(
     "quality_point_test_type",
     "id int, name jsonb, technical_name text, active bool",
@@ -202,8 +211,8 @@ keep(
 )
 keep(
     "mail_alias",
-    "id int, alias_name text, alias_model_id int",
-    [(1, "quality", 1), (2, None, 1), (3, "eco", 1)],
+    "id int, alias_name text, alias_model_id int, alias_contact text",
+    [(1, "quality", 1, "followers"), (2, None, 1), (3, "eco", 1, "everyone")],
     "rows",
 )
 keep(
@@ -237,7 +246,7 @@ keep(
     "measure_frequency_value float, measure_frequency_unit_value int, measure_frequency_unit text, "
     "testing_percentage_within_lot float, norm float, norm_unit text, tolerance_min float, "
     "tolerance_max float, note jsonb, failure_message jsonb, reason text, operation_id int, "
-    f"component_id int, {LOG}",
+    f"component_id int, {LOG}, worksheet_template_id int, test_report_type text",
     [
         (1, "QCP00001", "Look at it", 1, True, main.id, 1, ann.id, 2, "product", "all", 10, 1, "day",
          100, 0, "", 0, 0, {"en_US": "<p>Look</p>", "nl_NL": "<p>Kijk</p>"},
@@ -256,10 +265,18 @@ keep(
          "day", 100, 0, "", 0, 0, None, None, None, None, None, *log),
         (8, "QCP00008", "Saw straight", 3, True, main.id, 1, None, 2, "operation", "all", 0,
          2, "week", 0, 0, "", 0, 0, None, None, None, table_2.operation_ids[0].id, None, *log),
+        (9, "QCP00009", "Paint", 9, True, main.id, 1, None, 7, "product", "on_demand", 0, 1, "day",
+         100, 0, "", 0, 0, None, None, None, None, None, *log, 5, "pdf"),
+        (10, "QCP00010", "Label", 10, True, main.id, 1, None, 8, "product", "on_demand", 0, 1,
+         "day", 100, 0, "", 0, 0, None, None, None, None, None, *log, None, "zpl"),
+        (11, "QCP00011", "Empty", 11, True, main.id, 1, None, 7, "product", "on_demand", 0, 1,
+         "day", 100, 0, "", 0, 0, None, None, None, None, None, *log, 6, "pdf"),
     ],
 )  # fmt: skip
 kind = stock.in_type_id.id
-many("quality.point", "picking_type_ids", "stock.picking.type", [(1, kind), (2, kind), (7, kind)])
+many("quality.point", "picking_type_ids", "stock.picking.type", [
+    (1, kind), (2, kind), (7, kind), (9, kind), (10, kind), (11, kind),
+])  # fmt: skip
 many("quality.point", "product_ids", "product.product", [(1, wood.id), (2, lamp.id), (2, 99999)])
 many("quality.point", "product_category_ids", "product.category", [(6, timber.id)])
 many("quality.point", "failure_location_ids", "stock.location", [(1, place.id)])
@@ -271,7 +288,8 @@ CHECK = (
     "quality_state text, user_id int, control_date timestamp, measure float, picking_id int, "
     "product_id int, move_line_id int, lot_line_id int, production_id int, workorder_id int, "
     "employee_id int, failure_location_id int, qty_tested float, qty_passed float, qty_failed float, "
-    f"additional_note text, is_deleted bool, component_id int, {LOG}"
+    "additional_note text, is_deleted bool, component_id int, worksheet_template_id int, "
+    f"note text, reason text, {LOG}"
 )
 saw, dry = running.workorder_ids
 
@@ -311,6 +329,11 @@ keep(
         check(11, 3, 2, "pass", production_id=done.id, workorder_id=done.workorder_ids[0].id,
               product_id=table.id, employee_id=bram.id),
         check(12, 77, 2, "moon", production_id=dropped.id, title="Lost its point"),
+        check(13, 9, 7, "pass", picking_id=came.id, product_id=wood.id, worksheet_template_id=5),
+        check(14, 9, 7, "none", picking_id=coming.id, product_id=wood.id, worksheet_template_id=5),
+        check(15, 10, 8, "pass", picking_id=came.id, product_id=wood.id),
+        check(16, None, 2, "pass", picking_id=came.id, product_id=wood.id, title="Asked by Ann",
+              note="<p>Feel it</p>", reason="<p>Soft</p>"),
     ],
 )  # fmt: skip
 keep(
