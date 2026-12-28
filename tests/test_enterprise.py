@@ -9,11 +9,12 @@ import pytest
 from engine_fakes import install
 from fake_docker import FakeDocker, has
 from fastapi.testclient import TestClient
+from test_apps_to_come import upcoming
 
 from odoo_open_migrate import backup_dump
 from odoo_open_migrate.__main__ import main
 from odoo_open_migrate.backup import Refused
-from odoo_open_migrate.community import code, coverage, plan, steps
+from odoo_open_migrate.community import code, plan, steps
 from odoo_open_migrate.community.coverage import App, table
 from odoo_open_migrate.compare import Compare
 from odoo_open_migrate.compare_enterprise import came_along, went_along
@@ -304,37 +305,6 @@ def test_every_repository_is_pinned_and_every_load_has_its_app():
     installed = {m for a in apps for m in a["install"]}
     to_come = {m for a in upcoming()["apps"].values() for m in a["install"]}
     assert set(plan.LOADS.values()) <= installed | to_come
-
-
-def upcoming():
-    data = Path(coverage.__file__).parents[1] / "data"
-    return json.loads((data / "enterprise_next.json").read_text())
-
-
-def test_an_app_to_come_counts_once_its_code_is_there():
-    next_ = {
-        "apps": {
-            "voip": {"install": ["pan_phone"], "repos": ["https://oca/t"], "note": "new"},
-            "both": {"install": ["pan_phone", "pan_gone"], "repos": [], "note": "new"},
-        }
-    }
-    home = "https://ours/phone"
-    ours, pins = {"pan_phone": home}, {home, "https://oca/t"}
-    assert coverage.arrived(next_, ours, pins) == {
-        "voip": {"install": ["pan_phone"], "repos": [home, "https://oca/t"], "note": "new"}
-    }
-    assert coverage.arrived(next_, {}, pins) == {}  # not ours yet
-    assert coverage.arrived(next_, ours, {home}) == {}  # not everything has a pin
-    assert coverage.arrived(next_, ours, {"https://oca/t"}) == {}
-
-
-def test_the_apps_to_come_are_whole():
-    keys = {"app", "verdict", "install", "repos", "note"}
-    for key, entry in upcoming()["apps"].items():
-        assert set(entry) == keys and entry["install"], key
-        assert entry["note"].endswith(".") and "\u2014" not in entry["note"], key
-        assert all("/OCA/" in url for url in entry["repos"]), key  # ours is named by ours.json
-        assert key in table()["apps"] or key in upcoming()["modules"].values(), key
 
 
 # -- the checks ----------------------------------------------------------------------
