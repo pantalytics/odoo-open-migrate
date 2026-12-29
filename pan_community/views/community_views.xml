@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Pantalytics B.V.
+     License LGPL-3.0 or later (https://www.gnu.org/licenses/lgpl). -->
+<odoo>
+    <template id="community_page" xml:space="preserve">
+        <t t-name="pan_community.CommunityAction">
+            <div t-ref="root" class="o_pan_community p-4">
+                <h2>Community</h2>
+                <p class="text-muted">Discussions for Open Migrate live on GitHub Discussions. Read below; sign in with GitHub to post.</p>
+                <div class="mb-3 d-flex flex-wrap" style="gap: 8px;">
+                    <a t-attf-href="https://github.com/#{params.repo}" target="_blank" class="btn btn-outline-primary btn-sm">Repository</a>
+                    <a t-attf-href="https://github.com/#{params.repo}/issues" target="_blank" class="btn btn-outline-primary btn-sm">Issues</a>
+                    <a t-attf-href="https://github.com/#{params.repo}/discussions" target="_blank" class="btn btn-outline-primary btn-sm">Discussions</a>
+                    <a t-attf-href="https://github.com/#{params.repo}/pulls" target="_blank" class="btn btn-outline-primary btn-sm">Pull requests</a>
+                    <a t-attf-href="https://github.com/#{params.repo}/blob/#{params.branch}/CONTRIBUTING.md" target="_blank" class="btn btn-outline-primary btn-sm">CONTRIBUTING.md</a>
+                </div>
+                <div t-if="!params.category_id" class="alert alert-info">GitHub Discussions are being set up for this app. Use the links above in the meantime.</div>
+                <div class="giscus-host"/>
+            </div>
+        </t>
+    </template>
+    <record id="action_community" model="ir.actions.client">
+        <field name="name">Community</field>
+        <field name="tag">pan_community.community_action</field>
+        <field name="params" eval="dict(repo='pantalytics/odoo-open-migrate', repo_id='R_kgDOWWkjKw', category='General', category_id='', branch='main')"/>
+    </record>
+    <menuitem id="menu_community_root" name="Community" action="action_community" sequence="999"/>
+</odoo>
